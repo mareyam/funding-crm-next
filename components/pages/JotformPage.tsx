@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { PageHead } from '@/components/crm/ui';
 import { JOTFORM_SINCE, JOTFORM_SINCE_LABEL } from '@/lib/jotform/range';
@@ -27,6 +27,8 @@ export function JotformPage() {
   const [err, setErr] = useState('');
   const [form, setForm] = useState('');
   const [deals, setDeals] = useState<Record<string, string>>({});
+  const [retry, setRetry] = useState<{ done: number; total: number; ok: number } | null>(null);
+  const stopRetry = useRef(false);
 
   const load = useCallback(async () => {
     const start = new Date(JOTFORM_SINCE + 'T00:00:00' + nyOffset(JOTFORM_SINCE)).toISOString();
@@ -66,8 +68,25 @@ export function JotformPage() {
     } catch (e) { setErr((e as Error).message); } finally { setBusy(''); }
   };
 
+  // Retry every failed submission in the list, one at a time (each one is a Claude read, so not in parallel).
+  const retryFailed = async (list: any[]) => {
+    stopRetry.current = false; setErr(''); setNote('');
+    let ok = 0, done = 0;
+    setBusy('retry'); setRetry({ done, total: list.length, ok });
+    for (const r of list) {
+      if (stopRetry.current) break;
+      try { const { result } = await api('/api/jotform/process', { id: r.id }); if (result?.status !== 'failed') ok++; }
+      catch { /* stays failed; counted below */ }
+      done++; setRetry({ done, total: list.length, ok });
+      await load();
+    }
+    setBusy(''); setRetry(null);
+    setNote(`Retried ${done} of ${list.length} failed submission${list.length === 1 ? '' : 's'}: ${ok} worked, ${done - ok} still failed${done < list.length ? ' (stopped)' : ''}.`);
+  };
+
   const formsToday = [...new Set((rows || []).map((r) => r.form_title))].sort();
   const shown = (rows || []).filter((r) => !form || r.form_title === form);
+  const failed = shown.filter((r) => r.status === 'failed');
 
   return (
     <main className="view">
@@ -78,6 +97,10 @@ export function JotformPage() {
       <section className="card">
         <div className="hd">
           <b>{shown.length} submission{shown.length === 1 ? '' : 's'} since {JOTFORM_SINCE_LABEL}</b>
+          {retry ? <span style={{ marginLeft: 'auto', marginRight: 10, display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+              <span className="mute">Retrying {Math.min(retry.done + 1, retry.total)} of {retry.total}…</span>
+              <button className="btn sm" onClick={() => { stopRetry.current = true; }}>Stop</button></span>
+            : failed.length ? <button className="btn sm" style={{ marginLeft: 'auto', marginRight: 10 }} disabled={!!busy} onClick={() => retryFailed(failed)}>Retry all failed ({failed.length})</button> : null}
           <select value={form} onChange={(e) => setForm(e.target.value)} aria-label="Form">
             <option value="">All forms</option>
             {formsToday.map((f) => <option key={f} value={f}>{f || '(untitled form)'}</option>)}
