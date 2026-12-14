@@ -1,0 +1,157 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Writes a parsed Google Sheet into the CRM tables. Runs on the server as the signed-in owner,
+// so Row Level Security still applies. No Google calls here: the caller passes the sheet's cells.
+//
+// Duplicates are prevented three ways:
+//   - every sheet row is recorded in sheet_imports (spreadsheet + tab + row) with a hash of its content:
+//     unchanged rows are skipped, changed rows update the same records;
+//   - deals are matched by business name (same rule as the original importer), lenders by name;
+//   - a submission row that already exists (same deal and sheet row) is updated, not added again.
+// Deal details typed in the CRM are never overwritten: the sheet only fills fields that are empty.
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { businessKey, groupDeals, hash, parseLenders, parseSubmissions, toRows, type Kind, type Mapping, type RowError } from './mapping.ts';
+
+type Sb = SupabaseClient<any, any, any>;
+export type Source = { id: string; spreadsheet_id: string; spreadsheet_title: string; sheet_name: string; kind: Kind; header_row: number; mapping: Mapping };
+export type ImportResult = { rows: number; created: number; updated: number; skipped: number; errors: RowError[]; dealsCreated: number; dealsUpdated: number; lendersCreated: number; lendersUpdated: number; at: string };
+
+async function all(sb: Sb, table: string, ws: string, cols: string) {
+  const out: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from(table).select(cols).eq('workspace_id', ws).range(from, from + 999);
+    if (error) throw new Error(`${table}: ${error.message}`);
+    out.push(...(data || []));
+    if (!data || data.length < 1000) return out;
+  }
+}
+const must = <T,>(r: { data: T; error: any }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
+const iso = (ms: number | null) => (ms ? new Date(ms).toISOString() : undefined);
+const blank = (v: unknown) => v === null || v === undefined || v === '' || v === 0;
+
+export async function runImport(sb: Sb, ws: string, memberId: string, src: Source, values: string[][]): Promise<ImportResult> {
+  const { rows } = toRows(values, src.header_row);
+  const res: ImportResult = { rows: rows.length, created: 0, updated: 0, skipped: 0, errors: [], dealsCreated: 0, dealsUpdated: 0, lendersCreated: 0, lendersUpdated: 0, at: new Date().toISOString() };
+  // what earlier imports of this tab already brought in (row number -> content hash)
+  const ledger = new Map<string, any>();
+  const mine = await sb.from('sheet_imports').select('row_key,row_hash,entity_id').eq('workspace_id', ws).eq('spreadsheet_id', src.spreadsheet_id).eq('sheet_name', src.sheet_name).limit(20000);
+  for (const r of must(mine, 'import log') as any[]) ledger.set(r.row_key, r);
+
+  const log: any[] = [];
+  const record = (row: number, entity: string, entity_id: string | null, status: string, row_hash: string | null, error: string | null = null) =>
+    log.push({ workspace_id: ws, spreadsheet_id: src.spreadsheet_id, sheet_name: src.sheet_name, row_key: String(row), entity, entity_id, status, row_hash, error, imported_at: new Date().toISOString() });
+
+  const lenders = await all(sb, 'lenders', ws, 'id,code,name,sheet_name,extra');
+  const lenderBy = new Map<string, any>();
+  for (const l of lenders) { lenderBy.set(String(l.name).toLowerCase(), l); if (l.sheet_name) lenderBy.set(String(l.sheet_name).toLowerCase(), l); }
+  const lenderCode = (name: string) => 'LN' + hash('lender:' + name.toLowerCase()).slice(0, 6);
+
+  if (src.kind === 'lenders') {
+    const { ok, errors } = parseLenders(rows, src.mapping);
+    res.errors.push(...errors);
+    const maxPos = lenders.reduce((m, l) => Math.max(m, l.extra?.pos ?? 0), -1);
+    let pos = maxPos + 1;
+    for (const r of ok) {
+      const prev = ledger.get(String(r.row));
+      if (prev && prev.row_hash === r.hash) { res.skipped++; continue; }
+      const f = r.fields as any;
+      const cols: any = {
+        ...(f.products ? { products: f.products } : {}), ...(f.minAmt !== undefined ? { min_amount: f.minAmt } : {}), ...(f.maxAmt !== undefined ? { max_amount: f.maxAmt } : {}),
+        ...(f.minRev !== undefined ? { min_revenue: f.minRev } : {}), ...(f.minFico !== undefined ? { min_fico: f.minFico } : {}), ...(f.minTib !== undefined ? { min_tib: f.minTib } : {}),
+        ...(f.maxNsf !== undefined ? { max_nsf: f.maxNsf } : {}), ...(f.minPos !== undefined ? { min_positions: f.minPos } : {}), ...(f.maxPos !== undefined ? { max_positions: f.maxPos } : {}),
+        ...(f.minAdb !== undefined ? { min_adb: f.minAdb } : {}), ...(f.minDeposits !== undefined ? { min_deposits: f.minDeposits } : {}),
+        ...(f.noInd ? { excluded_industries: f.noInd } : {}), ...(f.noStates ? { excluded_states: f.noStates } : {}), ...(f.restricted !== undefined ? { restricted: f.restricted } : {}),
+        ...(f.contact !== undefined ? { contact: f.contact } : {}), ...(f.email !== undefined ? { email: f.email } : {}), ...(f.phone !== undefined ? { phone: f.phone } : {}),
+        ...(f.portal !== undefined ? { portal: f.portal } : {}), ...(f.notes !== undefined ? { notes: f.notes } : {}), ...(f.active !== undefined ? { active: f.active } : {}),
+      };
+      try {
+        const existing = lenderBy.get(r.name.toLowerCase());
+        if (existing) {
+          must(await sb.from('lenders').update(cols).eq('id', existing.id), `row ${r.row}`);
+          res.updated++; res.lendersUpdated++; record(r.row, 'lender', existing.id, 'updated', r.hash);
+        } else {
+          const ins = must(await sb.from('lenders').insert({ workspace_id: ws, code: lenderCode(r.name), name: r.name, sheet_name: r.name, points: 5, extra: { pos: pos++ }, ...cols }).select('id,code,name').single(), `row ${r.row}`) as any;
+          lenderBy.set(r.name.toLowerCase(), ins);
+          res.created++; res.lendersCreated++; record(r.row, 'lender', ins.id, 'imported', r.hash);
+        }
+      } catch (e: any) { res.errors.push({ row: r.row, error: e.message }); record(r.row, 'lender', null, 'error', null, e.message); }
+    }
+  } else {
+    const { ok, errors } = parseSubmissions(rows, src.mapping);
+    res.errors.push(...errors);
+    const fresh = ok.filter((r) => { const p = ledger.get(String(r.row)); if (p && p.row_hash === r.hash) { res.skipped++; return false; } return true; });
+    if (fresh.length) {
+      const deals = await all(sb, 'deals', ws, 'id,code,business,owner_id,amount,industry,state,city,source,agent_name,contact_name,contact_phone,contact_email,monthly_revenue,fico,tib_months,positions,product,extra');
+      const dealBy = new Map<string, any>(); for (const d of deals) { const k = businessKey(d.business); if (k && !dealBy.has(k)) dealBy.set(k, d); }
+      const members = await all(sb, 'members', ws, 'id,name,active');
+      const memberBy = new Map<string, string>(members.filter((m: any) => m.active).map((m: any) => [String(m.name).toLowerCase(), m.id]));
+      const floor = (must(await sb.rpc('crm_code_floor', { ws }), 'deal numbers') as any)?.['D-'] || 1000;
+      let next = Math.max(1000, floor) + 1;
+      let dealPos = deals.reduce((m, d) => Math.max(m, d.extra?.pos ?? 0), -1) + 1;
+
+      for (const g of groupDeals(fresh)) {
+        let deal = dealBy.get(g.key);
+        try {
+          if (!deal) {
+            const owner = (g.agent && memberBy.get(String(g.agent).toLowerCase())) || memberId;
+            deal = must(await sb.from('deals').insert({
+              workspace_id: ws, code: `D-${next++}`, business: g.business, stage: g.stage, owner_id: owner, agent_name: g.agent ?? '',
+              amount: g.amount ?? 0, industry: g.industry ?? '', state: g.state ?? '', city: g.city ?? '', source: g.source ?? '', source_raw: g.source ?? '',
+              product: g.product ?? 'MCA', contact_name: g.contactName ?? '', contact_phone: g.contactPhone ?? '', contact_email: g.contactEmail ?? '',
+              monthly_revenue: g.revenue, fico: g.fico, tib_months: g.tib, positions: g.positions, external_ref: `GS-${g.rows[0].row}`,
+              created_at: iso(g.created), extra: { pos: dealPos++, ...(g.agent ? { agent: g.agent } : {}) },
+            }).select('*').single(), g.business) as any;
+            dealBy.set(g.key, deal);
+            res.dealsCreated++;
+            await sb.from('activities').upsert({ workspace_id: ws, code: `gs:${src.id.slice(0, 8)}:${deal.code}:new`, deal_id: deal.id, kind: 'System',
+              body: `Deal imported from Google Sheet "${src.spreadsheet_title || src.spreadsheet_id}" (${src.sheet_name})`, extra: { pos: -1, by: '' } },
+              { onConflict: 'workspace_id,code', ignoreDuplicates: true });
+          } else {
+            // fill only what is empty in the CRM; never overwrite what someone typed there
+            const fill: any = {};
+            const want: [string, unknown][] = [['amount', g.amount], ['industry', g.industry], ['state', g.state], ['city', g.city], ['source', g.source], ['agent_name', g.agent],
+              ['contact_name', g.contactName], ['contact_phone', g.contactPhone], ['contact_email', g.contactEmail], ['monthly_revenue', g.revenue], ['fico', g.fico],
+              ['tib_months', g.tib], ['positions', g.positions]];
+            for (const [col, v] of want) if (!blank(v) && blank(deal[col])) fill[col] = v;
+            if (Object.keys(fill).length) {
+              if (fill.agent_name) fill.extra = { ...(deal.extra || {}), agent: fill.agent_name };
+              must(await sb.from('deals').update(fill).eq('id', deal.id), g.business);
+              Object.assign(deal, fill); res.dealsUpdated++;
+            }
+          }
+        } catch (e: any) {
+          for (const r of g.rows) { res.errors.push({ row: r.row, error: e.message }); record(r.row, 'deal', null, 'error', null, e.message); }
+          continue;
+        }
+
+        const existingSubs = must(await sb.from('submissions').select('id,code,sheet_row,lender_id,extra').eq('deal_id', deal.id), 'submissions') as any[];
+        let subPos = existingSubs.reduce((m, s) => Math.max(m, s.extra?.pos ?? 0), -1) + 1;
+        for (const r of g.rows) {
+          if (!r.lender) { record(r.row, 'deal', deal.id, ledger.has(String(r.row)) ? 'updated' : 'imported', r.hash); res[ledger.has(String(r.row)) ? 'updated' : 'created']++; continue; }
+          try {
+            let lender = lenderBy.get(r.lender.toLowerCase());
+            if (!lender) {
+              lender = must(await sb.from('lenders').insert({ workspace_id: ws, code: lenderCode(r.lender), name: r.lender, sheet_name: r.lender, points: 5, active: true,
+                notes: 'Added from a Google Sheet import. Fill in the criteria.', extra: { pos: lenders.length + res.lendersCreated } }).select('id,code,name').single(), `lender ${r.lender}`);
+              lenderBy.set(r.lender.toLowerCase(), lender); res.lendersCreated++;
+            }
+            const row = { status: r.status, note: r.note, sheet_row: r.row, lender_id: lender.id, ...(r.date ? { submitted_at: iso(r.date) } : {}) };
+            const same = existingSubs.find((s) => s.sheet_row === r.row) || existingSubs.find((s) => s.code === `gs:${src.id.slice(0, 8)}:${r.row}`);
+            if (same) {
+              must(await sb.from('submissions').update(row).eq('id', same.id), `row ${r.row}`);
+              res.updated++; record(r.row, 'submission', same.id, 'updated', r.hash);
+            } else {
+              const ins = must(await sb.from('submissions').insert({ workspace_id: ws, deal_id: deal.id, code: `gs:${src.id.slice(0, 8)}:${r.row}`, extra: { pos: subPos++ }, ...row }).select('id').single(), `row ${r.row}`) as any;
+              existingSubs.push({ id: ins.id, sheet_row: r.row, code: `gs:${src.id.slice(0, 8)}:${r.row}` });
+              res.created++; record(r.row, 'submission', ins.id, 'imported', r.hash);
+            }
+          } catch (e: any) { res.errors.push({ row: r.row, error: e.message }); record(r.row, 'submission', null, 'error', null, e.message); }
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < log.length; i += 500) {
+    must(await sb.from('sheet_imports').upsert(log.slice(i, i + 500), { onConflict: 'workspace_id,spreadsheet_id,sheet_name,row_key' }), 'import log');
+  }
+  return res;
+}

@@ -1,0 +1,101 @@
+import 'server-only';
+import { createClient } from '@/lib/supabase/server';
+
+// Google OAuth and API calls. Server only: the client secret and tokens never reach the browser.
+// Read-only scopes: Sheets and Gmail can be read, never changed, sent or deleted.
+export const SCOPES = [
+  'openid', 'email',
+  'https://www.googleapis.com/auth/spreadsheets.readonly',
+  'https://www.googleapis.com/auth/gmail.readonly',
+];
+
+export function googleConfig() {
+  const id = process.env.GOOGLE_CLIENT_ID, secret = process.env.GOOGLE_CLIENT_SECRET, key = process.env.GOOGLE_TOKEN_KEY;
+  const missing = [!id && 'GOOGLE_CLIENT_ID', !secret && 'GOOGLE_CLIENT_SECRET', !key && 'GOOGLE_TOKEN_KEY'].filter(Boolean) as string[];
+  let keyBuf: Buffer | null = null;
+  if (key) { keyBuf = Buffer.from(key, 'base64'); if (keyBuf.length !== 32) { missing.push('GOOGLE_TOKEN_KEY (must be 32 bytes, base64)'); keyBuf = null; } }
+  return { ok: missing.length === 0, missing, id: id ?? '', secret: secret ?? '', key: keyBuf };
+}
+
+import { decrypt } from './crypto';
+export { encrypt, decrypt } from './crypto';
+
+// ---------- who is calling ----------
+export class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
+
+/** The signed-in owner and their workspace. Google features are owner-only. */
+export async function ownerContext() {
+  const sb = await createClient();
+  const { data: { user } } = await sb.auth.getUser();
+  if (!user) throw new HttpError(401, 'Please log in again.');
+  const { data: m } = await sb.from('members').select('id, workspace_id, role, name').eq('user_id', user.id).eq('active', true).maybeSingle();
+  if (!m) throw new HttpError(403, 'This account is not part of a workspace.');
+  if (m.role !== 'owner') throw new HttpError(403, 'Only the workspace owner can connect Google and import data.');
+  return { sb, user, memberId: m.id as string, ws: m.workspace_id as string };
+}
+
+/** Imports must wait until the owner's first visit has set up the workspace (that setup starts from a clean slate). */
+export async function requireReady(ctx: Awaited<ReturnType<typeof ownerContext>>) {
+  const { data } = await ctx.sb.from('workspaces').select('initialized_at').eq('id', ctx.ws).single();
+  if (!data?.initialized_at) throw new HttpError(409, 'Open the CRM once first so your workspace finishes setting up, then try again.');
+}
+
+export function fail(e: unknown) {
+  const status = e instanceof HttpError ? e.status : 500;
+  const message = e instanceof Error ? e.message : String(e);
+  if (status === 500) console.error('[google]', e);
+  return Response.json({ error: message }, { status });
+}
+
+// ---------- OAuth ----------
+export function authUrl(origin: string, state: string) {
+  const c = googleConfig();
+  const p = new URLSearchParams({
+    client_id: c.id, redirect_uri: `${origin}/auth/google/callback`, response_type: 'code', scope: SCOPES.join(' '),
+    access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state,
+  });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${p}`;
+}
+
+async function tokenCall(body: Record<string, string>) {
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new HttpError(r.status === 400 ? 400 : 502, `Google sign-in failed: ${j.error_description || j.error || r.status}`);
+  return j as { access_token: string; refresh_token?: string; scope?: string; id_token?: string; expires_in: number };
+}
+export function exchangeCode(code: string, origin: string) {
+  const c = googleConfig();
+  return tokenCall({ code, client_id: c.id, client_secret: c.secret, redirect_uri: `${origin}/auth/google/callback`, grant_type: 'authorization_code' });
+}
+
+/** A fresh access token for the owner's stored Google connection. */
+export async function accessToken(ctx: Awaited<ReturnType<typeof ownerContext>>) {
+  const c = googleConfig();
+  if (!c.ok || !c.key) throw new HttpError(503, `Google is not set up on the server yet (missing ${c.missing.join(', ')}).`);
+  const { data: row } = await ctx.sb.from('google_connections').select('*').eq('workspace_id', ctx.ws).eq('user_id', ctx.user.id).maybeSingle();
+  if (!row) throw new HttpError(409, 'Connect your Google account first.');
+  let refresh: string;
+  try { refresh = decrypt(row.refresh_token_enc, c.key); } catch { throw new HttpError(409, 'The saved Google connection cannot be read. Disconnect and connect again.'); }
+  const t = await tokenCall({ refresh_token: refresh, client_id: c.id, client_secret: c.secret, grant_type: 'refresh_token' })
+    .catch((e) => { throw new HttpError(409, `${e.message}. Disconnect and connect Google again.`); });
+  return { token: t.access_token, row };
+}
+
+export async function google<T = any>(token: string, url: string): Promise<T> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const r = await fetch(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = j?.error?.message || r.statusText;
+    if (r.status === 403 || r.status === 404) throw new HttpError(r.status, `Google said: ${msg}. Check the link and that this Google account can open it.`);
+    throw new HttpError(502, `Google said: ${msg}`);
+  }
+  return j as T;
+}
+
+/** Spreadsheet id from a full link or a bare id. */
+export function spreadsheetId(input: string) {
+  const s = String(input || '').trim();
+  const m = s.match(/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/) || s.match(/^([A-Za-z0-9_-]{20,})$/);
+  if (!m) throw new HttpError(400, 'That does not look like a Google Sheets link.');
+  return m[1];
+}

@@ -1,0 +1,76 @@
+'use client';
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { useCrm } from '@/lib/crm/store';
+import { Loading, PageHead } from '@/components/crm/ui';
+import * as C from '@/lib/crm/calc';
+
+// Reports (original reports()): funded volume, close rate, pipeline by product, lender performance, lead sources.
+export const SOURCES = ['Website form', 'Google Ads', 'Referral partner', 'Facebook Ads', 'Direct mail', 'Renewal', 'Cold call', 'Returning client', 'Fundly', 'Kick Deals', 'FL Leads', 'Shulman Leads', 'CRM Goldmine', 'GHL', 'Sendilio', 'Jotform'];
+const pl = (n: number, w: string) => n + ' ' + w + (n === 1 ? '' : 's');
+
+export function ReportsPage() {
+  const crm = useCrm();
+  if (!crm) return <Loading />;
+  const S = crm.S as any;
+  const fd = S.deals.filter((d: any) => d.funding), now = new Date();
+  const months: { l: string; v: number; n: number }[] = [];
+  for (let i = 5; i >= 0; i--) {
+    const s = new Date(now.getFullYear(), now.getMonth() - i, 1), e = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
+    const ds = fd.filter((d: any) => d.funding.date >= +s && d.funding.date < +e);
+    months.push({ l: s.toLocaleDateString('en-US', { month: 'short' }), v: ds.reduce((a: number, d: any) => a + d.funding.amount, 0), n: ds.length });
+  }
+  const mx = Math.max(1, ...months.map((m) => m.v));
+  const lp = S.lenders.map((l: any) => {
+    const subs = S.deals.flatMap((d: any) => d.subs.filter((s: any) => s.lender === l.id)), ap = subs.filter((s: any) => s.status === 'Approved').length, f = fd.filter((d: any) => d.funding.lender === l.id);
+    return { l, n: subs.length, ap, f: f.length, v: f.reduce((a: number, d: any) => a + d.funding.amount, 0) };
+  }).filter((x: any) => x.n).sort((a: any, b: any) => b.v - a.v);
+  const src = SOURCES.map((s) => {
+    const ds = S.deals.filter((d: any) => d.source === s), f = ds.filter((d: any) => d.funding);
+    return { s, n: ds.length, f: f.length, v: f.reduce((a: number, d: any) => a + d.funding.amount, 0), l: S.leads.filter((l: any) => l.source === s).length };
+  }).filter((x) => x.n || x.l).sort((a, b) => b.v - a.v);
+  const won = S.deals.filter((d: any) => C.stage(S, d.stage).type === 'won').length, lost = S.deals.filter((d: any) => C.stage(S, d.stage).type === 'lost').length;
+  const byProd = crm.c.PRODUCTS.map((p) => { const ds = S.deals.filter((d: any) => C.isOpen(S, d) && d.product === p); return { p, v: ds.reduce((a: number, d: any) => a + d.amount, 0), n: ds.length }; })
+    .filter((x) => x.n).sort((a, b) => b.v - a.v);
+  const kpis: [string, any, string][] = [
+    ['Funded, last 6 months', C.short(months.reduce((a, m) => a + m.v, 0)), months.reduce((a, m) => a + m.n, 0) + ' deals'],
+    ['Average funded deal', C.money(fd.length ? fd.reduce((a: number, d: any) => a + d.funding.amount, 0) / fd.length : 0), 'across ' + pl(fd.length, 'deal')],
+    ['Close rate', (won + lost ? Math.round((won / (won + lost)) * 100) : 0) + '%', won + ' won, ' + lost + ' lost'],
+    ['Avg. days to fund', fd.length ? Math.round(fd.reduce((a: number, d: any) => a + (d.funding.date - d.created) / C.DAY, 0) / fd.length) : 0, 'from application to funding'],
+  ];
+  return (
+    <main className="view">
+      <PageHead crumb="Work" title="Reports" sub="Funded volume, lender performance and where your best deals come from." />
+      <div className="grid g4" style={{ marginBottom: 14 }}>
+        {kpis.map(([a, b, c]) => <div key={a} className="card kpi"><small>{a}</small><b>{b}</b><span>{c}</span></div>)}
+      </div>
+      <div className="grid g2" style={{ marginBottom: 14 }}>
+        <div className="card"><h2>Funded volume by month</h2>
+          <div className="vbars">{months.map((m) => <div key={m.l}><b>{C.short(m.v)}</b><i style={{ height: (m.v / mx) * 100 + '%' }} />{m.l}</div>)}</div>
+        </div>
+        <div className="card"><h2 style={{ marginBottom: 10 }}>Open pipeline by product</h2>
+          {byProd.map((x) => (
+            <div key={x.p} className="hbar"><span>{x.p} <span className="mute">{x.n}</span></span><span className="tr"><i style={{ width: (x.v / byProd[0].v) * 100 + '%' }} /></span><span className="num">{C.short(x.v)}</span></div>
+          ))}
+        </div>
+      </div>
+      <div className="grid g2">
+        <div className="tw"><div style={{ padding: '14px 16px 6px' }}><h2>Lender performance</h2></div>
+          <table className="stack">
+            <thead><tr><th>Lender</th><th className="num">Submitted</th><th className="num">Approved</th><th className="num">Approval rate</th><th className="num">Funded</th><th className="num">Volume</th></tr></thead>
+            <tbody>{lp.map((x: any) => (
+              <tr key={x.l.id}><td className="t1">{x.l.name}</td><td className="num">{x.n}</td><td className="num">{x.ap}</td><td className="num">{Math.round((x.ap / x.n) * 100)}%</td><td className="num">{x.f}</td><td className="num">{C.short(x.v)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <div className="tw"><div style={{ padding: '14px 16px 6px' }}><h2>Lead sources</h2></div>
+          <table className="stack">
+            <thead><tr><th>Source</th><th className="num">Leads</th><th className="num">Deals</th><th className="num">Funded</th><th className="num">Volume</th></tr></thead>
+            <tbody>{src.map((x) => (
+              <tr key={x.s}><td className="t1">{x.s}</td><td className="num">{x.l}</td><td className="num">{x.n}</td><td className="num">{x.f}</td><td className="num">{C.short(x.v)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  );
+}

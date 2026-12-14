@@ -1,0 +1,6 @@
+/* Tailwind is available for new components, but WITHOUT preflight (base reset),
+   so the original Funding CRM styles in legacy.css render pixel-identical.
+   legacy.css is unlayered, so it always wins over these layers. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);

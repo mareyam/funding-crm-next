@@ -1,0 +1,56 @@
+'use client';
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import Link from 'next/link';
+import { useCrm } from '@/lib/crm/store';
+import { Loading, PageHead, StBadge } from '@/components/crm/ui';
+import * as C from '@/lib/crm/calc';
+
+// Offers & funding (original offers() + offerRow()). Accept / Decline / Mark funded keep the original actions.
+export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; withDeal?: boolean }) {
+  const S = crm.S;
+  const pay = o.amount * o.factor, n = o.freq === 'Daily' ? Math.round(o.term * 21) : o.freq === 'Weekly' ? Math.round(o.term * 4.33) : o.term;
+  const lname = (S.lenders.find((l: any) => l.id === o.lender) || { name: 'Unknown lender' }).name;
+  return (
+    <tr>
+      {withDeal ? <td><Link href={`/deals/${encodeURIComponent(d.id)}`} className="t1">{d.business}</Link><div className="t2">{d.id}</div></td> : null}
+      <td className="t1">{lname}</td>
+      <td className="num"><b>{C.money(o.amount)}</b></td>
+      <td className="num">{o.factor}</td>
+      <td className="num">{C.money(pay)}</td>
+      <td>{o.term} mo · {o.freq}</td>
+      <td className="num">{C.money(pay / Math.max(1, n))}</td>
+      <td className="num">{C.money((o.amount * o.points) / 100)}<div className="t2">{o.points} pts</div></td>
+      <td><StBadge s={o.status} /></td>
+      <td>
+        <div className="row" style={{ flexWrap: 'nowrap' }}>
+          {o.status === 'Pending' && !d.funding ? <><button className="btn sm ok" data-act="accept" data-id={d.id} data-o={o.id}>Accept</button><button className="btn sm" data-act="decline" data-id={d.id} data-o={o.id}>Decline</button></> : null}
+          {o.status === 'Accepted' && !d.funding ? <button className="btn sm pri" data-act="fund" data-id={d.id}>Mark funded</button> : null}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+export function OffersPage() {
+  const crm = useCrm();
+  if (!crm) return <Loading />;
+  const S = crm.S as any;
+  const all = S.deals.flatMap((d: any) => d.offers.map((o: any) => ({ d, o })))
+    .sort((a: any, b: any) => (a.o.status === 'Pending' ? 0 : 1) - (b.o.status === 'Pending' ? 0 : 1) || b.o.date - a.o.date);
+  const pend = all.filter((x: any) => x.o.status === 'Pending');
+  return (
+    <main className="view">
+      <PageHead crumb="Lending" title="Offers & funding"
+        sub={`${pend.length} offers waiting on a decision, worth ${C.money(pend.reduce((a: number, x: any) => a + (x.o.amount * x.o.points) / 100, 0))} in commission.`} />
+      <div className="tw">
+        <table className="stack">
+          <thead><tr><th>Deal</th><th>Lender</th><th className="num">Amount</th><th className="num">Factor</th><th className="num">Payback</th><th>Term</th><th className="num">Payment</th><th className="num">Commission</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {all.length ? all.map(({ d, o }: any) => <OfferRow key={d.id + o.id} crm={crm} d={d} o={o} withDeal />)
+              : <tr><td colSpan={10} className="empty">No offers yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </main>
+  );
+}

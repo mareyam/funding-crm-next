@@ -1,0 +1,322 @@
+'use client';
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import Link from 'next/link';
+import { useEffect } from 'react';
+import { useCrm, type Crm } from '@/lib/crm/store';
+import { Av, DocBar, Loading, Options, PageHead, PaperBadge, StageBadge, TaskRow } from '@/components/crm/ui';
+import { MatchTable } from '@/components/crm/MatchTable';
+import { OfferRow } from '@/components/pages/OffersPage';
+import { TAB_IC } from '@/components/crm/tabIcons';
+import * as C from '@/lib/crm/calc';
+
+// Deal page (original dealView()). The open tab and the History filter belong to the original code, so its own
+// jumps (to Offers after adding an offer, to Underwriting after Claude reads files) still work. Every button,
+// select and form keeps the original action or form id, so saving behaves exactly as before.
+const SUB_ST = ['Submitted', 'In review', 'Approved', 'Declined'];
+
+function nextAction(S: any, d: any): [string, string, string] {
+  const c = d.contact.name, m = C.missing(S, d);
+  switch (d.stage) {
+    case 'NEW': return ['Call ' + c + ' and qualify the request.', 'Log the call', 'call'];
+    case 'CON': return ['Send the application to ' + c + ' and get it signed.', 'Application received', 'app'];
+    case 'APP': case 'DOC': return m.length ? [`Collect ${m.length} missing document${m.length > 1 ? 's' : ''} from ${c}.`, 'Open documents', 'tab:documents'] : ['File is complete. Match it to lenders.', 'Match lenders', 'tab:match'];
+    case 'RDY': return ['Match lenders and submit the file.', 'Match lenders', 'tab:match'];
+    case 'SUB': case 'REV': return ['Follow up with lenders that have not answered.', 'View submissions', 'tab:submissions'];
+    case 'OFR': return ['Walk ' + c + ' through ' + d.offers.filter((o: any) => o.status === 'Pending').length + ' offers and get a decision.', 'Review offers', 'tab:offers'];
+    case 'ACC': return ['Get the contract signed and confirm funding.', 'Mark funded', 'fund'];
+    case 'FND': return ['Funded. Check in for a renewal around ' + C.fdate(d.funding.date + 120 * C.DAY) + '.', 'Add renewal task', 'renewal'];
+    default: return ['This deal is closed.', 'Reopen deal', 'reopen'];
+  }
+}
+
+const ActRow = ({ crm, a }: { crm: Crm; a: any }) => (
+  <div><span className="ic">{(a.type || '?').slice(0, 2)}</span><div><div>{a.text}</div><div className="t2">{a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {crm.h.ago(a.t)}</div></div></div>
+);
+// Original form helpers F / FS: a label around an uncontrolled input or select.
+const F = ({ name, label, val, extra }: { name: string; label: string; val: any; extra?: Record<string, string> }) => (
+  <label className=""><>{label}</><input name={name} type="number" defaultValue={val ?? ''} {...extra} /></label>
+);
+const TabBtn = ({ k, cur, l, c }: { k: string; cur: string; l: string; c?: number | '' }) => (
+  <button className={cur === k ? 'on' : ''} data-act="tab" data-v={k}>{TAB_IC[k]}{l}{c !== undefined && c !== '' ? <span className="c">{c}</span> : null}</button>
+);
+
+export function DealPage({ id }: { id: string }) {
+  const crm = useCrm();
+  // Same tab title as the original: the business name.
+  const title = crm ? (crm.S.deals.find((x: any) => x.id === id)?.business || 'Deal') + ' · ' + crm.S.settings.company : '';
+  useEffect(() => {
+    if (!title) return;
+    // Next.js writes the layout's default title after navigation; put the business name back whenever that happens.
+    const apply = () => { if (document.title !== title) document.title = title; };
+    apply();
+    const mo = new MutationObserver(apply);
+    mo.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => mo.disconnect();
+  }, [title]);
+  if (!crm) return <Loading />;
+  const S = crm.S as any, h = crm.h;
+  const d = S.deals.find((x: any) => x.id === id);
+  if (!d) {
+    return (
+      <main className="view">
+        <PageHead crumb={<Link href="/deals">Deals</Link>} title="Deal not found" sub={`There is no deal ${id}.`} actions={<Link className="btn" href="/deals">Back to deals</Link>} />
+      </main>
+    );
+  }
+  crm.ui.openDeal(id);
+  const tab = crm.ui.getDealTab();
+  const s = C.stage(S, d.stage), f = d.fin, m = C.missing(S, d);
+  const track = S.stages.filter((x: any) => x.type !== 'lost' || x.id === d.stage), ci = C.sIdx(S, d.stage);
+  const convo = (S.convos || []).find((c: any) => c.deal === d.id);
+  const tabs: [string, string, (number | '')?][] = [['overview', 'Overview'], ['underwriting', 'Underwriting'], ['documents', 'Documents', m.length || ''], ['match', 'Lender match'],
+    ['submissions', 'Submissions', d.subs.length || ''], ['offers', 'Offers & funding', d.offers.length || ''], ['exchange', 'Exchange', convo?.msgs.length || ''], ['activity', 'Activity', d.act.length], ['history', 'History']];
+  const lname = (lid: string) => (S.lenders.find((l: any) => l.id === lid) || { name: 'Unknown lender' }).name;
+
+  let body: React.ReactNode = null;
+  if (tab === 'overview') {
+    const [na, nb, nact] = nextAction(S, d);
+    const ts = S.tasks.filter((t: any) => t.deal === d.id && !t.done);
+    const ps = C.preScreen(S, d), pp = C.paper(d);
+    const fin: [any, string][] = [[C.money(f.revenue), 'Monthly revenue'], [C.money(f.adb), 'Avg. daily balance'], [f.deposits, 'Deposits / mo'], [f.nsf, 'NSF / negative days'], [f.fico, 'FICO (est.)'],
+      [Math.floor(f.tib / 12) + ' yr ' + (f.tib % 12) + ' mo', 'Time in business'], [f.positions, 'Open positions'], [C.money(f.revenue * 12), 'Annual revenue']];
+    body = (
+      <>
+        {m.length && s.type === 'open' && ci >= 1 ? (
+          <div className="alert warn"><div><b>Requires additional information</b><div className="t2">{m.length} document{m.length > 1 ? 's' : ''} outstanding</div></div><button className="btn sm" data-act="tab" data-v="documents">View checklist</button></div>
+        ) : null}
+        {d.funding ? (
+          <div className="alert good"><div><b>Funded {C.money(d.funding.amount)} by {lname(d.funding.lender)}</b><div className="t2">{C.fdate(d.funding.date)} · commission {C.money(d.funding.commission)} {d.funding.paid ? 'paid' : 'not paid yet'}</div></div></div>
+        ) : null}
+        <div className="split">
+          <div className="grid">
+            <div className="card"><div className="hd"><h2>Details</h2><button className="btn sm" data-act="edit-deal" data-id={d.id}>Edit</button></div>
+              <dl className="kv">
+                <dt>Business</dt><dd>{d.business}</dd><dt>Industry</dt><dd>{d.industry}</dd><dt>Location</dt><dd>{d.city}, {d.state}</dd>
+                <dt>Requested funding</dt><dd>{C.money(d.amount)} · {d.product}</dd><dt>Use of funds</dt><dd>{d.use || '—'}</dd>
+                <dt>Contact</dt><dd>{d.contact.name}{d.contact.title ? ', ' + d.contact.title : ''}<div className="t2">{d.contact.phone} · {d.contact.email}</div></dd>
+                <dt>Source</dt><dd>{d.source}</dd>
+              </dl>
+            </div>
+            <div className="card"><div className="hd"><h2>Financial profile</h2><button className="btn sm" data-act="tab" data-v="underwriting">{f.confirmed ? 'Edit' : 'Confirm underwriting data'}</button></div>
+              <div className="fin">{fin.map(([a, b]) => <div key={b}><b>{a}</b><small>{b}</small></div>)}</div>
+              <p className="note">{f.confirmed ? 'Confirmed from bank statements.' : 'From the application. Not confirmed yet.'}</p>
+            </div>
+            <div className="card"><div className="hd"><h2>Recent activity</h2><button className="btn sm" data-act="tab" data-v="activity">All activity</button></div>
+              <div className="tl">{d.act.slice(0, 4).map((a: any, i: number) => <ActRow key={i} crm={crm} a={a} />)}</div>
+            </div>
+          </div>
+          <div className="grid">
+            <div className="card"><h2 style={{ marginBottom: 12 }}>At a glance</h2>
+              <dl className="kv" style={{ gridTemplateColumns: '110px minmax(0,1fr)' }}>
+                <dt>Stage</dt><dd><StageBadge crm={crm} id={d.stage} /></dd>
+                <dt>Owner</dt><dd><select key={'o' + d.owner} className="inp" data-act="owner" data-id={d.id} aria-label="Owner" defaultValue={d.owner}><Options items={S.team.map((u: any) => [u.id, u.name])} /></select></dd>
+                <dt>Amount</dt><dd>{C.money(d.amount)}</dd><dt>Product</dt><dd>{d.product}</dd>
+                <dt>Paper</dt><dd><PaperBadge crm={crm} d={d} /><div className="t2" style={{ marginTop: 3 }}>{pp.why}</div></dd>
+                <dt>Commission</dt><dd>{C.money(C.estComm(S, d))} <span className="t2">{d.funding ? 'earned' : 'estimated'}</span></dd>
+                <dt>Win chance</dt><dd>{Math.round(s.prob * 100)}%</dd>
+              </dl>
+            </div>
+            <div className="card"><div className="hd"><h2>Pre-screen</h2><Link className="btn sm ghost" href="/rules">Rules</Link></div>
+              <span className={'badge ' + ps.cls}>{ps.verdict}</span>
+              {ps.hits.map((r: any) => <div key={r.id} className="t2" style={{ marginTop: 6 }}>• {r.name} <span className="mute">→ {r.then}</span></div>)}
+            </div>
+            <div className="card" style={{ borderColor: 'var(--acc)' }}><h2 style={{ marginBottom: 6 }}>Next best action</h2><p style={{ margin: '0 0 12px' }}>{na}</p><button className="btn pri" data-act="next" data-id={d.id} data-v={nact}>{nb}</button></div>
+            <div className="card"><div className="hd"><h2>Tasks</h2><button className="btn sm" data-act="new-task" data-deal={d.id}>+ Add</button></div>
+              <div className="list">{ts.length ? ts.map((t: any) => <TaskRow key={t.id} crm={crm} t={t} />) : <p className="mute" style={{ margin: 0 }}>No open tasks.</p>}</div>
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  if (tab === 'underwriting') {
+    const flags = ([[f.nsf > 3, f.nsf + ' NSF / negative days is above the usual limit of 3'], [f.fico < 580, 'FICO under 580 limits you to high-risk lenders'], [f.tib < 12, 'Under 1 year in business'],
+      [f.positions >= 2, f.positions + ' existing positions, many lenders stop at 2'], [f.adb < f.revenue * 0.1, 'Average daily balance is under 10% of monthly revenue'],
+      [d.product === 'MCA' && d.amount > f.revenue * 1.5, 'Request is more than 1.5× monthly revenue']] as [boolean, string][]).filter((x) => x[0]);
+    body = (
+      <div className="split">
+        <div className="card"><h2 style={{ marginBottom: 12 }}>Underwriting data</h2>
+          <form id="uwform" key={JSON.stringify(f)} className="fg" data-id={d.id}>
+            <F name="revenue" label="Monthly revenue ($)" val={f.revenue} extra={{ min: '0' }} />
+            <F name="adb" label="Average daily balance ($)" val={f.adb} extra={{ min: '0' }} />
+            <F name="deposits" label="Deposits per month" val={f.deposits} extra={{ min: '0' }} />
+            <F name="nsf" label="NSF / negative days" val={f.nsf} extra={{ min: '0' }} />
+            <F name="fico" label="FICO score" val={f.fico} extra={{ min: '300', max: '850' }} />
+            <F name="tib" label="Time in business (months)" val={f.tib} extra={{ min: '0' }} />
+            <F name="positions" label="Open positions" val={f.positions} extra={{ min: '0' }} />
+            <label className="">Source<select name="confirmed" defaultValue={f.confirmed ? '1' : '0'}><Options items={[['0', 'From application'], ['1', 'Confirmed from bank statements']]} /></select></label>
+            <div style={{ gridColumn: '1/-1' }}><button className="btn pri">Save underwriting</button></div>
+          </form>
+        </div>
+        <div className="grid">
+          <div className="card"><h2 style={{ marginBottom: 8 }}>Quick read</h2>
+            <dl className="kv" style={{ gridTemplateColumns: '140px minmax(0,1fr)' }}>
+              <dt>Annual revenue</dt><dd>{C.money(f.revenue * 12)}</dd><dt>Suggested MCA</dt><dd>{C.money(f.revenue * 0.8)} to {C.money(f.revenue * 1.25)}</dd><dt>Daily deposits</dt><dd>{C.money(f.revenue / 21)}</dd>
+            </dl>
+          </div>
+          <div className="card"><h2 style={{ marginBottom: 8 }}>Risk flags</h2>
+            {flags.length ? flags.map((x, i) => <div key={i} className="chk n" style={{ display: 'flex', marginBottom: 6 }}>⚠ {x[1]}</div>) : <div className="chk y">✓ No red flags</div>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (tab === 'documents') {
+    body = (
+      <div className="card">
+        <div className="hd"><h2>Document checklist for {d.product}</h2>
+          <span className="row"><DocBar crm={crm} d={d} /><button className="btn sm pri" data-act="ai-read" data-id={d.id}>✦ Read documents with Claude</button><a className="btn sm" href={`#up-${d.id}`}>Merchant upload page</a><button className="btn sm" data-act="up-copy" data-id={d.id}>Copy upload link</button></span>
+        </div>
+        <div className="list">{C.need(S, d).map((k: string) => (
+          <div key={k} style={{ alignItems: 'center' }}>
+            <button className={'check' + (d.docs[k] ? ' on' : '')} data-act="doc" data-id={d.id} data-k={k} aria-label="Received">{d.docs[k] ? '✓' : ''}</button>
+            <div style={{ flex: 1 }}><div className="t1">{crm.c.DOCS[k]}</div><div className="t2">{d.files[k] ? 'File: ' + d.files[k] + ((d.blobs || {})[k] ? ' · stored' : ' · name only') : d.docs[k] ? 'Received' : 'Not received'}</div></div>
+            <span className="row" style={{ flexWrap: 'nowrap' }}>
+              {d.files[k] ? <button className="btn sm pri" data-act="doc-view" data-id={d.id} data-k={k}>View</button> : null}
+              <button className="btn sm" data-act="attach" data-id={d.id} data-k={k}>{d.files[k] ? 'Replace file' : 'Attach file'}</button>
+            </span>
+          </div>
+        ))}</div>
+        <p className="note">Attached files are stored privately with your CRM, so you can open them with <b>View</b>. Files attached before Dec 11 only saved their name: attach them again to store them. <b>✦ Read documents with Claude</b> reads bank statements and the application and fills in the Underwriting tab for you to check.</p>
+      </div>
+    );
+  }
+
+  if (tab === 'match') body = <MatchTable crm={crm} d={d} />;
+
+  if (tab === 'submissions') {
+    body = (
+      <div className="tw"><table className="stack">
+        <thead><tr><th>Lender</th><th>Sent</th><th>Status</th><th>Note</th><th></th></tr></thead>
+        <tbody>{d.subs.length ? d.subs.map((x: any) => (
+          <tr key={x.id}>
+            <td className="t1">{lname(x.lender)}</td><td className="t2">{C.fdate(x.date)}</td>
+            <td><select key={x.status} className="inp" data-act="sub-status" data-id={d.id} data-s={x.id} aria-label="Status" defaultValue={x.status}><Options items={SUB_ST} /></select></td>
+            <td className="t2">{x.note}</td>
+            <td><a className="btn sm" href={`#lend-${d.id}-${x.id}`}>Lender page</a> {x.status === 'Approved' ? <button className="btn sm pri" data-act="new-offer" data-id={d.id} data-l={x.lender}>Add offer</button> : null}</td>
+          </tr>
+        )) : <tr><td colSpan={5} className="empty">Not submitted yet. <button className="btn sm" data-act="tab" data-v="match">Match lenders</button></td></tr>}</tbody>
+      </table></div>
+    );
+  }
+
+  if (tab === 'offers') {
+    body = (
+      <>
+        <div className="row" style={{ marginBottom: 12 }}><span className="mute">{d.offers.length} offers</span><button className="btn pri" style={{ marginLeft: 'auto' }} data-act="new-offer" data-id={d.id}>+ Add offer</button></div>
+        <div className="tw"><table className="stack">
+          <thead><tr><th>Lender</th><th className="num">Amount</th><th className="num">Factor</th><th className="num">Payback</th><th>Term</th><th className="num">Payment</th><th className="num">Commission</th><th>Status</th><th></th></tr></thead>
+          <tbody>{d.offers.length ? d.offers.map((o: any) => <OfferRow key={o.id} crm={crm} d={d} o={o} />) : <tr><td colSpan={9} className="empty">No offers yet.</td></tr>}</tbody>
+        </table></div>
+      </>
+    );
+  }
+
+  if (tab === 'exchange') {
+    const em = S.intake.filter((i: any) => i.deal === d.id);
+    const items = [...(convo ? convo.msgs : []), ...em.map((i: any) => ({ t: i.received, dir: 'in', ch: 'Email', text: i.subject + ' · ' + i.files.join(', ') }))].sort((a: any, b: any) => a.t - b.t);
+    const shared = C.need(S, d).filter((k: string) => d.docs[k]);
+    body = (
+      <div className="split">
+        <div className="card">
+          <div className="hd"><h2>Conversation with {d.contact.name}</h2><span className="t2">{d.contact.phone}</span></div>
+          <div className="thread">{items.length ? items.map((x: any, i: number) => (
+            <div key={i} className={'msg ' + (x.dir === 'out' ? 'out' : '')}>{x.text}<small>{x.ch || 'SMS'} · {h.ago(x.t)}{x.dir === 'out' ? ' · saved here' : ''}</small></div>
+          )) : <p className="mute">No messages yet.</p>}</div>
+          <form id="exform" data-id={d.id} className="row" style={{ marginTop: 12 }}>
+            <select name="ch" className="inp" aria-label="Channel" defaultValue="SMS"><Options items={['SMS', 'Email']} /></select>
+            <input name="text" className="inp" style={{ flex: 1, minWidth: 180 }} placeholder="Write a message" required aria-label="Message" />
+            <button className="btn pri">Send</button>
+          </form>
+          <p className="note">Messages are saved to this conversation. Delivery needs a phone and SMS provider wired up to this CRM.</p>
+        </div>
+        <div className="grid">
+          <div className="card"><h2 style={{ marginBottom: 8 }}>Shared files</h2>
+            {shared.length ? shared.map((k: string) => <div key={k} className="t2" style={{ padding: '3px 0' }}>✓ {crm.c.DOCS[k]}{d.files[k] ? ' · ' + d.files[k] : ''}</div>) : <p className="mute">None yet.</p>}
+          </div>
+          <div className="card"><h2 style={{ marginBottom: 8 }}>Need words?</h2><button className="btn" data-act="cop-draft" data-id={d.id}>✦ Draft a follow-up</button></div>
+        </div>
+      </div>
+    );
+  }
+
+  if (tab === 'history') {
+    const histF = crm.ui.getHistF();
+    const st = d.act.filter((a: any) => a.type === 'Stage').slice().reverse(), marks: { t: number; name: string }[] = [{ t: d.created, name: 'Created' }];
+    st.forEach((a: any) => { const mm = a.text.match(/ to (.+?)(?: \(|$)/); marks.push({ t: a.t, name: mm ? mm[1] : a.text }); });
+    if (marks.length === 1) marks.push({ t: C.lastTouch(d), name: s.name + ' (current)' });
+    const src = (a: any) => (/import|submission page/i.test(a.text) ? 'imports' : a.by ? 'people' : 'auto');
+    const all = d.act.filter((a: any) => a.type !== 'Call' && a.type !== 'Note'), ch = all.filter((a: any) => histF === 'all' || src(a) === histF);
+    const cnt = (k: string) => all.filter((a: any) => src(a) === k).length;
+    const blank = (v: any) => (v === '' || v == null ? 'blank' : String(v));
+    body = (
+      <div className="split">
+        <div className="tw">
+          <div style={{ padding: '14px 16px 6px' }}><h2>History</h2><div className="t2" style={{ margin: '2px 0 10px' }}>Who changed what, and when, field by field</div>
+            <div className="seg">{([['all', 'All changes', all.length], ['people', 'People', cnt('people')], ['auto', 'Automations', cnt('auto')], ['imports', 'Imports', cnt('imports')]] as [string, string, number][]).map(([k, l, n]) => (
+              <button key={k} className={histF === k ? 'on' : ''} data-act="hist-f" data-v={k}>{l} · {n}</button>
+            ))}</div>
+          </div>
+          {ch.length ? null : <p className="mute" style={{ padding: '0 16px 16px' }}>No changes recorded for this filter.</p>}
+          <table className="stack">
+            <thead><tr><th>When</th><th>Type</th><th>Change</th><th>By</th></tr></thead>
+            <tbody>{ch.map((a: any, i: number) => (
+              <tr key={i}>
+                <td className="t2" style={{ whiteSpace: 'nowrap' }}>{C.fdate(a.t)}<div>{new Date(a.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</div></td>
+                <td><span className="badge">{a.type}</span></td>
+                <td>{a.diff ? <><div className="t1">{a.text}</div>{a.diff.map((x: any, j: number) => <div key={j} className="t2" style={{ marginTop: 2 }}><b>{x[0]}:</b> <s>{blank(x[1])}</s> → {blank(x[2])}</div>)}</> : a.text}</td>
+                <td>{a.by ? <Av crm={crm} id={a.by} /> : <span className="t2">{src(a) === 'imports' ? 'Import' : 'Automation'}</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <div className="card"><h2 style={{ marginBottom: 10 }}>Time in each stage</h2>
+          <div className="list">{marks.map((mk, i) => {
+            const end = marks[i + 1] ? marks[i + 1].t : Date.now(), days = (end - mk.t) / C.DAY;
+            return <div key={i}><span className={'dot ' + (i === marks.length - 1 ? '' : 'g')} /><div style={{ flex: 1 }}><div className="t1">{mk.name}</div><div className="t2">{C.fdate(mk.t)}</div></div><span className="t2">{days < 1 ? Math.max(1, Math.round(days * 24)) + 'h' : Math.round(days) + 'd'}</span></div>;
+          })}</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (tab === 'activity') {
+    body = (
+      <div className="card">
+        <form id="noteform" data-id={d.id} className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
+          <select name="type" className="inp" aria-label="Type" defaultValue="Note"><Options items={['Note', 'Call', 'Email', 'SMS', 'Meeting']} /></select>
+          <input name="text" className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="What happened?" aria-label="Activity" required />
+          <button className="btn pri">Log</button>
+        </form>
+        <div className="tl">{d.act.map((a: any, i: number) => <ActRow key={i} crm={crm} a={a} />)}</div>
+      </div>
+    );
+  }
+
+  return (
+    <main className="view">
+      <div className="crumbs"><Link href="/">Home</Link> / <Link href="/deals">Deals</Link> / {d.id}</div>
+      <div className="ph" style={{ marginBottom: 0 }}>
+        <div><h1>{d.business} <StageBadge crm={crm} id={d.stage} /> <PaperBadge crm={crm} d={d} /></h1>
+          <p>{C.money(d.amount)} · {d.product} · {d.industry} · {[d.city, d.state].filter(Boolean).join(', ')} · Created {C.fdate(d.created)}</p></div>
+        <div className="row">
+          <button className="btn" data-act="holdup" data-id={d.id} style={{ color: 'var(--acc)' }}>✦ What&apos;s holding this up?</button>
+          <button className="btn" data-act="tab" data-v="activity">Log activity</button>
+          <select key={'s' + d.stage} className="inp" data-act="stage" data-id={d.id} aria-label="Move stage" style={{ height: 36, fontWeight: 600 }} defaultValue={d.stage}>
+            <Options items={S.stages.map((x: any) => [x.id, x.id === d.stage ? 'Stage: ' + x.name : 'Move to ' + x.name])} />
+          </select>
+          <button className="btn ghost" data-act="del-deal" data-id={d.id} aria-label="Delete deal">Delete</button>
+        </div>
+      </div>
+      <div className={'stage ' + (s.type === 'won' ? 'won' : s.type === 'lost' ? 'lost' : '')}>
+        {track.map((x: any) => (
+          <button key={x.id} className={x.id === d.stage ? 'cur' : C.sIdx(S, x.id) < ci && s.type !== 'lost' ? 'done' : ''} data-act="setstage" data-id={d.id} data-v={x.id} title={'Move to ' + x.name}><i />{x.name}</button>
+        ))}
+      </div>
+      <div className="tabs">{tabs.map(([k, l, c]) => <TabBtn key={k} k={k} cur={tab} l={l} c={c} />)}</div>
+      {body}
+    </main>
+  );
+}
