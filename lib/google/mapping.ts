@@ -147,6 +147,41 @@ export function hash(s: string) {
 // ---------- rows ----------
 export type SheetRow = { row: number; cells: Record<string, string> };
 
+
+/** The lender criteria sheet is sideways: row 1 has lender names across, column A has the criteria labels down
+ *  (unlabeled rows continue the label above). Turn it into one row per lender with plain headers the mapping knows. */
+export function isTransposedLenders(values: string[][]) {
+  const a = values.map((r) => String(r?.[0] ?? ''));
+  return !a[0]?.trim() && (values[0]?.length ?? 0) > 3 && a.some((x) => /credit score/i.test(x)) && a.some((x) => /time in business/i.test(x));
+}
+export function transposeLenders(values: string[][]): string[][] {
+  if (!isTransposedLenders(values)) return values;
+  const labels: string[] = []; let last = '';
+  for (let i = 1; i < values.length; i++) { const l = String(values[i]?.[0] ?? '').trim(); if (l) last = l.toUpperCase(); labels[i] = last; }
+  const head = ['Lender', 'Email', 'Portal', 'Contact', 'Phone', 'Min revenue', 'Time in business', 'Min FICO', 'Max NSF', 'Min positions', 'Max positions', 'ADB', 'Deposits', 'Restrictions', 'Notes'];
+  const out: string[][] = [head];
+  const width = Math.max(...values.map((r) => r?.length ?? 0));
+  for (let j = 1; j < width; j++) {
+    const name = String(values[0]?.[j] ?? '').replace(/\s+/g, ' ').trim();
+    if (!name) continue;
+    const by: Record<string, string[]> = {};
+    for (let i = 1; i < values.length; i++) { const v = String(values[i]?.[j] ?? '').trim(); if (v && labels[i]) (by[labels[i]] ||= []).push(v); }
+    const get = (re: RegExp) => Object.entries(by).filter(([k]) => re.test(k)).flatMap(([, v]) => v).join('\n');
+    const submit = get(/APPLICATION SUBMISSION/), contacts = get(/CONTACT NUMBER/), contracts = get(/CONTRACT/), restricted = get(/RESTRICTED/), notes = get(/ADDITIONAL NOTES|FUND PRIOR DEFAULTS/);
+    const email = (submit.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/) || [''])[0];
+    const portal = (submit.match(/https?:\/\/\S+|\b[a-z0-9-]+(\.[a-z0-9-]+)+\.(com|net|io|online|co)\b(?!@)/i) || [''])[0];
+    const contact = (contacts.match(/(?:ISO Rep:\s*)?([A-Z][a-z]+(?: [A-Z][a-z]+)+)/) || ['', ''])[1];
+    const phone = (contacts.match(/\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/) || [''])[0];
+    let tib = String(int(get(/TIME IN BUSINESS/).split('\n')[0]) ?? '');
+    if (tib && +tib <= 20 && !/month/i.test(get(/TIME IN BUSINESS/))) tib = String(+tib * 12);
+    const first = (re: RegExp) => get(re).split('\n')[0];
+    const note = [submit && `SUBMIT\n${submit}`, contacts && `CONTACTS\n${contacts}`, contracts && `CONTRACTS / OTHER CONTACTS\n${contracts}`, restricted && `RESTRICTED INDUSTRIES\n${restricted}`, notes && `NOTES\n${notes}`].filter(Boolean).join('\n\n');
+    out.push([name, email, portal, contact, phone, first(/MONTHLY GROSS REVENUE/), tib, first(/CREDIT SCORE/), first(/NSF/), first(/POSITIONS \(MIN/), first(/POSITIONS \(MAX/), first(/DAILY BALANCE/), first(/TRANSACTIONS/), restricted, note]);
+  }
+  return out;
+}
+
+const colLetter = (j: number): string => (j >= 26 ? colLetter(Math.floor(j / 26) - 1) : '') + String.fromCharCode(65 + (j % 26));
 /** Turn the raw grid into rows keyed by header, skipping blank rows. Row numbers are the sheet's own. */
 export function toRows(values: string[][], headerRow: number): { headers: string[]; rows: SheetRow[] } {
   const headers = (values[headerRow - 1] || []).map((h) => String(h ?? '').trim());
@@ -155,7 +190,8 @@ export function toRows(values: string[][], headerRow: number): { headers: string
     const r = values[i] || [];
     if (!r.some((c) => String(c ?? '').trim())) continue;
     const cells: Record<string, string> = {};
-    headers.forEach((h, j) => { if (h) cells[h] = String(r[j] ?? '').trim(); });
+    headers.forEach((h, j) => { cells[h || `Column ${colLetter(j)}`] = String(r[j] ?? '').trim(); });
+    for (let j = headers.length; j < r.length; j++) if (String(r[j] ?? '').trim()) cells[`Column ${colLetter(j)}`] = String(r[j]).trim();
     rows.push({ row: i + 1, cells });
   }
   return { headers, rows };
@@ -171,8 +207,89 @@ export type SubRow = {
 };
 export type RowError = { row: number; error: string };
 
+/** The brokerage's submission sheets keep one deal per block of rows: the first row has the date and business name,
+ *  the rows under it carry the agent and contact name, email, phone and lead source in the first two columns, and every
+ *  row with a lender is one submission (answer in APPROVED or DECLINED). Detected by those column names. */
+export function isBlockLayout(rows: SheetRow[]) {
+  const h = Object.keys(rows[0]?.cells || {}).map((k) => k.toUpperCase());
+  const di = h.findIndex((k) => /^DEAL/.test(k));
+  return h.includes('APPROVED') && h.includes('DECLINED') && di >= 0 && h.includes('DATE') && (h.includes('LENDER') || /^COLUMN /.test(h[di + 1] || ''));
+}
+const field = (text: string, label: RegExp) => { const m = text.match(new RegExp(label.source + String.raw`\s*:\s*([^\n\r]+)`, 'i')); return m ? m[1].trim() : ''; };
+/** The APPROVED column of a block row holds either an offer ($25,000 … DAILY) or a status note (SUBMITTED, OUT, DECLINED…). */
+export function blockStatus(ap: string, de: string): SubRow['status'] {
+  const t = ap.trim();
+  if (!t) {
+    const d = de.trim();
+    if (!d) return 'Submitted';
+    if (/declin|denied/i.test(d)) return 'Declined';
+    if (/awaiting|pending|processing|review|in progress/i.test(d)) return 'In review';
+    if (/low|pass|no room|collect|\bnot\b|\bbad\b|too many|drop|^\W*out\b|failed|balance|reject|ineligible|restricted/i.test(d)) return 'Declined';
+    return 'Submitted';
+  }
+  if (/declin|denied|not interested|\bfailed\b|^out\b|no go|\bpass(ed)?\b|withdr|^closed\b|no room|no refi/i.test(t)) return 'Declined';
+  if (/^\s*\$\s?\d|approv|\bfunded\b|\boffer\b/i.test(t)) return 'Approved';
+  if (/awaiting|pending|processing|review|portal required|in progress/i.test(t)) return 'In review';
+  return 'Submitted';
+}
+export function parseBlockSubmissions(rows: SheetRow[]): { ok: SubRow[]; errors: RowError[] } {
+  const ok: SubRow[] = [], errors: RowError[] = [];
+  const col = (r: SheetRow, name: RegExp) => { const k = Object.keys(r.cells).find((x) => name.test(x)); return k ? r.cells[k] ?? '' : ''; };
+  let cur: { start: number; business: string; date: number | null; offset: number; text: string; agent: string; contactName: string; email: string; phone: string; source: string; subs: { row: number; lender: string; status: SubRow['status']; note: string }[] } | null = null;
+  const flush = () => {
+    if (!cur) return;
+    const t = cur.text;
+    const st = (field(t, /State/) || field(t, /Located in/)).toUpperCase().slice(0, 2);
+    const tibTxt = field(t, /Time in Business/);
+    const tibYears = num((tibTxt.match(/\d+(\.\d+)?/) || [''])[0]);
+    const base = {
+      business: cur.business, key: businessKey(cur.business), date: cur.date, amount: num(field(t, /Amount Needed/)), agent: cur.agent, source: cur.source,
+      industry: field(t, /Type of Business/), state: US_STATES.has(st) ? st : '', city: '',
+      contact: { name: cur.contactName, phone: cur.phone, email: cur.email.toLowerCase() },
+      revenue: num(field(t, /Average Monthly Revenue/)), fico: int((field(t, /Credit Score/).match(/\d{3}/) || [''])[0]),
+      tib: tibYears === null ? null : Math.round(/month/i.test(tibTxt) ? tibYears : tibYears * 12), positions: null, product: null as string | null,
+    };
+    if (base.fico !== null && (base.fico < 300 || base.fico > 900)) base.fico = null;
+    if (base.tib !== null && (base.tib < 0 || base.tib > 1200)) base.tib = null;
+    const subs = cur.subs.length ? cur.subs : [{ row: cur.start, lender: '', status: 'Submitted' as const, note: '' }];
+    for (const s of subs) {
+      const v: SubRow = { ...base, row: s.row, hash: '', lender: s.lender, status: s.status, note: s.note };
+      v.hash = hash(JSON.stringify({ ...v, hash: '' }));
+      if (v.key) ok.push(v);
+    }
+    cur = null;
+  };
+  for (const r of rows) {
+    const d = date(col(r, /^DATE$/i)), deal = col(r, /^DEAL/i).trim();
+    if (d !== null && deal) { flush(); cur = { start: r.row, business: deal, date: d, offset: 0, text: '', agent: '', contactName: '', email: '', phone: '', source: '', subs: [] }; }
+    else if (!cur) { errors.push({ row: r.row, error: 'Row is outside a deal block (no date and business name above it)' }); continue; }
+    else cur.offset++;
+    const a = col(r, /^DATE$/i).trim();
+    if (cur.offset === 1) {
+      const orig = field(a, /Deal Originator/), ls = field(a, /Lead Source/);
+      cur.agent = orig || a.split(/\n/)[0].trim(); if (ls) cur.source = ls; cur.contactName = deal;
+    }
+    else if (cur.offset > 0 && deal) {
+      if (/@/.test(deal) && !cur.email) cur.email = (deal.match(/[^\s,;]+@[^\s,;]+/) || [deal])[0];
+      else if (/\d{3}\D*\d{3}\D*\d{4}/.test(deal) && !cur.phone) cur.phone = deal.split(/\n/)[0].trim();
+      else if (!cur.source && !/:/.test(deal)) cur.source = deal;
+    }
+    cur.text += '\n' + Object.entries(r.cells).filter(([k], i) => !/^(DATE|DEAL|LENDER|APPROVED|DECLINED)/i.test(k) && i !== Object.keys(r.cells).findIndex((x) => /^DEAL/i.test(x)) + 1).map(([, v]) => v).join('\n');
+    const keys = Object.keys(r.cells), di = keys.findIndex((k) => /^DEAL/i.test(k));
+    const lender = (col(r, /^LENDER$/i) || (/^Column /.test(keys[di + 1] || '') ? r.cells[keys[di + 1]] : '')).trim();
+    if (lender) {
+      const ap = col(r, /^APPROVED$/i).trim(), de = col(r, /^DECLINED$/i).trim();
+      const status = blockStatus(ap, de);
+      cur.subs.push({ row: r.row, lender, status, note: (status === 'Declined' && de ? de : ap || de).replace(/\s+/g, ' ').slice(0, 500) });
+    }
+  }
+  flush();
+  return { ok, errors };
+}
+
 export function parseSubmissions(rows: SheetRow[], m: Mapping): { ok: SubRow[]; errors: RowError[] } {
   const ok: SubRow[] = [], errors: RowError[] = [];
+  if (isBlockLayout(rows)) return parseBlockSubmissions(rows);
   if (!m.business) return { ok, errors: [{ row: 0, error: 'Choose which column holds the business name.' }] };
   for (const r of rows) {
     const business = pick(r, m, 'business');

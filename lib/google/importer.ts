@@ -9,7 +9,7 @@
 //   - a submission row that already exists (same deal and sheet row) is updated, not added again.
 // Deal details typed in the CRM are never overwritten: the sheet only fills fields that are empty.
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { businessKey, groupDeals, hash, parseLenders, parseSubmissions, toRows, type Kind, type Mapping, type RowError } from './mapping.ts';
+import { businessKey, groupDeals, hash, isTransposedLenders, transposeLenders, parseLenders, parseSubmissions, toRows, type Kind, type Mapping, type RowError } from './mapping.ts';
 
 type Sb = SupabaseClient<any, any, any>;
 export type Source = { id: string; spreadsheet_id: string; spreadsheet_title: string; sheet_name: string; kind: Kind; header_row: number; mapping: Mapping };
@@ -26,10 +26,24 @@ async function all(sb: Sb, table: string, ws: string, cols: string) {
 }
 const must = <T,>(r: { data: T; error: any }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
 const iso = (ms: number | null) => (ms ? new Date(ms).toISOString() : undefined);
+
+/** Sheets often name lenders by a short code (LENDINI, WMG, GARDEN) while the CRM has the full name ("Lendini (1)"). */
+const lkey = (n: string) => n.toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const initials = (n: string) => lkey(n).split(' ').map((w) => w[0]).join('');
+export function matchLender(code: string, lenders: any[]): any | null {
+  const c = lkey(code); if (!c) return null;
+  const named = lenders.map((l) => ({ l, k: lkey(String(l.sheet_name || l.name || '')) })).filter((x) => x.k);
+  return named.find((x) => x.k === c)?.l
+    ?? named.find((x) => x.k.startsWith(c + ' ') || x.k.replace(/ /g, '').startsWith(c.replace(/ /g, '')))?.l
+    ?? (c.length >= 2 && c.length <= 4 && !c.includes(' ') ? named.find((x) => initials(x.k) === c)?.l : null)
+    ?? null;
+}
+
 const blank = (v: unknown) => v === null || v === undefined || v === '' || v === 0;
 
 export async function runImport(sb: Sb, ws: string, memberId: string, src: Source, values: string[][]): Promise<ImportResult> {
-  const { rows } = toRows(values, src.header_row);
+  const lenderGrid = src.kind === 'lenders' && isTransposedLenders(values);
+  const { rows } = toRows(lenderGrid ? transposeLenders(values) : values, lenderGrid ? 1 : src.header_row);
   const res: ImportResult = { rows: rows.length, created: 0, updated: 0, skipped: 0, errors: [], dealsCreated: 0, dealsUpdated: 0, lendersCreated: 0, lendersUpdated: 0, at: new Date().toISOString() };
   // what earlier imports of this tab already brought in (row number -> content hash)
   const ledger = new Map<string, any>();
@@ -64,7 +78,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
         ...(f.portal !== undefined ? { portal: f.portal } : {}), ...(f.notes !== undefined ? { notes: f.notes } : {}), ...(f.active !== undefined ? { active: f.active } : {}),
       };
       try {
-        const existing = lenderBy.get(r.name.toLowerCase());
+        const existing = lenderBy.get(r.name.toLowerCase()) ?? matchLender(r.name, lenders);
         if (existing) {
           must(await sb.from('lenders').update(cols).eq('id', existing.id), `row ${r.row}`);
           res.updated++; res.lendersUpdated++; record(r.row, 'lender', existing.id, 'updated', r.hash);
@@ -128,7 +142,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
         for (const r of g.rows) {
           if (!r.lender) { record(r.row, 'deal', deal.id, ledger.has(String(r.row)) ? 'updated' : 'imported', r.hash); res[ledger.has(String(r.row)) ? 'updated' : 'created']++; continue; }
           try {
-            let lender = lenderBy.get(r.lender.toLowerCase());
+            let lender = lenderBy.get(r.lender.toLowerCase()) ?? matchLender(r.lender, lenders);
             if (!lender) {
               lender = must(await sb.from('lenders').insert({ workspace_id: ws, code: lenderCode(r.lender), name: r.lender, sheet_name: r.lender, points: 5, active: true,
                 notes: 'Added from a Google Sheet import. Fill in the criteria.', extra: { pos: lenders.length + res.lendersCreated } }).select('id,code,name').single(), `lender ${r.lender}`);

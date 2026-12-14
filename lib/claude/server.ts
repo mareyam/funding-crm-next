@@ -2,6 +2,7 @@ import 'server-only';
 import Anthropic from '@anthropic-ai/sdk';
 
 // One place that calls Claude for the CRM. The key stays on the server.
+export type Doc = { name: string; data: string }; // base64 PDF
 export type Img = { media_type: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'; data: string };
 export class ClaudeError extends Error { constructor(public code: string, message: string, public status = 502) { super(message); } }
 
@@ -40,7 +41,7 @@ async function askOpenAI(prompt: string, images: Img[]): Promise<unknown> {
 }
 
 /** Sends a prompt (and optional images), expects a JSON object back. */
-export async function askJson(prompt: string, images: Img[] = []): Promise<unknown> {
+export async function askJson(prompt: string, images: Img[] = [], docs: Doc[] = []): Promise<unknown> {
   if (!claudeConfigured()) throw new ClaudeError('not_configured', 'Claude is not set up yet. Add ANTHROPIC_API_KEY to the server settings.', 503);
   if (!anthropicConfigured()) return askOpenAI(prompt, images);
   const client = new Anthropic();
@@ -54,6 +55,7 @@ export async function askJson(prompt: string, images: Img[] = []): Promise<unkno
       messages: [{
         role: 'user',
         content: [
+          ...docs.map((d) => ({ type: 'document' as const, title: d.name, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: d.data } })),
           ...images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.media_type, data: i.data } })),
           { type: 'text' as const, text: prompt },
         ],

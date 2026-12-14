@@ -1,0 +1,178 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// One Jotform submission → one CRM deal: Claude reads the form answers and the uploaded statements,
+// the files go to deal storage, the underwriting numbers fill the deal, and active lenders are ranked
+// with the CRM's own fit rules (lib/crm/calc.ts). Nothing is sent to lenders; matching is a list to act on.
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { askJson, type Doc, type Img } from '@/lib/claude/server';
+import { BUCKET } from '@/lib/crm/bucket';
+import { fit, type Deal, type Lender } from '@/lib/crm/calc';
+import type { JotFile, JotMail } from './jotform';
+export type GetFile = (f: JotFile) => Promise<{ data: Buffer; mime: string } | { error: string }>;
+
+type Sb = SupabaseClient<any, any, any>;
+export type JotResult = { mail: string; subject: string; status: 'created' | 'updated' | 'skipped' | 'failed'; deal?: string; business?: string; files?: number; fileErrors?: string[]; topLenders?: string[]; note?: string };
+
+const INDUSTRIES = ['Construction & Trades', 'Restaurant & Food Service', 'Trucking & Freight', 'Healthcare Practices', 'Retail', 'Automotive', 'Beauty, Wellness & Fitness', 'Manufacturing', 'Professional Services', 'Landscaping', 'Wholesale', 'Childcare', 'Agriculture'];
+const PRODUCTS = ['MCA', 'Line of Credit', 'Term Loan', 'Equipment Financing', 'SBA Loan', 'Invoice Factoring'];
+const safe = (n: string) => n.normalize('NFKD').replace(/[^\w.\-]+/g, '_').replace(/_+/g, '_').slice(-120) || 'file';
+const num = (v: any) => (typeof v === 'number' && isFinite(v) ? v : null);
+const int = (v: any) => (num(v) === null ? null : Math.round(v));
+const must = <T,>(r: { data: T; error: any }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
+
+function prompt(m: JotMail, files: string[]) {
+  return `You work at a small-business funding broker (MCA, loans). A merchant filled in a Jotform application. Below is the notification email with their answers; the uploaded files are attached.
+1) Read the application answers.
+2) Read the bank statements as an underwriter:
+- Monthly revenue = average of true business deposits per month. Leave out transfers between the merchant's own accounts, loan or MCA funding deposits, and refunds/reversals.
+- Average daily balance = average of each month's average daily balance (use the statement's figure if it shows one).
+- Deposits per month = average count of deposits.
+- NSF = total NSF / returned items / overdraft fees plus negative-balance days, for the most recent month.
+- Open positions = number of different MCA or loan lenders taking recurring daily or weekly debits. List each one.
+- FICO and time in business only if stated (application or credit report). Time in business in months, from the business start date to ${new Date().toISOString().slice(0, 10)}.
+- Use null for anything you cannot find. Do not guess.
+3) Say what each attached file is.
+industry must be one of: ${INDUSTRIES.join('; ')} (or null). product must be one of: ${PRODUCTS.join('; ')} (MCA if unclear). state is the 2-letter code.
+Answer with JSON only, in this shape:
+{"business_name":string|null,"contact_name":string|null,"contact_email":string|null,"contact_phone":string|null,"amount_requested":number|null,"product":string,"industry":string|null,"state":string|null,"city":string|null,"use_of_funds":string|null,
+"months":[{"month":"YYYY-MM","revenue":number,"deposit_count":number,"avg_daily_balance":number|null,"nsf":number,"negative_days":number}],"monthly_revenue":number|null,"avg_daily_balance":number|null,"deposits_per_month":number|null,"nsf":number|null,"fico":number|null,"time_in_business_months":number|null,"open_positions":number|null,"positions":[{"lender":string,"amount":number,"frequency":"daily"|"weekly"|"other"}],
+"documents":[{"file":string,"type":"application"|"bank_statement"|"drivers_license"|"voided_check"|"tax_return"|"other","month":"YYYY-MM"|null}],"red_flags":[string],"summary":string}
+
+ATTACHED FILES: ${files.join(', ') || 'none'}
+
+EMAIL SUBJECT: ${m.subject}
+EMAIL:
+${m.text}`;
+}
+
+const lenderOf = (l: any): Lender => ({
+  id: l.code, name: l.name, products: l.products || [], minAmt: num(+l.min_amount), maxAmt: num(+l.max_amount), minRev: +l.min_revenue || 0, minFico: l.min_fico || 0,
+  minTib: l.min_tib || 0, maxPos: l.max_positions ?? 99, minPos: l.min_positions, noInd: l.excluded_industries || [], noStates: l.excluded_states || [],
+  maxNsf: l.max_nsf, minAdb: num(+l.min_adb), minDeposits: l.min_deposits, tiers: l.tiers || [], points: +l.points || 0, stage: l.stage, active: l.active,
+});
+
+export async function processJotform(sb: Sb, ws: string, memberId: string, getFile: GetFile, m: JotMail, ref?: string, force = false): Promise<JotResult> {
+  const res: JotResult = { mail: m.id, subject: m.subject, status: 'failed' };
+  ref = ref || `JF-${m.submissionId || m.id}`;
+  const seen = must(await sb.from('deals').select('*').eq('workspace_id', ws).eq('external_ref', ref).maybeSingle(), 'deals');
+  if (seen && !force) return { ...res, status: 'skipped', deal: (seen as any).code, note: 'already in the CRM' };
+
+  // files: up to 12, 20 MB each, 30 MB of PDFs to Claude
+  const got: { name: string; mime: string; data: Buffer }[] = [];
+  res.fileErrors = [];
+  for (const f of m.files.slice(0, 12)) {
+    const b = await getFile(f);
+    if ('error' in b) { res.fileErrors.push(`${f.name}: ${b.error}`); continue; }
+    if (b.data.length > 20e6) { res.fileErrors.push(`${f.name}: too big`); continue; }
+    got.push({ name: f.name, mime: b.mime || f.mime, data: b.data });
+  }
+  const docs: Doc[] = [], imgs: Img[] = [];
+  let budget = 30e6;
+  for (const f of got) {
+    if (f.data.length > budget) continue;
+    if (/pdf/i.test(f.mime) || /\.pdf$/i.test(f.name)) { docs.push({ name: f.name, data: f.data.toString('base64') }); budget -= f.data.length; }
+    else if (/^image\/(jpeg|png|webp|gif)$/.test(f.mime)) { imgs.push({ media_type: f.mime as Img['media_type'], data: f.data.toString('base64') }); budget -= f.data.length; }
+  }
+  const r = (await askJson(prompt(m, got.map((f) => f.name)), imgs.slice(0, 20), docs.slice(0, 20))) as any;
+  const business = String(r?.business_name || '').trim() || m.subject.replace(/^.*?:\s*/, '').slice(0, 80) || 'Jotform applicant';
+  res.business = business;
+
+  // an existing deal for the same contact email gets the files and numbers; otherwise a new deal
+  const email = String(r?.contact_email || '').trim().toLowerCase();
+  // same email joins a deal only if the business looks the same (brokers reuse one email for many applicants)
+  const bkey = (x: string) => String(x || '').toLowerCase().replace(/\b(llc|inc|corp|co|ltd|company|the)\b|[^a-z0-9]/g, '');
+  const byEmail = email ? (must(await sb.from('deals').select('*').eq('workspace_id', ws).ilike('contact_email', email).order('created_at', { ascending: false }).limit(20), 'deals') as any[]) : [];
+  let deal: any = (seen as any) || byEmail.find((d) => !r?.business_name || bkey(d.business) === bkey(r.business_name) || bkey(d.business).includes(bkey(r.business_name)) || bkey(r.business_name).includes(bkey(d.business))) || null;
+  // the statements form has no email: join the applicant's recent deal by business name
+  if (!deal && r?.business_name) {
+    const since = new Date(Date.now() - 60 * 864e5).toISOString();
+    const name = String(r.business_name).trim().replace(/[%_]/g, '');
+    if (name.length >= 3) {
+      const recent = must(await sb.from('deals').select('*').eq('workspace_id', ws).gte('created_at', since).order('created_at', { ascending: false }).limit(500), 'deals') as any[];
+      deal = recent.find((d) => bkey(d.business) && bkey(d.business) === bkey(name)) || null;
+    }
+  }
+  const fin = {
+    monthly_revenue: num(r?.monthly_revenue), avg_daily_balance: num(r?.avg_daily_balance), monthly_deposits: int(r?.deposits_per_month), nsf_count: int(r?.nsf),
+    fico: int(r?.fico), tib_months: int(r?.time_in_business_months), positions: int(r?.open_positions),
+  };
+  const product = PRODUCTS.includes(r?.product) ? r.product : 'MCA';
+  const industry = INDUSTRIES.includes(r?.industry) ? r.industry : '';
+  const state = /^[A-Z]{2}$/.test(String(r?.state || '').toUpperCase()) ? String(r.state).toUpperCase() : '';
+  const ai = { at: Date.now(), from: 'jotform', mail: m.id, summary: String(r?.summary || ''), months: r?.months || [], positions: r?.positions || [], flags: r?.red_flags || [] };
+
+  if (!deal) {
+    const floor = (must(await sb.rpc('crm_code_floor', { ws }), 'deal numbers') as any)?.['D-'] || 1000;
+    const pos = must(await sb.from('deals').select('extra').eq('workspace_id', ws).order('created_at', { ascending: false }).limit(500), 'deals') as any[];
+    const row = {
+      workspace_id: ws, business, stage: 'APP', owner_id: memberId, product, industry, state, city: String(r?.city || ''),
+      amount: num(r?.amount_requested) ?? 0, use_of_funds: String(r?.use_of_funds || ''), source: 'Jotform', source_raw: 'Jotform', external_ref: ref,
+      contact_name: String(r?.contact_name || ''), contact_email: email, contact_phone: String(r?.contact_phone || ''), ...fin,
+      created_at: new Date(m.date).toISOString(), extra: { pos: pos.reduce((a, d) => Math.max(a, d.extra?.pos ?? 0), -1) + 1, ai },
+    };
+    // two runs at once can pick the same number: take the next one
+    for (let n = Math.max(1000, floor) + 1, tries = 0; ; n++, tries++) {
+      const ins = await sb.from('deals').insert({ ...row, code: `D-${n}` }).select('*').single();
+      if (!ins.error) { deal = ins.data; break; }
+      if (ins.error.code !== '23505' || !/code/.test(ins.error.message) || tries > 20) throw new Error(`${business}: ${ins.error.message}`);
+    }
+    res.status = 'created';
+  } else {
+    const fill: any = { extra: { ...(deal.extra || {}), ai } };
+    for (const [k, v] of Object.entries(fin)) if (v !== null) fill[k] = v; // fresh statement numbers win
+    if (!deal.industry && industry) fill.industry = industry;
+    if (!deal.state && state) fill.state = state;
+    if (!+deal.amount && num(r?.amount_requested)) fill.amount = r.amount_requested;
+    deal = must(await sb.from('deals').update(fill).eq('id', deal.id).select('*').single(), business);
+    res.status = 'updated';
+  }
+  res.deal = deal.code;
+
+  // store files; bank statements newest first as bs1..bs3
+  const types = new Map<string, any>((Array.isArray(r?.documents) ? r.documents : []).map((d: any) => [String(d.file), d]));
+  const stmts = got.filter((f) => types.get(f.name)?.type === 'bank_statement').sort((a, b) => String(types.get(b.name)?.month || '').localeCompare(String(types.get(a.name)?.month || '')));
+  const keyOf = (f: { name: string }) => {
+    const t = types.get(f.name)?.type;
+    if (t === 'bank_statement') { const i = stmts.indexOf(f as any); return i < 3 ? `bs${i + 1}` : null; }
+    return ({ application: 'app', drivers_license: 'dl', voided_check: 'vc', tax_return: 'tax' } as any)[t] || null;
+  };
+  let stored = 0;
+  for (const f of got) {
+    const key = keyOf(f);
+    if (!key) continue;
+    const path = `${ws}/${deal.id}/${key}-${Date.now()}-${safe(f.name)}`;
+    const up = await sb.storage.from(BUCKET).upload(path, f.data, { contentType: f.mime || 'application/octet-stream', upsert: false });
+    if (up.error) { res.fileErrors.push(`${f.name}: ${up.error.message}`); continue; }
+    const d = await sb.from('documents').upsert({ workspace_id: ws, deal_id: deal.id, doc_key: key, received: true, file_name: f.name, storage_path: path, mime_type: f.mime, size_bytes: f.data.length,
+      extracted: types.get(f.name) || null, code: `jf:${deal.code}:${key}` }, { onConflict: 'deal_id,doc_key' });
+    if (d.error) res.fileErrors.push(`${f.name}: ${d.error.message}`); else stored++;
+  }
+  res.files = stored;
+  if (stored && deal.stage === 'APP') {
+    const have = must(await sb.from('documents').select('doc_key').eq('deal_id', deal.id).eq('received', true), 'documents') as any[];
+    const keys = new Set(have.map((x) => x.doc_key));
+    const next = ['app', 'bs1', 'bs2', 'bs3'].every((k) => keys.has(k)) ? 'RDY' : 'DOC';
+    await sb.from('deals').update({ stage: next }).eq('id', deal.id);
+  }
+
+  // lender match with the CRM's own rules
+  const haveNumbers = num(+deal.monthly_revenue) !== null && +deal.monthly_revenue > 0;
+  const lenders = !haveNumbers ? [] : must(await sb.from('lenders').select('*').eq('workspace_id', ws).eq('active', true).limit(2000), 'lenders') as any[];
+  const D: Deal = { id: deal.code, business, product: deal.product || product, amount: +deal.amount || 0, industry: deal.industry, state: deal.state, stage: deal.stage, created: Date.now(),
+    fin: { revenue: num(+deal.monthly_revenue), adb: num(+deal.avg_daily_balance), deposits: deal.monthly_deposits, nsf: deal.nsf_count, fico: deal.fico, tib: deal.tib_months, positions: deal.positions },
+    docs: {}, offers: [], act: [] };
+  const ranked = lenders.map((l) => ({ l, f: fit(D, lenderOf(l)) })).sort((a, b) => b.f.score - a.f.score || (a.l.stage || 99) - (b.l.stage || 99) || (+b.l.points || 0) - (+a.l.points || 0));
+  const top = ranked.slice(0, 10).map((x) => ({ lender: x.l.name, code: x.l.code, score: x.f.score, ok: x.f.ok, failed: x.f.checks.filter((c) => !c[0]).map((c) => c[1]) }));
+  if (!haveNumbers) res.note = 'waiting for bank statements';
+  res.topLenders = top.slice(0, 5).map((t) => `${t.lender} ${t.score}%${t.ok ? ' (eligible)' : ''}`);
+  await sb.from('deals').update({ extra: { ...(deal.extra || {}), ai, matches: { at: Date.now(), top } } }).eq('id', deal.id);
+
+  const money = (n: any) => (num(n) === null ? 'n/a' : '$' + Math.round(n).toLocaleString('en-US'));
+  const eligible = top.filter((t) => t.ok).length;
+  await sb.from('activities').upsert({ workspace_id: ws, code: `jf:${m.id}`, deal_id: deal.id, kind: 'System', occurred_at: new Date().toISOString(),
+    body: `Jotform submission read by Claude ("${m.subject}"). ${stored} file${stored === 1 ? '' : 's'} stored. `
+      + (haveNumbers ? `Revenue ${money(deal.monthly_revenue)}/mo, ADB ${money(deal.avg_daily_balance)}, NSF ${deal.nsf_count ?? 'n/a'}, positions ${deal.positions ?? 'n/a'}. ${eligible} of the top 10 lenders fully eligible. Best matches: ${top.slice(0, 5).map((t) => `${t.lender} (${t.score}%)`).join(', ')}.`
+        : 'No bank statements yet, so lenders are not matched. Matching runs when the statements come in.')
+      + (ai.flags.length ? ` Red flags: ${ai.flags.join('; ')}.` : '') + (res.fileErrors.length ? ` Files not read: ${res.fileErrors.join('; ')}.` : ''),
+    extra: { by: 'Claude', jotform: true } }, { onConflict: 'workspace_id,code' });
+  return res;
+}

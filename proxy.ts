@@ -3,7 +3,7 @@ import { createServerClient } from '@supabase/ssr';
 import { devNoAuth } from '@/lib/devNoAuth';
 
 // Runs before every page: keeps the Supabase session fresh and sends signed-out visitors to /login.
-const PUBLIC = ['/login', '/signup', '/reset-password', '/auth', '/privacy', '/terms'];
+const PUBLIC = ['/login', '/signup', '/reset-password', '/auth', '/privacy', '/terms', '/api/webhooks/jotform']; // the Jotform hook checks its own secret
 
 export async function proxy(req: NextRequest) {
   if (devNoAuth()) return NextResponse.next({ request: req }); // TEMPORARY: login switched off locally
@@ -44,7 +44,7 @@ export async function proxy(req: NextRequest) {
   const signedIn = !!data?.claims?.sub;
   const isPublic = isPublicPage;
 
-  if (!signedIn && url.pathname.startsWith('/api/')) {
+  if (!signedIn && url.pathname.startsWith('/api/') && !isPublic) {
     return NextResponse.json({ error: 'Please log in again.' }, { status: 401 });
   }
   if (!signedIn && !isPublic) {

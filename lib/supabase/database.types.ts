@@ -878,6 +878,93 @@ export type Database = {
           },
         ]
       }
+      email_suggestions: {
+        Row: {
+          created_at: string
+          deal_id: string | null
+          decided_at: string | null
+          decided_by: string | null
+          email_from: string
+          email_subject: string
+          gmail_message_id: string | null
+          id: string
+          kind: string
+          lead_id: string | null
+          payload: NonNullable<Json>
+          source_code: string
+          status: string
+          summary: string
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          deal_id?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
+          email_from?: string
+          email_subject?: string
+          gmail_message_id?: string | null
+          id?: string
+          kind: string
+          lead_id?: string | null
+          payload?: NonNullable<Json>
+          source_code: string
+          status?: string
+          summary?: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          deal_id?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
+          email_from?: string
+          email_subject?: string
+          gmail_message_id?: string | null
+          id?: string
+          kind?: string
+          lead_id?: string | null
+          payload?: NonNullable<Json>
+          source_code?: string
+          status?: string
+          summary?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "email_suggestions_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "email_suggestions_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "email_suggestions_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "email_suggestions_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       fundings: {
         Row: {
           amount: number
@@ -1165,6 +1252,85 @@ export type Database = {
           },
           {
             foreignKeyName: "invites_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      jotform_submissions: {
+        Row: {
+          answers: NonNullable<Json>
+          business: string
+          contact_name: string
+          created_at: string
+          deal_id: string | null
+          email: string
+          files: NonNullable<Json>
+          form_id: string
+          form_title: string
+          id: string
+          phone: string
+          result: Json | null
+          status: string
+          submission_id: string
+          submitted_at: string
+          updated_at: string
+          via: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          answers?: NonNullable<Json>
+          business?: string
+          contact_name?: string
+          created_at?: string
+          deal_id?: string | null
+          email?: string
+          files?: NonNullable<Json>
+          form_id: string
+          form_title?: string
+          id?: string
+          phone?: string
+          result?: Json | null
+          status?: string
+          submission_id: string
+          submitted_at: string
+          updated_at?: string
+          via?: string
+          workspace_id: string
+        }
+        Update: {
+          answers?: NonNullable<Json>
+          business?: string
+          contact_name?: string
+          created_at?: string
+          deal_id?: string | null
+          email?: string
+          files?: NonNullable<Json>
+          form_id?: string
+          form_title?: string
+          id?: string
+          phone?: string
+          result?: Json | null
+          status?: string
+          submission_id?: string
+          submitted_at?: string
+          updated_at?: string
+          via?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "jotform_submissions_deal_id_fkey"
+            columns: ["deal_id"]
+            isOneToOne: false
+            referencedRelation: "deals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "jotform_submissions_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
@@ -2299,6 +2465,16 @@ export type Database = {
     Functions: {
       crm_clear_uninitialized: { Args: { ws: string }; Returns: undefined }
       crm_code_floor: { Args: { ws: string }; Returns: Json }
+      jotform_ingest: {
+        Args: { p_row: Json; p_secret: string }
+        Returns: undefined
+      }
+      webhook_targets: {
+        Args: { ev: string }
+        Returns: {
+          url: string
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

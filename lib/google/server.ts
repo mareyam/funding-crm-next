@@ -57,8 +57,15 @@ export function authUrl(origin: string, state: string) {
   return `https://accounts.google.com/o/oauth2/v2/auth?${p}`;
 }
 
+/** fetch that retries network failures (not HTTP errors) a few times. */
+async function netFetch(url: string, init: RequestInit, tries = 4): Promise<Response> {
+  for (let i = 1; ; i++) {
+    try { return await fetch(url, { ...init, signal: AbortSignal.timeout(60_000) }); }
+    catch (e) { if (i >= tries) throw new HttpError(503, `Could not reach Google (${(e as Error).message}). Try again in a moment.`); await new Promise((z) => setTimeout(z, 800 * i)); }
+  }
+}
 async function tokenCall(body: Record<string, string>) {
-  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
+  const r = await netFetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new HttpError(r.status === 400 ? 400 : 502, `Google sign-in failed: ${j.error_description || j.error || r.status}`);
   return j as { access_token: string; refresh_token?: string; scope?: string; id_token?: string; expires_in: number };
@@ -77,12 +84,12 @@ export async function accessToken(ctx: Awaited<ReturnType<typeof ownerContext>>)
   let refresh: string;
   try { refresh = decrypt(row.refresh_token_enc, c.key); } catch { throw new HttpError(409, 'The saved Google connection cannot be read. Disconnect and connect again.'); }
   const t = await tokenCall({ refresh_token: refresh, client_id: c.id, client_secret: c.secret, grant_type: 'refresh_token' })
-    .catch((e) => { throw new HttpError(409, `${e.message}. Disconnect and connect Google again.`); });
+    .catch((e) => { if (e instanceof HttpError && e.status === 503) throw e; throw new HttpError(409, `${e.message}. Disconnect and connect Google again.`); });
   return { token: t.access_token, row };
 }
 
 export async function google<T = any>(token: string, url: string): Promise<T> { // eslint-disable-line @typescript-eslint/no-explicit-any
-  const r = await fetch(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });
+  const r = await netFetch(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const msg = j?.error?.message || r.statusText;

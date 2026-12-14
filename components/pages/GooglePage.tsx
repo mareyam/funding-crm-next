@@ -8,7 +8,7 @@ import { PageHead } from '@/components/crm/ui';
 // Google Sheets + Gmail (read only). Owner only: connect Google, choose sheets and map their columns,
 // import (safe to repeat), and read Gmail onto matching leads and deals.
 type Field = { key: string; label: string };
-type Inspect = { spreadsheetId: string; title: string; tabs: { title: string; rows: number }[]; sheetName: string; headerRow: number; kind: 'submissions' | 'lenders'; headers: string[]; sample: Record<string, string>[]; suggested: Record<string, string>; fields: Field[] };
+type Inspect = { spreadsheetId: string; title: string; tabs: { title: string; rows: number }[]; sheetName: string; headerRow: number; kind: 'submissions' | 'lenders'; headers: string[]; sample: Record<string, string>[]; suggested: Record<string, string>; fields: Field[]; blocks?: { deals: number; submissions: number; skipped: number; first: { business: string; agent: string | null; email: string | null; lenders: string[] }[] } | null };
 
 async function api(path: string, body?: unknown) {
   const r = await fetch(path, body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -68,6 +68,16 @@ export function GooglePage() {
     const { result: r } = await api('/api/google/gmail/sync', days ? { days } : {});
     setNote(`Checked ${r.checked} emails: ${r.saved} newly saved (${r.matchedDeals} matched deals, ${r.matchedLeads} matched leads)${r.toIntake ? `, ${r.toIntake} sent to Intake` : ''}${r.alreadySaved ? `, ${r.alreadySaved} were already saved` : ''}.`);
     setChanged(true); await load();
+  });
+
+  const [jot, setJot] = useState<any>(null);
+  const jotPreview = () => run('jot', async () => { setJot(await api('/api/google/gmail/jotform', { preview: true, days: 30 })); });
+  const jotRun = () => run('jotrun', async () => {
+    const j = await api('/api/google/gmail/jotform', { days: 30, max: 5 });
+    setJot(j);
+    const c = (k: string) => (j.results || []).filter((x: any) => x.status === k).length;
+    setNote(`Jotform: ${c('created')} new deals, ${c('updated')} updated, ${c('skipped')} already in the CRM${c('failed') ? `, ${c('failed')} failed` : ''}.`);
+    setChanged(true);
   });
 
   return (
@@ -167,6 +177,14 @@ export function GooglePage() {
                     <input type="number" min={1} max={50} value={ins.headerRow} onChange={(e) => inspect(ins.sheetName, Math.max(1, +e.target.value || 1))} />
                   </label>
                 </div>
+                {ins.blocks ? (
+                  <div className="card" style={{ margin: '14px 0 0', padding: 12 }}>
+                    <b>This tab keeps one deal per block of rows.</b> Found {ins.blocks.deals} deals and {ins.blocks.submissions} lender submissions{ins.blocks.skipped ? `, ${ins.blocks.skipped} rows skipped` : ''}. The CRM reads the agent, contact, email, phone and lead source from the rows under each deal, so the field choices below are not used.
+                    <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                      {ins.blocks.first.map((d) => <li key={d.business}>{d.business}{d.agent ? ` · ${d.agent}` : ''}{d.email ? ` · ${d.email}` : ''} · {d.lenders.length} lenders</li>)}
+                    </ul>
+                  </div>
+                ) : null}
                 <p className="mute" style={{ margin: '14px 0 8px' }}>Match each CRM field to a column. Guesses are filled in; leave a field blank to skip it.</p>
                 <div className="fg">
                   {ins.fields.map((f) => (
@@ -203,6 +221,41 @@ export function GooglePage() {
               <button className="btn pri" disabled={!conn || !!busy} onClick={() => sync()}>{busy === 'gmail' ? 'Reading Gmail…' : conn?.gmail_last_sync_at ? 'Read new emails' : 'Read last 30 days'}</button>
               {conn?.gmail_last_sync_at ? <button className="btn" disabled={!!busy} onClick={() => sync(90)}>Re-read last 90 days</button> : null}
             </div>
+          </section>
+
+          <section className="card">
+            <div className="hd"><b>Jotform applications</b><span className="mute">From the connected Gmail</span></div>
+            <p className="mute" style={{ margin: '0 0 12px' }}>
+              Reads Jotform notification emails from the last 30 days. Each new application becomes a deal: Claude reads the form answers and the uploaded
+              bank statements, the files are stored on the deal, the numbers fill its financial profile, and lenders are ranked with the CRM's match rules.
+              Nothing is sent to lenders. Applications already in the CRM are skipped. Up to 5 are processed per press.
+            </p>
+            <div className="row">
+              <button className="btn" disabled={!conn || !!busy} onClick={jotPreview}>{busy === 'jot' ? 'Looking…' : 'Find Jotform emails'}</button>
+              <button className="btn pri" disabled={!conn || !!busy} onClick={jotRun}>{busy === 'jotrun' ? 'Claude is reading… (about a minute each)' : 'Process new applications'}</button>
+            </div>
+            {jot?.mails ? (
+              <div style={{ marginTop: 12 }}>
+                <p style={{ margin: '0 0 6px' }}>Found {jot.found} Jotform email{jot.found === 1 ? '' : 's'} in {jot.account}.</p>
+                {jot.mails.slice(0, 10).map((m: any) => (
+                  <div key={m.id} className="t2" style={{ padding: '4px 0', borderTop: '1px solid var(--line)' }}>
+                    <b>{m.subject || '(no subject)'}</b> · {when(m.date)} · {m.files.length} file{m.files.length === 1 ? '' : 's'}{m.files.some((f: any) => f.how === 'link') ? ' (as Jotform links)' : ''}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {jot?.results ? (
+              <div style={{ marginTop: 12 }}>
+                {jot.results.map((r: any) => (
+                  <div key={r.mail} className="t2" style={{ padding: '4px 0', borderTop: '1px solid var(--line)' }}>
+                    <b>{r.business || r.subject}</b> · {r.status}{r.deal ? <> · <a href={`/deals/${r.deal}`}>{r.deal}</a></> : null}
+                    {r.files != null ? ` · ${r.files} file(s) stored` : ''}{r.topLenders?.length ? ` · Best: ${r.topLenders.slice(0, 3).join(', ')}` : ''}
+                    {r.note ? <span className="mute"> · {r.note}</span> : null}
+                    {r.fileErrors?.length ? <span style={{ color: 'var(--bad)' }}> · {r.fileErrors.join('; ')}</span> : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </section>
         </div>
       )}
