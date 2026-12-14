@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { download } from './api';
+import { download, nyToIso, todayStart } from './api';
 import { processJotform, type JotResult } from '@/lib/google/jotformProcess';
 
 type Sb = SupabaseClient<any, any, any>;
@@ -23,11 +23,11 @@ export async function processRow(sb: Sb, ws: string, memberId: string, s: any, f
   return r;
 }
 
-/** Claim and process up to `max` new submissions. Two callers at once never take the same one. */
+/** Claim and process up to `max` of today's new submissions. Older ones wait for Process now. Two callers at once never take the same one. */
 export async function processNew(sb: Sb, ws: string, memberId: string, max = 2) {
   // a run that died part-way is retried after 10 minutes
   await sb.from('jotform_submissions').update({ status: 'new' }).eq('workspace_id', ws).eq('status', 'processing').lt('updated_at', new Date(Date.now() - 10 * 6e4).toISOString());
-  const { data: fresh } = await sb.from('jotform_submissions').select('*').eq('workspace_id', ws).eq('status', 'new').order('submitted_at').limit(50);
+  const { data: fresh } = await sb.from('jotform_submissions').select('*').eq('workspace_id', ws).eq('status', 'new').gte('submitted_at', nyToIso(todayStart())).order('submitted_at').limit(50);
   const done: JotResult[] = [];
   for (const s of fresh || []) {
     if (done.length >= max) break;

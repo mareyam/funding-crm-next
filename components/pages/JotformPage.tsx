@@ -4,12 +4,12 @@ import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { PageHead } from '@/components/crm/ui';
+import { JOTFORM_SINCE, JOTFORM_SINCE_LABEL } from '@/lib/jotform/range';
 
-// Jotform submissions made today, all forms. New ones arrive by Jotform's webhook (when the CRM has a
+// Jotform submissions since JOTFORM_SINCE, all forms. New ones arrive by Jotform's webhook (when the CRM has a
 // public address) and by Sync; the page also re-checks every minute while open.
 const time = (t: string) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const nyOffset = () => (new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value || 'GMT-5').replace('GMT', '').replace(/^([+-])(\d)$/, '$10$2:00').replace(/^([+-]\d\d)$/, '$1:00');
-const nyToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const nyOffset = (day?: string) => (new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' }).formatToParts(day ? new Date(day + 'T12:00:00Z') : new Date()).find((p) => p.type === 'timeZoneName')?.value || 'GMT-5').replace('GMT', '').replace(/^([+-])(\d)$/, '$10$2:00').replace(/^([+-]\d\d)$/, '$1:00');
 
 async function api(url: string, body?: unknown) {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
@@ -29,7 +29,7 @@ export function JotformPage() {
   const [deals, setDeals] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
-    const start = new Date(nyToday() + 'T00:00:00' + nyOffset()).toISOString();
+    const start = new Date(JOTFORM_SINCE + 'T00:00:00' + nyOffset(JOTFORM_SINCE)).toISOString();
     const { data, error } = await sb.from('jotform_submissions').select('*').gte('submitted_at', start).order('submitted_at', { ascending: false }).limit(500);
     if (error) { setErr(error.message); return; }
     setRows(data || []);
@@ -43,7 +43,7 @@ export function JotformPage() {
       const p = api('/api/jotform/sync');
       setTimeout(load, 1500); // shows "Reading statements…" while Claude works
       const j = await p;
-      if (!quiet) setNote(`Checked Jotform: ${j.fetched} submission${j.fetched === 1 ? '' : 's'} today${j.processed?.length ? `, ${j.processed.length} processed` : ''}.`);
+      if (!quiet) setNote(`Checked Jotform: ${j.fetched} submission${j.fetched === 1 ? '' : 's'} since ${JOTFORM_SINCE_LABEL}${j.processed?.length ? `, ${j.processed.length} processed` : ''}.`);
       await load();
     }
     catch (e) { if (!quiet) setErr((e as Error).message); }
@@ -71,19 +71,19 @@ export function JotformPage() {
 
   return (
     <main className="view">
-      <PageHead crumb="Work" title="Jotform submissions" sub={`Everything submitted on your Jotform forms today (${nyToday()}, New York time). Application and statement forms are processed on their own: statements downloaded, read by Claude, lenders matched.`}
+      <PageHead crumb="Work" title="Jotform submissions" sub={`Everything submitted on your Jotform forms since ${JOTFORM_SINCE_LABEL} (New York time). Today's application and statement forms are processed on their own: statements downloaded, read by Claude, lenders matched. Older ones wait until you press Process now.`}
         actions={<button className="btn pri" disabled={!!busy} onClick={() => sync()}>{busy === 'sync' ? 'Checking…' : 'Check Jotform now'}</button>} />
       {err ? <div className="alert bad" role="alert"><span>{err}</span></div> : null}
       {note ? <div className="alert good" role="status"><span>{note}</span></div> : null}
       <section className="card">
         <div className="hd">
-          <b>{shown.length} submission{shown.length === 1 ? '' : 's'} today</b>
+          <b>{shown.length} submission{shown.length === 1 ? '' : 's'} since {JOTFORM_SINCE_LABEL}</b>
           <select value={form} onChange={(e) => setForm(e.target.value)} aria-label="Form">
             <option value="">All forms</option>
             {formsToday.map((f) => <option key={f} value={f}>{f || '(untitled form)'}</option>)}
           </select>
         </div>
-        {rows === null ? <p className="mute">Loading…</p> : !shown.length ? <p className="mute">No submissions yet today. New ones appear here as they come in.</p> : (
+        {rows === null ? <p className="mute">Loading…</p> : !shown.length ? <p className="mute">No submissions since {JOTFORM_SINCE_LABEL}. New ones appear here as they come in.</p> : (
           <table className="tbl">
             <thead><tr><th>Time</th><th>Form</th><th>Business</th><th>Contact</th><th>Files</th><th>Status / best lenders</th><th /></tr></thead>
             <tbody>
