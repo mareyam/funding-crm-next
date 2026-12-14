@@ -17,6 +17,12 @@ export async function proxy(req: NextRequest) {
     return NextResponse.redirect(to);
   }
 
+  const isPublicPage = PUBLIC.some((p) => url.pathname === p || url.pathname.startsWith(p + '/'));
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
+    // Settings missing on this server: keep public pages up and say plainly what is wrong.
+    if (url.pathname === '/privacy' || url.pathname === '/terms') return NextResponse.next({ request: req });
+    return new NextResponse('Funding CRM is not set up on this server yet: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are missing. Add them in the hosting settings and redeploy.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  }
   let res = NextResponse.next({ request: req });
   const sb = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -33,9 +39,10 @@ export async function proxy(req: NextRequest) {
     },
   );
   // getClaims verifies the token signature; do not trust an unverified session here.
-  const { data } = await sb.auth.getClaims();
+  let data: Awaited<ReturnType<typeof sb.auth.getClaims>>['data'] = null;
+  try { ({ data } = await sb.auth.getClaims()); } catch { /* treat as signed out */ }
   const signedIn = !!data?.claims?.sub;
-  const isPublic = PUBLIC.some((p) => url.pathname === p || url.pathname.startsWith(p + '/'));
+  const isPublic = isPublicPage;
 
   if (!signedIn && url.pathname.startsWith('/api/')) {
     return NextResponse.json({ error: 'Please log in again.' }, { status: 401 });
