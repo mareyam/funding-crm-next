@@ -31,7 +31,7 @@ export function htmlToText(html: string) {
 }
 
 export type JotFile = { name: string; mime: string; size: number; attachmentId?: string; url?: string };
-export type JotMail = { id: string; subject: string; from: string; to?: string; date: number; text: string; files: JotFile[]; submissionId: string };
+export type JotMail = { id: string; subject: string; from: string; to?: string; date: number; text: string; files: JotFile[]; submissionId: string; threadId?: string; messageId?: string };
 
 function walk(p: any, out: { html: string[]; plain: string[]; files: JotFile[] }) {
   if (!p) return;
@@ -89,7 +89,7 @@ export async function getMails(token: string, ids: string[]): Promise<JotMail[]>
       if (!parts.files.some((f) => f.name === name)) parts.files.push({ name, mime: /\.pdf$/i.test(name) ? 'application/pdf' : '', size: 0, url });
     }
     const sub = (html.match(/\/(\d{15,20})\//) || text.match(/submission[^\d]{0,20}(\d{15,20})/i) || [])[1] || '';
-    out.push({ id: m.id, subject: h('Subject'), from: h('From'), to: [h('To'), h('Cc')].filter(Boolean).join(', '), date: +m.internalDate || Date.now(), text: text.slice(0, 20000), files: parts.files, submissionId: sub });
+    out.push({ id: m.id, subject: h('Subject'), from: h('From'), to: [h('To'), h('Cc')].filter(Boolean).join(', '), date: +m.internalDate || Date.now(), text: text.slice(0, 20000), files: parts.files, submissionId: sub, threadId: m.threadId, messageId: h('Message-ID') || h('Message-Id') });
   }
   return out;
 }

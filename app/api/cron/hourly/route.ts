@@ -2,6 +2,7 @@ import { adminClient, connectedWorkspaces, sheetWatchJob, sheetsJob } from '@/li
 import { workspaceToken } from '@/lib/google/server';
 import { tick } from '@/lib/nurture/engine';
 import { dailyBackup } from '@/lib/backup';
+import { stipFollowup } from '@/lib/google/stips';
 
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
@@ -20,6 +21,8 @@ export async function GET(req: Request) {
     // keep the "sheet changed" alert alive, then a catch-up pull in case an alert was missed
     try { r.alert = await sheetWatchJob(sb, ws, new URL(req.url).origin); } catch (e) { r.alert = { error: (e as Error).message }; }
     try { r.sheets = await sheetsJob(sb, ws); } catch (e) { r.sheets = { error: (e as Error).message }; }
+    // lender document requests: 2-hour reminders; uploads → reply draft in the lender's thread + task closed
+    try { const { token } = await workspaceToken(sb, ws); r.stips = await stipFollowup(sb, ws, token); } catch (e) { r.stips = { error: (e as Error).message }; }
     // automatic daily backup (the first run of each New York day makes it)
     try { r.backup = await dailyBackup(sb, ws); } catch (e) { r.backup = { error: (e as Error).message }; }
     // Nurture Sequences: daily list refresh, read replies, send emails you already approved that are due (weekdays for sequence 2)

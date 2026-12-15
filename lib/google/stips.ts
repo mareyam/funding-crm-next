@@ -1,0 +1,99 @@
+import 'server-only';
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+// Lender document requests ("stips"). When a lender's reply on a submitted deal asks for documents or answers:
+//   1. a task "Send <lender>: <items>" due today for the deal's agent
+//   2. in-app alerts (bell) to the agent and the owners, and a note on the deal
+//   3. after 2 hours with nothing uploaded: a reminder to the agent and Patrick
+//   4. once documents are uploaded to the deal after the request: a reply DRAFT in the lender's Gmail thread,
+//      with the new files attached, and the task closes. The draft is never sent automatically.
+type Sb = SupabaseClient<any>;
+export const STIP_ITEMS = ['bank statements', 'MTD statement', 'payoff letter', 'ID', 'voided check', 'tax returns', 'deposit question', 'NSF question', 'position question', 'other document'] as const;
+const DOC_FOR: Record<string, string[]> = { 'bank statements': ['bs1', 'bs2', 'bs3'], 'MTD statement': ['bs1', 'bs2', 'bs3'], 'ID': ['dl'], 'voided check': ['vc'], 'tax returns': ['tax'] };
+const nyDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const must = <T,>(r: { data: T; error: any }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
+
+async function people(sb: Sb, ws: string, dealOwner: string | null, alsoPatrick = false) {
+  const ms = must(await sb.from('members').select('id, name, role, user_id').eq('workspace_id', ws), 'members') as any[];
+  const pick = ms.filter((m) => m.user_id && (m.id === dealOwner || m.role === 'owner' || (alsoPatrick && /^patrick/i.test(m.name))));
+  return [...new Map(pick.map((m) => [m.user_id, m])).values()];
+}
+async function alert(sb: Sb, ws: string, users: any[], title: string, body: string, link: string) {
+  if (users.length) await sb.from('notifications').insert(users.map((u) => ({ workspace_id: ws, user_id: u.user_id, title: title.slice(0, 200), body: body.slice(0, 300), link })));
+}
+
+/** Called for each lender email that asks for documents/answers. Safe to call twice for the same email. */
+export async function recordStip(sb: Sb, ws: string, deal: any, lender: any, items: string[], question: string, m: { id: string; subject: string; from: string; date: number; threadId?: string; messageId?: string }) {
+  const list = [...new Set(items.filter((x) => (STIP_ITEMS as readonly string[]).includes(x)))];
+  if (!list.length) return null;
+  const { data: dup } = await sb.from('stip_requests').select('id').eq('workspace_id', ws).eq('gmail_message_id', m.id).maybeSingle();
+  if (dup) return null;
+  const { data: d } = await sb.from('deals').select('id, code, business, owner_id').eq('id', deal.id).single();
+  const lname = lender?.name || 'Lender';
+  const title = `Send ${lname}: ${list.join(', ')}`;
+  const task = must(await sb.from('tasks').insert({ workspace_id: ws, title: `${title} (${(d as any).business})`.slice(0, 300), deal_id: deal.id, due_date: nyDay(), owner_id: (d as any).owner_id, created_by_workflow: 'stip' }).select('id').single(), 'task') as any;
+  const ins = await sb.from('stip_requests').insert({ workspace_id: ws, deal_id: deal.id, lender_id: lender?.id ?? null, task_id: task.id, items: list, question: question.slice(0, 1000),
+    gmail_message_id: m.id, gmail_thread_id: m.threadId ?? null, message_id_header: m.messageId ?? null, from_addr: m.from.slice(0, 300), subject: m.subject.slice(0, 300), asked_at: new Date(m.date).toISOString() });
+  if (ins.error) { await sb.from('tasks').delete().eq('id', task.id); if (/duplicate/i.test(ins.error.message)) return null; throw new Error('stip: ' + ins.error.message); }
+  await sb.from('activities').insert({ workspace_id: ws, deal_id: deal.id, kind: 'Note', body: `📄 ${lname} needs documents: ${list.join(', ')}${question ? `\n${question}` : ''}\nTask created (due today).`, occurred_at: new Date(m.date).toISOString() });
+  await alert(sb, ws, await people(sb, ws, (d as any).owner_id), `📄 ${lname} needs documents for ${(d as any).business} (${(d as any).code})`, `Asked for: ${list.join(', ')}`, `/deals/${(d as any).code}`);
+  return { items: list, task: task.id };
+}
+
+// ---------- follow-up: reminders, uploads → reply draft + close ----------
+const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64');
+const b64url = (s: string) => b64(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const addr = (h: string) => (String(h || '').match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || [''])[0];
+function mime(to: string, subject: string, body: string, inReplyTo: string | null, files: { name: string; mime: string; data: Buffer }[]) {
+  const bnd = 'crm' + Math.random().toString(36).slice(2);
+  const head = [`To: ${to}`, `Subject: =?UTF-8?B?${b64(/^re:/i.test(subject) ? subject : 'Re: ' + subject)}?=`, 'MIME-Version: 1.0',
+    ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${inReplyTo}`] : []), `Content-Type: multipart/mixed; boundary="${bnd}"`].join('\r\n');
+  const parts = [`--${bnd}\r\nContent-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body).replace(/.{76}/g, '$&\r\n')}`,
+    ...files.map((f) => `--${bnd}\r\nContent-Type: ${f.mime || 'application/octet-stream'}; name="${f.name.replace(/"/g, '')}"\r\nContent-Disposition: attachment; filename="${f.name.replace(/"/g, '')}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(f.data).replace(/.{76}/g, '$&\r\n')}`)];
+  return `${head}\r\n\r\n${parts.join('\r\n')}\r\n--${bnd}--`;
+}
+
+/** Every few minutes / hourly: remind after 2 hours, and turn uploads into a reply draft + closed task. */
+export async function stipFollowup(sb: Sb, ws: string, token: string | null) {
+  const out = { reminded: 0, drafted: 0, closedByHand: 0, errors: [] as string[] };
+  const open = must(await sb.from('stip_requests').select('*').eq('workspace_id', ws).eq('status', 'open').limit(200), 'stips') as any[];
+  for (const s of open) {
+    try {
+      const { data: d } = await sb.from('deals').select('id, code, business, owner_id').eq('id', s.deal_id).single();
+      const { data: t } = s.task_id ? await sb.from('tasks').select('done').eq('id', s.task_id).maybeSingle() : { data: null };
+      const { data: l } = s.lender_id ? await sb.from('lenders').select('name').eq('id', s.lender_id).maybeSingle() : { data: null };
+      const lname = (l as any)?.name || 'the lender';
+      // documents uploaded to the deal after the request
+      const docs = must(await sb.from('documents').select('doc_key, file_name, storage_path, mime_type, updated_at').eq('deal_id', s.deal_id).eq('received', true).gt('updated_at', s.asked_at), 'docs') as any[];
+      const wanted = new Set((s.items as string[]).flatMap((i) => DOC_FOR[i] || []));
+      const fresh = wanted.size ? docs.filter((x) => wanted.has(x.doc_key)) : docs;
+      if (fresh.length && token) {
+        const files: { name: string; mime: string; data: Buffer }[] = [];
+        for (const f of fresh.slice(0, 6)) {
+          if (!f.storage_path) continue;
+          const { data: blob } = await sb.storage.from('deal-documents').download(f.storage_path);
+          if (blob) files.push({ name: f.file_name || f.doc_key, mime: f.mime_type || 'application/pdf', data: Buffer.from(await blob.arrayBuffer()) });
+        }
+        const body = `Hi,\n\nPlease find attached the ${s.items.join(', ')} for ${(d as any).business}.\n\nLet me know if you need anything else.\n\nThanks,\nAllStateFundPros`;
+        const raw = b64url(mime(addr(s.from_addr), s.subject, body, s.message_id_header, files));
+        const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/drafts', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ message: { raw, ...(s.gmail_thread_id ? { threadId: s.gmail_thread_id } : {}) } }), signal: AbortSignal.timeout(60_000) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(`Gmail draft: ${j?.error?.message || r.statusText}`);
+        await sb.from('stip_requests').update({ status: 'replied', draft_id: j.id, closed_at: new Date().toISOString() }).eq('id', s.id);
+        if (s.task_id) await sb.from('tasks').update({ done: true, done_at: new Date().toISOString() }).eq('id', s.task_id);
+        await sb.from('activities').insert({ workspace_id: ws, deal_id: s.deal_id, kind: 'Email', body: `Documents uploaded (${fresh.map((x) => x.file_name || x.doc_key).join(', ')}). Reply to ${lname} saved as a Gmail draft in the same thread, files attached. Task closed.` });
+        await alert(sb, ws, await people(sb, ws, (d as any).owner_id), `✅ Reply to ${lname} ready in Gmail Drafts: ${(d as any).business}`, `Files attached: ${files.map((f) => f.name).join(', ') || 'none'}. Review and send.`, `/deals/${(d as any).code}`);
+        out.drafted++; continue;
+      }
+      if ((t as any)?.done) { await sb.from('stip_requests').update({ status: 'closed', closed_at: new Date().toISOString() }).eq('id', s.id); out.closedByHand++; continue; }
+      if (!s.reminded_at && Date.now() - Date.parse(s.asked_at) > 2 * 3600e3) {
+        await alert(sb, ws, await people(sb, ws, (d as any).owner_id, true), `⏰ Still waiting: ${lname} asked for documents for ${(d as any).business} 2+ hours ago`, `Asked for: ${s.items.join(', ')}. Nothing uploaded yet.`, `/deals/${(d as any).code}`);
+        await sb.from('stip_requests').update({ reminded_at: new Date().toISOString() }).eq('id', s.id);
+        out.reminded++;
+      }
+    } catch (e) { out.errors.push(`${s.subject}: ${(e as Error).message}`); }
+  }
+  return out;
+}

@@ -24,6 +24,8 @@ const key = (x: string) => String(x || '').toLowerCase().replace(/&/g, ' and ').
 const stamp = (t: number) => new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', month: '2-digit', day: '2-digit', year: '2-digit', hour: 'numeric', minute: '2-digit' }).replace(',', '');
 const must = <T,>(r: { data: T; error: any }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
 
+import { STIP_ITEMS, recordStip } from './stips';
+
 export type Change = { mail: string; subject: string; deal?: string; business?: string; did: string[] };
 export type ProcessResult = { checked: number; processed: number; remaining: number; changes: Change[]; errors: string[]; at: string };
 
@@ -50,9 +52,11 @@ For each email (by n) say:
 - status: for submission_sent/lender_reply/offer/contract/funded: Submitted, In review, Approved or Declined; else null
 - offer: if terms are given {amount:number, factor:number|null, term:number|null (number of payments), frequency:"Daily"|"Weekly"|"Bi-weekly"|"Monthly"|null}; else null
 - automatic: true if this is an automatic message (out-of-office, auto-acknowledgement such as "we received your submission", ticket created, no-reply notice), not a person's real answer; else false
+- stips: ONLY when a LENDER (not the merchant, not the broker) asks the broker for more documents or answers before deciding: the list of what they want, using only these words: ${STIP_ITEMS.join(', ')} (MTD = month-to-date statement; "deposit question" = asks to explain deposits/transfers; "NSF question" = asks about NSFs/overdrafts/negative days; "position question" = asks about other MCAs/positions/loans). Else []
+- stip_question: if stips is not empty, the lender's exact request in one or two lines; else null
 - note: one short line for the deal's history (what happened, with figures and the reason for a decline)
 If one email covers several deals, use the main one.
-Answer with JSON only: {"emails":[{"n":number,"deal":string|null,"new_business":string|null,"kind":string,"lender":string|null,"lender_new":string|null,"status":string|null,"offer":object|null,"note":string}]}
+Answer with JSON only: {"emails":[{"n":number,"deal":string|null,"new_business":string|null,"kind":string,"lender":string|null,"lender_new":string|null,"status":string|null,"offer":object|null,"stips":string[],"stip_question":string|null,"note":string}]}
 
 DEALS (code | business | contact email):
 ${deals.map((d) => `${d.code} | ${d.business} | ${d.contact_email || ''}`).join('\n')}
@@ -136,6 +140,15 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
               if (newer && allowed && s.status !== status) { upd.status = status; ch.did.push(`${lender.name}: ${s.status} → ${status}`); } else ch.did.push(`${lender.name}: note added${auto ? ' (automatic reply, status unchanged)' : ''}`);
               must(await sb.from('submissions').update(upd).eq('id', s.id), 'submission');
             }
+          }
+
+          // lender asks for documents / answers ("stips"): task due today, alerts, 2-hour reminder
+          const autoMsg = c.automatic === true || isAutoReply(m.from, m.subject, m.text);
+          if (!autoMsg && Array.isArray(c.stips) && c.stips.length && ['lender_reply', 'offer', 'other'].includes(kind)) {
+            try {
+              const st = await recordStip(sb, ws, deal, lender, c.stips, String(c.stip_question || ''), m);
+              if (st) ch.did.push(`documents requested: ${st.items.join(', ')} (task due today)`);
+            } catch (e) { out.errors.push(`stip ${deal.code}: ${(e as Error).message}`); }
           }
 
           // offers: the same terms are never added twice; a newer offer from the lender replaces the old one (kept as "Revised")

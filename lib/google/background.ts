@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import 'server-only';
+import { stipFollowup } from './stips';
 import { createClient } from '@supabase/supabase-js';
 import { google, workspaceToken } from '@/lib/google/server';
 import { processInbox } from '@/lib/google/gmailProcess';
@@ -39,6 +40,7 @@ export async function gmailJob(sb: any, ws: string) {
   let total = { checked: 0, processed: 0, changes: 0, errors: 0 };
   for (let i = 0; i < 3; i++) { // work through a small backlog
     const g = await processInbox(sb, ws, me.id, token, `${me.name || ''} <${row.google_email}>`, nyMidnight(), { cap: 40 });
+    try { (g as any).stips = await stipFollowup(sb, ws, token); } catch (e) { g.errors.push('stips: ' + (e as Error).message); }
     total = { checked: g.checked, processed: total.processed + g.processed, changes: total.changes + g.changes.length, errors: total.errors + g.errors.length };
     if (!g.remaining) break;
   }
