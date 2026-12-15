@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { useEffect, useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
 import { Av, Loading, Options, PageHead, StageBadge } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
@@ -37,7 +38,6 @@ function Workspace({ crm }: { crm: any }) {
       </div>
       <div className="card"><h2 style={{ marginBottom: 6 }}>Data</h2><p className="mute" style={{ margin: '0 0 12px' }}>Everything is saved in this browser on this computer. Export a backup regularly; import it on another computer to move your data.</p>
         <div className="row"><button className="btn" data-act="export-json">Download backup</button><button className="btn" data-act="copy-json">Copy backup</button><button className="btn" data-act="import-json">Import backup</button></div>
-        <div className="row" style={{ marginTop: 14 }}><button className="btn" data-act="clear-sample">Start empty (remove sample data)</button><button className="btn" data-act="reset">Reload sample data</button></div>
         <p className="note">The deals, leads and lenders you see first are sample data.</p>
       </div>
     </div>
@@ -103,12 +103,28 @@ function DataModel({ crm }: { crm: any }) {
   );
 }
 
+/** Automatic daily backups (made every day by the server; last 30 kept). Owners can download any of them. */
+function AutoBackups() {
+  const [b, setB] = useState<any[] | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { fetch('/api/backups', { cache: 'no-store' }).then(async (r) => { const j = await r.json().catch(() => ({})); if (r.ok) setB(j.backups || []); else setErr(j?.error || `Error ${r.status}`); }); }, []);
+  return (
+    <div className="card"><h2 style={{ marginBottom: 8 }}>Automatic daily backups</h2>
+      <p className="t2" style={{ margin: '0 0 10px' }}>A full copy of every deal, lead, offer, task and note is saved once a day. The last 30 days are kept.</p>
+      {err ? <p className="t2">{err}</p> : !b ? <div className="row" style={{ alignItems: 'center' }}><span className="spinner" /><span className="mute">Loading backups…</span></div>
+        : !b.length ? <p className="t2">The first backup is made within the hour.</p>
+        : <div className="list">{b.slice(0, 7).map((x) => <div key={x.day} style={{ alignItems: 'center' }}><span style={{ flex: 1 }}>{x.day}{x.size ? ` · ${Math.round(x.size / 1024)} KB` : ''}</span>{x.url ? <a className="btn sm" href={x.url}>Download</a> : null}</div>)}</div>}
+    </div>
+  );
+}
+
 function Continuity({ crm }: { crm: any }) {
   const S = crm.S;
   return (
     <div className="grid g2">
       <div className="card"><h2 style={{ marginBottom: 8 }}>Where your data lives</h2><p style={{ margin: '0 0 8px' }}>All records are saved in your workspace database (Supabase). Every change is saved automatically, and everyone on the team sees the same data from any browser or computer.</p><p className="t2" style={{ margin: 0 }}>Agents only see their own leads and deals. Backups are still useful before big imports.</p></div>
-      <div className="card"><h2 style={{ marginBottom: 8 }}>Backups</h2><p style={{ margin: '0 0 10px' }}>{S.lastBackup ? 'Last backup ' + crm.h.ago(S.lastBackup) + '.' : <b style={{ color: 'var(--bad)' }}>No backup yet.</b>}</p>
+      <AutoBackups />
+      <div className="card"><h2 style={{ marginBottom: 8 }}>Manual backup</h2><p style={{ margin: '0 0 10px' }}>{S.lastBackup ? 'Last backup ' + crm.h.ago(S.lastBackup) + '.' : <b style={{ color: 'var(--bad)' }}>No backup yet.</b>}</p>
         <div className="row"><button className="btn pri" data-act="export-json">Download backup</button><button className="btn" data-act="import-json">Restore</button></div></div>
       <div className="card"><h2 style={{ marginBottom: 8 }}>What works on its own</h2><p className="t2" style={{ margin: 0 }}>Pipeline, deals, documents checklist, lender matching, submissions, offers, commissions, tasks, calendar, contacts, rules, automations that create tasks, reports, audit log.</p></div>
       <div className="card"><h2 style={{ marginBottom: 8 }}>What needs an outside service</h2><p className="t2" style={{ margin: 0 }}>Delivering texts and emails, placing calls from the dialer, reading bank statements automatically, sending upload and lender links to people outside this computer, e-signatures, and webhooks. Those switches live in Integrations.</p></div>

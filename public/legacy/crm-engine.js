@@ -331,7 +331,7 @@ settingsMain(){
   <div class="card"><h2 style="margin-bottom:6px">Pipeline stages</h2><p class="mute" style="margin:0 0 10px">Win probability drives the weighted pipeline and commission forecast.</p><div class="list">${S.stages.map(s=>`<div style="align-items:center"><span style="flex:1">${badge(s.id)}</span><label class="row t2">Probability <input class="inp" style="width:80px" type="number" min="0" max="100" value="${Math.round(s.prob*100)}" data-act="prob" data-id="${s.id}" aria-label="Probability for ${esc(s.name)}">%</label></div>`).join('')}</div></div>
   <div class="card"><h2 style="margin-bottom:6px">Data</h2><p class="mute" style="margin:0 0 12px">Everything is saved in this browser on this computer. Export a backup regularly; import it on another computer to move your data.</p>
   <div class="row"><button class="btn" data-act="export-json">Download backup</button><button class="btn" data-act="copy-json">Copy backup</button><button class="btn" data-act="import-json">Import backup</button></div>
-  <div class="row" style="margin-top:14px"><button class="btn" data-act="clear-sample">Start empty (remove sample data)</button><button class="btn" data-act="reset">Reload sample data</button></div><p class="note">The deals, leads and lenders you see first are sample data.</p></div></div>`}
+  </div></div>`}
 };
 
 /* ---------- deal page ---------- */
@@ -1206,8 +1206,8 @@ function act(a,e){const k=a.dataset.act,id=a.dataset.id,d=id&&deal(id);
   'export-json':()=>{S.lastBackup=Date.now();save();download('funding-crm-backup-'+localISO(Date.now())+'.json',JSON.stringify(S),'application/json')},
   'copy-json':()=>{S.lastBackup=Date.now();save();copy(JSON.stringify(S))},
   'import-json':()=>{filePurpose={import:1};const p=$('#filepick');p.value='';p.click()},
-  reset:()=>confirmBox('Reload sample data?','This replaces everything in this browser with the sample deals, leads and lenders.','Reload sample data',()=>{S=seed();extend(S);extend2(S);S.setupFlags.live1=true;save();__R.hash='home';render();toast('Sample data loaded')}),
-  'clear-sample':()=>confirmBox('Start with an empty CRM?','This removes all deals, leads, tasks and activity and sets every lender to inactive. Your lenders, team and settings stay.','Start empty',()=>{startClean(S);audit('Sample data removed');save();__R.hash='home';render();toast('Ready for your own data')})
+  reset:()=>toast('Removed: real deals are never wiped from here'),
+  'clear-sample':()=>toast('Removed: real deals are never wiped from here'),
   };
   if(A[k]){e.preventDefault();A[k]()}else if(ACT2[k]){e.preventDefault();ACT2[k](a,d,id)}}
 document.addEventListener('change',e=>{const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act,d=a.dataset.id&&deal(a.dataset.id);

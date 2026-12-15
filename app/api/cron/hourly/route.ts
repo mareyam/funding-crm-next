@@ -1,6 +1,7 @@
 import { adminClient, connectedWorkspaces, sheetWatchJob, sheetsJob } from '@/lib/google/background';
 import { workspaceToken } from '@/lib/google/server';
 import { tick } from '@/lib/nurture/engine';
+import { dailyBackup } from '@/lib/backup';
 
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
@@ -19,6 +20,8 @@ export async function GET(req: Request) {
     // keep the "sheet changed" alert alive, then a catch-up pull in case an alert was missed
     try { r.alert = await sheetWatchJob(sb, ws, new URL(req.url).origin); } catch (e) { r.alert = { error: (e as Error).message }; }
     try { r.sheets = await sheetsJob(sb, ws); } catch (e) { r.sheets = { error: (e as Error).message }; }
+    // automatic daily backup (the first run of each New York day makes it)
+    try { r.backup = await dailyBackup(sb, ws); } catch (e) { r.backup = { error: (e as Error).message }; }
     // Nurture Sequences: daily list refresh, read replies, send emails you already approved that are due (weekdays for sequence 2)
     try {
       const { data: ns } = await sb.from('nurture_settings').select('workspace_id').eq('workspace_id', ws).maybeSingle();
