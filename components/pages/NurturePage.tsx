@@ -160,7 +160,11 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' }) {
           {list.length > 400 ? <p className="mute">Showing the first 400. Search or filter to see more.</p> : null}
           {!list.length ? <p className="mute" style={{ padding: 12 }}>{(data.merchants || []).some(inSeq) ? 'No merchants match.' : `No merchants yet. Press “${ST ? 'Load the 8 groups' : 'Load from Sheets'}”.`}</p> : null}
         </div>
-      </> : !err ? <p className="mute"><Spin />Loading…</p> : null}
+      </> : !err ? <div aria-busy="true">
+        <div className="loadbox"><span className="spinner lg" /><b>Loading merchants…</b><span className="mute">Reading the list, emails and replies</span></div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,minmax(0,1fr))', gap: 10, marginBottom: 12 }}>{[0, 1, 2, 3, 4].map((i) => <div key={i} className="skel" style={{ height: 62 }} />)}</div>
+        <div style={{ display: 'grid', gap: 8 }}>{Array.from({ length: 8 }, (_, i) => <div key={i} className="skel" style={{ height: 40 }} />)}</div>
+      </div> : null}
 
       {open ? <Detail id={open} onClose={() => setOpen('')} onChange={load} /> : null}
     </main>
@@ -189,7 +193,7 @@ function Detail({ id, onClose, onChange }: { id: string; onClose: () => void; on
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgb(0 0 0/.35)', display: 'flex', justifyContent: 'flex-end' }} onClick={onClose}>
       <aside onClick={(e) => e.stopPropagation()} style={{ width: 'min(760px,100%)', height: '100%', overflow: 'auto', background: 'var(--bg)', borderLeft: '1px solid var(--line)', padding: 18 }}>
-        {!d ? <p className="mute">Loading…</p> : d.error ? <p>{d.error}</p> : <>
+        {!d ? <div className="loadbox"><span className="spinner lg" /><b>Loading merchant…</b></div> : d.error ? <p>{d.error}</p> : <>
           <div className="row" style={{ alignItems: 'flex-start' }}>
             <div style={{ flex: 1 }}><h2 style={{ margin: 0 }}>{m.business}</h2><div className="mute">{m.contact_name || 'No contact name'} · {m.email}{m.phone ? ' · ' + m.phone : ''}</div></div>
             <button className="btn sm" onClick={onClose}>Close</button>

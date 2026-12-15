@@ -28,9 +28,12 @@ export function NurtureOverview() {
             <Link key={it.href} href={it.href} className="card" style={{ margin: 0, padding: '18px 20px', display: 'flex', alignItems: 'center', gap: 14, textDecoration: 'none', color: 'inherit' }}>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 18, fontWeight: 600 }}>{it.title}</div>
-                <div className="mute" style={{ marginTop: 4 }}>{it.sub} · {st ? `${st.eligible} eligible merchants` : 'loading…'}</div>
+                <div className="mute" style={{ marginTop: 4 }}>{it.sub}{st ? ` · ${st.eligible} eligible merchants` : ''}</div>
                 {st ? <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                   <span className="badge">{st.active} active</span><span className="badge">{st.sent} emails sent</span><span className="badge">{st.replies} replies</span>
+                </div> : !err ? <div className="row" style={{ gap: 6, marginTop: 8, alignItems: 'center' }}>
+                  <span className="spinner" /><span className="mute" style={{ fontSize: 13 }}>Loading merchants…</span>
+                  <span className="skel" style={{ width: 70, height: 18 }} /><span className="skel" style={{ width: 90, height: 18 }} /><span className="skel" style={{ width: 70, height: 18 }} />
                 </div> : null}
               </div>
               <span aria-hidden style={{ fontSize: 22 }}>›</span>

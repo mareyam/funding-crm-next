@@ -185,3 +185,11 @@ dl.kv dt{color:var(--mute);font-size:12px;font-weight:600;text-transform:upperca
 @media(max-width:600px){.seg{display:flex;max-width:100%;overflow-x:auto;scrollbar-width:none}.seg button{white-space:nowrap;flex:0 0 auto}.card>.hd{flex-direction:column;align-items:flex-start}.card>.hd .row{flex-wrap:wrap}.mbox table.stack td,.mbox table.stack th{font-size:12px}.g4{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fg{grid-template-columns:minmax(0,1fr)}dl.kv{grid-template-columns:minmax(0,1fr)}dl.kv dt{padding-top:6px}
 table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:calc(8em + 12px);text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-size:12px}.stack td:empty{display:none}.hbar{grid-template-columns:100px minmax(0,1fr) 70px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Loading screens: spinner + shimmering placeholder blocks */
+@keyframes crmspin { to { transform: rotate(360deg); } }
+@keyframes crmshimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+.spinner { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: crmspin .7s linear infinite; }
+.spinner.lg { width: 28px; height: 28px; border-width: 3px; margin: 0; }
+.skel { border-radius: 8px; background: linear-gradient(90deg, var(--line) 0%, var(--panel) 50%, var(--line) 100%); background-size: 800px 100%; animation: crmshimmer 1.2s linear infinite; }
+.loadbox { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 28px 0; color: var(--mute, #8a8f98); }
