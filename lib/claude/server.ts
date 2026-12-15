@@ -7,22 +7,23 @@ export type Img = { media_type: 'image/jpeg' | 'image/png' | 'image/webp' | 'ima
 export class ClaudeError extends Error { constructor(public code: string, message: string, public status = 502) { super(message); } }
 
 const anthropicConfigured = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE);
-// TEMPORARY: with no Claude key, OPENAI_API_KEY stands in. Remove once ANTHROPIC_API_KEY is added.
+// Backup: OPENAI_API_KEY answers when there is no Claude key, or when a Claude call fails. Model: OPENAI_MODEL (default gpt-5.4-mini).
 const openaiConfigured = () => !!process.env.OPENAI_API_KEY;
 export const claudeConfigured = () => anthropicConfigured() || openaiConfigured();
 
-async function askOpenAI(prompt: string, images: Img[]): Promise<unknown> {
+async function askOpenAI(prompt: string, images: Img[], docs: Doc[] = []): Promise<unknown> {
   let r: Response;
   try {
     r = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || 'gpt-4.1',
+        model: process.env.OPENAI_MODEL || 'gpt-5.4-mini',
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: 'Reply with one JSON object only.' },
           { role: 'user', content: [
+            ...docs.map((d) => ({ type: 'file', file: { filename: d.name.endsWith('.pdf') ? d.name : d.name + '.pdf', file_data: `data:application/pdf;base64,${d.data}` } })),
             ...images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.media_type};base64,${i.data}` } })),
             { type: 'text', text: prompt },
           ] },
@@ -43,7 +44,17 @@ async function askOpenAI(prompt: string, images: Img[]): Promise<unknown> {
 /** Sends a prompt (and optional images), expects a JSON object back. */
 export async function askJson(prompt: string, images: Img[] = [], docs: Doc[] = []): Promise<unknown> {
   if (!claudeConfigured()) throw new ClaudeError('not_configured', 'Claude is not set up yet. Add ANTHROPIC_API_KEY to the server settings.', 503);
-  if (!anthropicConfigured()) return askOpenAI(prompt, images);
+  if (!anthropicConfigured()) return askOpenAI(prompt, images, docs);
+  try { return await askClaude(prompt, images, docs); }
+  catch (e) {
+    // Claude first; if it fails (out of credit, busy, down, refused, bad answer) and an OpenAI key is set, OpenAI answers instead
+    if (!openaiConfigured()) throw e;
+    console.warn('Claude failed, using OpenAI:', (e as Error).message);
+    return askOpenAI(prompt, images, docs);
+  }
+}
+
+async function askClaude(prompt: string, images: Img[], docs: Doc[]): Promise<unknown> {
   const client = new Anthropic();
   try {
     const stream = client.beta.messages.stream({
