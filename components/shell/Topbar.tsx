@@ -112,6 +112,7 @@ export function Topbar() {
       <Bell />
       <button className="btn" data-act="copilot" style={{ color: 'var(--acc)' }}>✦ Copilot</button>
       <button className="btn pri" data-act="new-deal">+ New deal</button>
+      <span style={{ flex: 1 }} aria-hidden />
       <Me />
     </header>
   );

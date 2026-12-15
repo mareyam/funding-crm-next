@@ -102,6 +102,17 @@ export function Sidebar() {
                 </Link>
               );
             })}
+            <div className="grp">Team</div>
+            {(crm.S.team || []).map((u: any) => {
+              const n = crm.S.deals.filter((d: any) => crm.h.open(d) && d.owner === u.id).length;
+              const on = cur === 'deals' && search.get('owner') === u.id;
+              return (
+                <Link key={u.id} href={`/deals?owner=${encodeURIComponent(u.id)}`} className={on ? 'on' : ''} title={`${u.name}: open deals`}>
+                  <span style={{ width: 18, height: 18, borderRadius: 9, flex: '0 0 18px', background: u.color || '#2f6bff', color: '#fff', fontSize: 10, fontWeight: 700, display: 'grid', placeItems: 'center' }}>{String(u.name || '?').trim().charAt(0).toUpperCase()}</span>
+                  {u.name}{u.id === crm.S.settings.user ? ' (you)' : ''}{n ? <span className="n">{n}</span> : null}
+                </Link>
+              );
+            })}
             <div className="grp">Workspace</div>
             {it('setup', 'Setup guide', 'rules')}
             {it('settings', 'Settings', 'settings')}
