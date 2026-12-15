@@ -9,6 +9,7 @@
 //   - a submission row that already exists (same deal and sheet row) is updated, not added again.
 // Deal details typed in the CRM are never overwritten: the sheet only fills fields that are empty.
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { parseOfferText, saveOffer } from './offers.ts';
 import { businessKey, gmailLines, isRegression, groupDeals, hash, isTransposedLenders, transposeLenders, parseLenders, parseSubmissions, toRows, type Kind, type Mapping, type RowError } from './mapping.ts';
 
 type Sb = SupabaseClient<any, any, any>;
@@ -94,10 +95,16 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
     res.errors.push(...errors);
     const fresh = ok.filter((r) => { const p = ledger.get(String(r.row)); if (p && p.row_hash === r.hash) { res.skipped++; return false; } return true; });
     if (fresh.length) {
-      const deals = await all(sb, 'deals', ws, 'id,code,business,owner_id,amount,industry,state,city,source,agent_name,contact_name,contact_phone,contact_email,monthly_revenue,fico,tib_months,positions,product,extra');
+      const deals = await all(sb, 'deals', ws, 'id,code,business,stage,owner_id,amount,industry,state,city,source,agent_name,contact_name,contact_phone,contact_email,monthly_revenue,fico,tib_months,positions,product,extra');
       const dealBy = new Map<string, any>(); for (const d of deals) { const k = businessKey(d.business); if (k && !dealBy.has(k)) dealBy.set(k, d); }
       const members = await all(sb, 'members', ws, 'id,name,active');
       const memberBy = new Map<string, string>(members.filter((m: any) => m.active).map((m: any) => [String(m.name).toLowerCase(), m.id]));
+      // the sheet's agent ("Patrick", "Deal Originator: Patrick D.") -> team member: full name first, then a unique first-name match
+      const first = (n: string) => String(n || '').toLowerCase().trim().split(/[\s,/(]+/)[0];
+      const byFirst = new Map<string, string | null>();
+      for (const m of members.filter((x: any) => x.active)) { const f = first(m.name); if (f) byFirst.set(f, byFirst.has(f) ? null : m.id); }
+      const memberFor = (agent: unknown) => { const a = String(agent || '').trim(); if (!a) return null; return memberBy.get(a.toLowerCase()) ?? byFirst.get(first(a)) ?? null; };
+      const STAGE_NAME: Record<string, string> = { KIF: 'Killed in Finals', ONA: 'Offer Not Accepted', NAP: 'Not Approved' };
       const floor = (must(await sb.rpc('crm_code_floor', { ws }), 'deal numbers') as any)?.['D-'] || 1000;
       let next = Math.max(1000, floor) + 1;
       let dealPos = deals.reduce((m, d) => Math.max(m, d.extra?.pos ?? 0), -1) + 1;
@@ -106,7 +113,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
         let deal = dealBy.get(g.key);
         try {
           if (!deal) {
-            const owner = (g.agent && memberBy.get(String(g.agent).toLowerCase())) || memberId;
+            const owner = memberFor(g.agent) || memberId;
             deal = must(await sb.from('deals').insert({
               workspace_id: ws, code: `D-${next++}`, business: g.business, stage: g.stage, owner_id: owner, agent_name: g.agent ?? '',
               amount: g.amount ?? 0, industry: g.industry ?? '', state: g.state ?? '', city: g.city ?? '', source: g.source ?? '', source_raw: g.source ?? '',
@@ -126,9 +133,21 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
               ['contact_name', g.contactName], ['contact_phone', g.contactPhone], ['contact_email', g.contactEmail], ['monthly_revenue', g.revenue], ['fico', g.fico],
               ['tib_months', g.tib], ['positions', g.positions]];
             for (const [col, v] of want) if (!blank(v) && blank(deal[col])) fill[col] = v;
+            // the sheet's closed sections move a deal out of the active stages (never out of Funded)
+            if (g.closed && deal.stage !== g.closed && deal.stage !== 'FND') {
+              // an older month's tab must not close a deal that has newer lender activity elsewhere
+              const latest = Math.max(0, ...g.rows.map((r) => r.date || 0));
+              const { data: newer } = await sb.from('submissions').select('id').eq('deal_id', deal.id).gt('submitted_at', new Date(latest + 86400000).toISOString()).limit(1);
+              if (!newer?.length) fill.stage = g.closed;
+            }
+            // a deal that fell back to the owner because the agent's name did not match goes to the right person
+            const agentMember = memberFor(g.agent);
+            if (agentMember && deal.owner_id === memberId && agentMember !== memberId) fill.owner_id = agentMember;
             if (Object.keys(fill).length) {
               if (fill.agent_name) fill.extra = { ...(deal.extra || {}), agent: fill.agent_name };
               must(await sb.from('deals').update(fill).eq('id', deal.id), g.business);
+              if (fill.stage) await sb.from('activities').insert({ workspace_id: ws, deal_id: deal.id, kind: 'Stage',
+                body: `Moved to ${STAGE_NAME[fill.stage] || fill.stage}: the deal is in that section of the submission sheet (${src.sheet_name})`, extra: { by: '' } });
               Object.assign(deal, fill); res.dealsUpdated++;
             }
           }
@@ -165,6 +184,9 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
               existingSubs.push({ id: ins.id, sheet_row: r.row, code: `gs:${src.id.slice(0, 8)}:${r.row}` });
               res.created++; record(r.row, 'submission', ins.id, 'imported', r.hash);
             }
+            // the lender's offer in the APPROVED cell; a revised offer replaces the old one (kept as "Revised")
+            const offer = r.offerText ? parseOfferText(r.offerText) : null;
+            if (offer) await saveOffer(sb, ws, deal.id, lender.id, offer, `gs:${src.id.slice(0, 8)}:${r.row}:${hash(offer.text)}`);
           } catch (e: any) { res.errors.push({ row: r.row, error: e.message }); record(r.row, 'submission', null, 'error', null, e.message); }
         }
       }

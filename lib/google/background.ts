@@ -87,6 +87,37 @@ export async function watchJob(sb: any, ws: string) {
   return { expires: new Date(+j.expiration).toISOString() };
 }
 
+/** Ask Google Drive to call us whenever a synced submission sheet changes, so the CRM updates right away.
+ *  Drive alerts last at most a day: the hourly timer renews any that end within 3 hours. */
+export async function sheetWatchJob(sb: any, ws: string, base = process.env.APP_URL || 'https://funding-crm-next.vercel.app') {
+  const { token } = await workspaceToken(sb, ws);
+  const { data: srcs } = await sb.from('sheet_sources').select('spreadsheet_id').eq('workspace_id', ws).eq('kind', 'submissions');
+  const ids = [...new Set((srcs || []).map((x: any) => x.spreadsheet_id))] as string[];
+  const { data: st } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', 'sheet_watch').maybeSingle();
+  const old: any[] = (st?.config as any)?.channels || [];
+  const keep = old.filter((c) => ids.includes(c.fileId) && +c.expiration > Date.now() + 3 * 3600e3);
+  const out: any[] = [];
+  for (const fileId of ids) {
+    if (keep.some((c) => c.fileId === fileId)) continue;
+    const ch = { id: crypto.randomUUID(), token: crypto.randomUUID().replace(/-/g, '') };
+    const r = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/watch?supportsAllDrives=true`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ id: ch.id, type: 'web_hook', address: `${base}/api/webhooks/sheets`, token: ch.token, expiration: Date.now() + 86400e3 }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { out.push({ fileId, error: j?.error?.message || `Drive watch failed (${r.status})` }); continue; }
+    keep.push({ fileId, id: ch.id, token: ch.token, resourceId: j.resourceId, expiration: +j.expiration });
+    out.push({ fileId, until: new Date(+j.expiration).toISOString() });
+  }
+  // drop alerts we no longer keep (best effort)
+  for (const c of old.filter((c) => !keep.includes(c))) {
+    await fetch('https://www.googleapis.com/drive/v3/channels/stop', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ id: c.id, resourceId: c.resourceId }) }).catch(() => null);
+  }
+  await sb.from('integrations').upsert({ workspace_id: ws, key: 'sheet_watch', connected: true, config: { ...(st?.config || {}), channels: keep } }, { onConflict: 'workspace_id,key' });
+  return out.length ? out : { ok: 'all sheet alerts active', channels: keep.length };
+}
+
 async function mark(sb: any, ws: string, what: string, result: unknown) {
   const { data: st } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', 'background_sync').maybeSingle();
   await sb.from('integrations').upsert({ workspace_id: ws, key: 'background_sync', connected: true, config: { ...(st?.config || {}), [what]: { at: new Date().toISOString(), result } } }, { onConflict: 'workspace_id,key' });

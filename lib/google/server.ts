@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/server';
 export const SCOPES = [
   'openid', 'email',
   'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/drive.metadata.readonly', // only to be told when a synced sheet changes
   'https://www.googleapis.com/auth/gmail.readonly',
   'https://www.googleapis.com/auth/gmail.compose',
 ];

@@ -214,7 +214,18 @@ export type SubRow = {
   date: number | null; amount: number | null; agent: string; source: string; industry: string; state: string; city: string;
   contact: { name: string; phone: string; email: string }; revenue: number | null; fico: number | null; tib: number | null;
   positions: number | null; product: string | null;
+  /** Which part of the sheet the deal sits in: active, or one of the closed sections at the bottom. */
+  section?: Section; offerText?: string;
 };
+export type Section = 'ACTIVE' | 'KIF' | 'ONA' | 'NAP';
+/** Closed sections of the submission sheet (a row with only this heading) and the CRM stage each one means. */
+export const SECTIONS: [RegExp, Section][] = [[/^KILLED IN FINALS$/i, 'KIF'], [/^OFFER(S)? NOT ACCEPTED$/i, 'ONA'], [/^NOT APPROVED$/i, 'NAP'], [/^(ACTIVE|ACTIVE (DEALS|FILES))$/i, 'ACTIVE']];
+export function sectionOf(r: SheetRow): Section | null {
+  const f = Object.values(r.cells).map((v) => String(v ?? '').trim()).filter(Boolean);
+  if (f.length !== 1) return null;
+  const hit = SECTIONS.find(([re]) => re.test(f[0]));
+  return hit ? hit[1] : null;
+}
 export type RowError = { row: number; error: string };
 
 /** The brokerage's submission sheets keep one deal per block of rows: the first row has the date and business name,
@@ -245,7 +256,8 @@ export function blockStatus(ap: string, de: string): SubRow['status'] {
 export function parseBlockSubmissions(rows: SheetRow[]): { ok: SubRow[]; errors: RowError[] } {
   const ok: SubRow[] = [], errors: RowError[] = [];
   const col = (r: SheetRow, name: RegExp) => { const k = Object.keys(r.cells).find((x) => name.test(x)); return k ? r.cells[k] ?? '' : ''; };
-  let cur: { start: number; business: string; date: number | null; offset: number; text: string; agent: string; contactName: string; email: string; phone: string; source: string; subs: { row: number; lender: string; status: SubRow['status']; note: string }[] } | null = null;
+  let section: Section = 'ACTIVE';
+  let cur: { start: number; business: string; date: number | null; offset: number; text: string; agent: string; contactName: string; email: string; phone: string; source: string; subs: { row: number; lender: string; status: SubRow['status']; note: string; offerText: string }[]; section: Section } | null = null;
   const flush = () => {
     if (!cur) return;
     const t = cur.text;
@@ -261,17 +273,19 @@ export function parseBlockSubmissions(rows: SheetRow[]): { ok: SubRow[]; errors:
     };
     if (base.fico !== null && (base.fico < 300 || base.fico > 900)) base.fico = null;
     if (base.tib !== null && (base.tib < 0 || base.tib > 1200)) base.tib = null;
-    const subs = cur.subs.length ? cur.subs : [{ row: cur.start, lender: '', status: 'Submitted' as const, note: '' }];
+    const subs = cur.subs.length ? cur.subs : [{ row: cur.start, lender: '', status: 'Submitted' as const, note: '', offerText: '' }];
     for (const s of subs) {
-      const v: SubRow = { ...base, row: s.row, hash: '', lender: s.lender, status: s.status, note: s.note };
+      const v: SubRow = { ...base, row: s.row, hash: '', lender: s.lender, status: s.status, note: s.note, section: cur.section, ...(s.offerText ? { offerText: s.offerText } : {}) };
       v.hash = hash(JSON.stringify({ ...v, hash: '' }));
       if (v.key) ok.push(v);
     }
     cur = null;
   };
   for (const r of rows) {
+    const sec = sectionOf(r);
+    if (sec) { flush(); section = sec; continue; }
     const d = date(col(r, /^DATE$/i)), deal = col(r, /^DEAL/i).trim();
-    if (d !== null && deal) { flush(); cur = { start: r.row, business: deal, date: d, offset: 0, text: '', agent: '', contactName: '', email: '', phone: '', source: '', subs: [] }; }
+    if (d !== null && deal) { flush(); cur = { start: r.row, business: deal, date: d, offset: 0, text: '', agent: '', contactName: '', email: '', phone: '', source: '', subs: [], section }; }
     else if (!cur) { errors.push({ row: r.row, error: 'Row is outside a deal block (no date and business name above it)' }); continue; }
     else cur.offset++;
     const a = col(r, /^DATE$/i).trim();
@@ -290,7 +304,7 @@ export function parseBlockSubmissions(rows: SheetRow[]): { ok: SubRow[]; errors:
     if (lender) {
       const ap = col(r, /^APPROVED$/i).trim(), de = col(r, /^DECLINED$/i).trim();
       const status = blockStatus(ap, de);
-      cur.subs.push({ row: r.row, lender, status, note: (status === 'Declined' && de ? de : ap || de).replace(/\s+/g, ' ').slice(0, 500) });
+      cur.subs.push({ row: r.row, lender, status, note: (status === 'Declined' && de ? de : ap || de).replace(/\s+/g, ' ').slice(0, 500), offerText: status === 'Approved' ? ap : '' });
     }
   }
   flush();
@@ -328,9 +342,13 @@ export function groupDeals(rows: SubRow[]) {
   return [...g.entries()].map(([key, rs]) => {
     const firstVal = <T,>(f: (r: SubRow) => T) => rs.map(f).find((x) => x !== null && x !== undefined && x !== '') ?? null;
     const statuses = rs.filter((r) => r.lender).map((r) => r.status);
+    // a business still in the active part of the sheet stays open; otherwise the closed section decides
+    const secs = new Set(rs.map((r) => r.section || 'ACTIVE'));
+    const closed: string | null = secs.has('ACTIVE') ? null : secs.has('KIF') ? 'KIF' : secs.has('ONA') ? 'ONA' : secs.has('NAP') ? 'NAP' : null;
     return {
+      closed,
       key, rows: rs, business: rs[0].business,
-      stage: statuses.includes('Approved') ? 'OFR' : statuses.length ? 'SUB' : 'APP',
+      stage: closed ?? (statuses.includes('Approved') ? 'OFR' : statuses.length ? 'SUB' : 'APP'),
       amount: firstVal((r) => r.amount), agent: firstVal((r) => r.agent), source: firstVal((r) => r.source),
       industry: firstVal((r) => r.industry), state: firstVal((r) => r.state), city: firstVal((r) => r.city),
       contactName: firstVal((r) => r.contact.name), contactPhone: firstVal((r) => r.contact.phone), contactEmail: firstVal((r) => r.contact.email),

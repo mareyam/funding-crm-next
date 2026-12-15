@@ -1,0 +1,23 @@
+import { adminClient, connectedWorkspaces, sheetWatchJob, sheetsJob } from '@/lib/google/background';
+
+export const maxDuration = 300;
+export const dynamic = 'force-dynamic';
+
+// Hourly: renew the "sheet changed" alert and pull the monthly submission sheet so stages, lender lines and offers stay current while the
+// sheet is still the source of truth. Called every hour by a Supabase timer (pg_cron), since Vercel's
+// free plan only allows a daily timer. New mail and Jotform forms already arrive instantly by webhook.
+export async function GET(req: Request) {
+  const want = process.env.CRON_SECRET;
+  if (want && req.headers.get('authorization') !== `Bearer ${want}`) return new Response('not allowed', { status: 403 });
+  const sb = adminClient();
+  if (!sb) return Response.json({ error: 'SUPABASE_SERVICE_ROLE_KEY is not set on the server.' }, { status: 503 });
+  const out = [];
+  for (const ws of [...new Set((await connectedWorkspaces(sb)).map((c) => c.workspace_id))]) {
+    const r: Record<string, unknown> = { ws };
+    // keep the "sheet changed" alert alive, then a catch-up pull in case an alert was missed
+    try { r.alert = await sheetWatchJob(sb, ws, new URL(req.url).origin); } catch (e) { r.alert = { error: (e as Error).message }; }
+    try { r.sheets = await sheetsJob(sb, ws); } catch (e) { r.sheets = { error: (e as Error).message }; }
+    out.push(r);
+  }
+  return Response.json({ ok: true, at: new Date().toISOString(), ran: out });
+}

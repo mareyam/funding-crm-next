@@ -8,17 +8,20 @@ import * as C from '@/lib/crm/calc';
 // Offers & funding (original offers() + offerRow()). Accept / Decline / Mark funded keep the original actions.
 export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; withDeal?: boolean }) {
   const S = crm.S;
-  const pay = o.amount * o.factor, n = o.freq === 'Daily' ? Math.round(o.term * 21) : o.freq === 'Weekly' ? Math.round(o.term * 4.33) : o.term;
+  // offers read from the sheet or Gmail store the number of payments (o.payments) and, when known, the payment itself
+  const pay = o.amount * (o.factor || 0), n = o.payments ? o.payments : o.freq === 'Daily' ? Math.round(o.term * 21) : o.freq === 'Weekly' ? Math.round(o.term * 4.33) : o.term;
+  const each = o.payment ?? (pay ? pay / Math.max(1, n) : null);
+  const revised = o.status === 'Revised';
   const lname = (S.lenders.find((l: any) => l.id === o.lender) || { name: 'Unknown lender' }).name;
   return (
-    <tr>
+    <tr style={revised ? { opacity: 0.55 } : undefined} title={o.note || undefined}>
       {withDeal ? <td><Link href={`/deals/${encodeURIComponent(d.id)}`} className="t1">{d.business}</Link><div className="t2">{d.id}</div></td> : null}
       <td className="t1">{lname}</td>
       <td className="num"><b>{C.money(o.amount)}</b></td>
-      <td className="num">{o.factor}</td>
-      <td className="num">{C.money(pay)}</td>
-      <td>{o.term} mo · {o.freq}</td>
-      <td className="num">{C.money(pay / Math.max(1, n))}</td>
+      <td className="num">{o.factor || '—'}</td>
+      <td className="num">{pay ? C.money(pay) : '—'}</td>
+      <td>{o.payments ? `${o.payments} ${String(o.freq || '').toLowerCase()} payments` : `${o.term} mo · ${o.freq}`}{o.note ? <div className="t2" style={{ maxWidth: 260, whiteSpace: 'normal' }}>{String(o.note).slice(0, 140)}</div> : null}</td>
+      <td className="num">{each ? C.money(each) : '—'}</td>
       <td className="num">{C.money((o.amount * o.points) / 100)}<div className="t2">{o.points} pts</div></td>
       <td><StBadge s={o.status} /></td>
       <td>
@@ -36,7 +39,7 @@ export function OffersPage() {
   if (!crm) return <Loading />;
   const S = crm.S as any;
   const all = S.deals.flatMap((d: any) => d.offers.map((o: any) => ({ d, o })))
-    .sort((a: any, b: any) => (a.o.status === 'Pending' ? 0 : 1) - (b.o.status === 'Pending' ? 0 : 1) || b.o.date - a.o.date);
+    .sort((a: any, b: any) => (a.o.status === 'Pending' ? 0 : a.o.status === 'Revised' ? 2 : 1) - (b.o.status === 'Pending' ? 0 : b.o.status === 'Revised' ? 2 : 1) || b.o.date - a.o.date);
   const pend = all.filter((x: any) => x.o.status === 'Pending');
   return (
     <main className="view">

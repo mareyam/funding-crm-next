@@ -1,3 +1,4 @@
+import { saveOffer } from './offers';
 import 'server-only';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -137,16 +138,12 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
             }
           }
 
-          // offers: once per lender and amount
+          // offers: the same terms are never added twice; a newer offer from the lender replaces the old one (kept as "Revised")
           const o = c.offer;
           if (lender && o && +o.amount > 0) {
-            const { data: ex } = await sb.from('offers').select('id').eq('deal_id', deal.id).eq('lender_id', lender.id).eq('amount', +o.amount).limit(1);
-            if (!ex?.length) {
-              must(await sb.from('offers').insert({ workspace_id: ws, deal_id: deal.id, lender_id: lender.id, code: `gm-${m.id}`, amount: +o.amount,
-                factor: +o.factor > 0 ? +o.factor : null, term: +o.term > 0 ? Math.round(+o.term) : null, frequency: FREQ[String(o.frequency || '').toLowerCase()] || null,
-                offered_at: new Date(m.date).toISOString() }), 'offer');
-              ch.did.push(`offer $${(+o.amount).toLocaleString('en-US')} from ${lender.name}`);
-            }
+            const saved = await saveOffer(sb, ws, deal.id, lender.id, { amount: +o.amount, factor: +o.factor > 0 ? +o.factor : null, payments: +o.term > 0 ? Math.round(+o.term) : null,
+              frequency: FREQ[String(o.frequency || '').toLowerCase()] || null, payment: null, date: new Date(m.date).getTime(), text: String(c.note || '') }, `gm-${m.id}`, new Date(m.date).getTime());
+            if (saved.added) ch.did.push(`${saved.revised ? 'revised offer' : 'offer'} $${(+o.amount).toLocaleString('en-US')} from ${lender.name}`);
           }
 
           // stage: forward only
