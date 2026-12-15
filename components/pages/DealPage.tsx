@@ -67,7 +67,7 @@ export function DealPage({ id }: { id: string }) {
   crm.ui.openDeal(id);
   const tab = crm.ui.getDealTab();
   const s = C.stage(S, d.stage), f = d.fin, m = C.missing(S, d);
-  const track = S.stages.filter((x: any) => x.type !== 'lost' || x.id === 'ONA' || x.id === d.stage), ci = C.sIdx(S, d.stage);
+  const track = S.stages.filter((x: any) => x.type !== 'lost' || ['ONA', 'NAP', 'KIF'].includes(x.id) || x.id === d.stage), ci = C.sIdx(S, d.stage);
   const convo = (S.convos || []).find((c: any) => c.deal === d.id);
   const tabs: [string, string, (number | '')?][] = [['overview', 'Overview'], ['underwriting', 'Underwriting'], ['documents', 'Documents', m.length || ''], ['match', 'Lender match'],
     ['submissions', 'Submissions', d.subs.length || ''], ['offers', 'Offers & funding', d.offers.length || ''], ['exchange', 'Exchange', convo?.msgs.length || ''], ['activity', 'Activity', d.act.length], ['history', 'History']];

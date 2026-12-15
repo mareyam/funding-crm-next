@@ -1,5 +1,6 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { setMine, useCrm, useMine, type Deal } from '@/lib/crm/store';
 import { GmailBoard } from '@/components/crm/GmailBoard';
 import { useSession } from '@/components/auth/SessionProvider';
@@ -15,8 +16,12 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
   const mine = useMine();
   const session = useSession();
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [owner, setOwner] = useState('');
-  const [ownerPicked, setOwnerPicked] = useState(false);
+  const sp = useSearchParams();
+  const urlOwner = sp.get('owner') || '';
+  const [owner, setOwner] = useState(urlOwner);
+  const [ownerPicked, setOwnerPicked] = useState(!!urlOwner);
+  // a Team link in the left menu opens Deals filtered to that person
+  useEffect(() => { if (urlOwner) { setOwner(urlOwner); setOwnerPicked(true); setMine(false); } }, [urlOwner]);
   const [stageF, setStageF] = useState('');
   const [product, setProduct] = useState(initialProduct);
   const [q, setQ] = useState('');
@@ -74,7 +79,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
   );
 
   if (mode === 'board') {
-    const cols = S.stages.filter((s: any) => s.type !== 'lost' || s.id === 'ONA');
+    const cols = S.stages.filter((s: any) => s.type !== 'lost' || ['ONA', 'NAP', 'KIF'].includes(s.id));
     return (
       <main className="view">
         {head}
