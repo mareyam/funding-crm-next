@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { after } from 'next/server';
-import { adminClient, connectedWorkspaces, gmailJob } from '@/lib/google/background';
+import { adminClient, connectedWorkspaces, gmailJob, markHook } from '@/lib/google/background';
 
 export const maxDuration = 300;
 
@@ -26,6 +26,7 @@ export async function POST(req: Request) {
 
 // Several emails can arrive together: one run at a time per workspace, and one more run if mail came in meanwhile.
 async function runOnce(sb: any, ws: string) {
+  await markHook(sb, ws, 'gmail');
   const now = Date.now();
   const { data: st } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', 'gmail_push').maybeSingle();
   const c = (st?.config || {}) as any;

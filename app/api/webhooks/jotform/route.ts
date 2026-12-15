@@ -1,7 +1,7 @@
 import { after } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { submission } from '@/lib/jotform/api';
-import { adminClient, jotformJob } from '@/lib/google/background';
+import { adminClient, jotformJob, markHook } from '@/lib/google/background';
 
 export const maxDuration = 300;
 
@@ -24,6 +24,7 @@ export async function POST(req: Request) {
         business: row.business || '', contact_name: row.contact_name || '', email: row.email || '', phone: row.phone || '', answers: row.answers || [], files: row.files || [], via: 'webhook',
       }, { onConflict: 'workspace_id,submission_id', ignoreDuplicates: false });
       if (error) throw new Error(error.message);
+      await markHook(admin, ws.id, 'jotform');
       after(async () => { try { await jotformJob(admin, ws.id); } catch (e) { console.error('[jotform hook]', (e as Error).message); } });
     } else {
       const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });

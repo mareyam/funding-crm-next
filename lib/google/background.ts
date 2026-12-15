@@ -129,3 +129,18 @@ export async function connectedWorkspaces(sb: any) {
   const { data } = await sb.from('google_connections').select('workspace_id, google_email');
   return (data || []) as { workspace_id: string; google_email: string }[];
 }
+
+// ---------- instant alerts seen ----------
+// Each instant alert (sheet edit, new Gmail, new Jotform) notes when it arrived. The 15-minute check skips a
+// source whose alert arrived in the last 15 minutes, and checks it when none did (an alert may have been lost).
+export type HookSource = 'sheets' | 'gmail' | 'jotform';
+export const HOOK_FRESH_MS = 15 * 60_000;
+export async function markHook(sb: any, ws: string, source: HookSource) {
+  try { await sb.from('integrations').upsert({ workspace_id: ws, key: `hook_seen_${source}`, connected: true, config: { at: new Date().toISOString() } }, { onConflict: 'workspace_id,key' }); }
+  catch { /* never block the alert itself */ }
+}
+export async function hookFresh(sb: any, ws: string, source: HookSource) {
+  const { data } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', `hook_seen_${source}`).maybeSingle();
+  const at = Date.parse((data?.config as any)?.at || '');
+  return Number.isFinite(at) && Date.now() - at < HOOK_FRESH_MS ? new Date(at).toISOString() : null;
+}

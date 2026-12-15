@@ -1,4 +1,4 @@
-import { adminClient, connectedWorkspaces, gmailJob, jotformJob, sheetWatchJob, sheetsJob } from '@/lib/google/background';
+import { adminClient, connectedWorkspaces, gmailJob, hookFresh, jotformJob, sheetWatchJob, sheetsJob, type HookSource } from '@/lib/google/background';
 import { workspaceToken } from '@/lib/google/server';
 import { tick } from '@/lib/nurture/engine';
 import { dailyBackup } from '@/lib/backup';
@@ -22,7 +22,9 @@ export async function GET(req: Request) {
     try { r.alert = await sheetWatchJob(sb, ws, new URL(req.url).origin); } catch (e) { r.alert = { error: (e as Error).message }; }
     // sheet, Gmail and Jotform at the same time, so one slow source never pushes the rest past Vercel's 5-minute limit
     const job = (f: () => Promise<unknown>) => f().catch((e) => ({ error: (e as Error).message }));
-    [r.sheets, r.gmail, r.jotform] = await Promise.all([job(() => sheetsJob(sb, ws)), job(() => gmailJob(sb, ws)), job(() => jotformJob(sb, ws))]);
+    // a source whose instant alert arrived in the last 15 minutes is skipped; otherwise it is checked here
+    const run = async (src: HookSource, f: () => Promise<unknown>) => { const seen = await hookFresh(sb, ws, src).catch(() => null); return seen ? { skipped: `instant alert received ${seen}` } : job(f); };
+    [r.sheets, r.gmail, r.jotform] = await Promise.all([run('sheets', () => sheetsJob(sb, ws)), run('gmail', () => gmailJob(sb, ws)), run('jotform', () => jotformJob(sb, ws))]);
     // lender document requests: 2-hour reminders; uploads → reply draft in the lender's thread + task closed
     try { const { token } = await workspaceToken(sb, ws); r.stips = await stipFollowup(sb, ws, token); } catch (e) { r.stips = { error: (e as Error).message }; }
     // automatic daily backup (the first run of each New York day makes it)

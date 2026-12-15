@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { after } from 'next/server';
-import { adminClient, sheetsJob } from '@/lib/google/background';
+import { adminClient, markHook, sheetsJob } from '@/lib/google/background';
 
 export const maxDuration = 300;
 
@@ -21,6 +21,7 @@ export async function POST(req: Request) {
 }
 
 async function runOnce(sb: any, ws: string) {
+  await markHook(sb, ws, 'sheets');
   const key = 'sheet_push', now = Date.now();
   const { data: st } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', key).maybeSingle();
   const c = (st?.config || {}) as any;
