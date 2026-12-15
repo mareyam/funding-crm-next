@@ -4,7 +4,7 @@ import { approve, sendDue, control, generate, importMerchants, makeDrafts, tick 
 import { NURTURE_SHEET } from '@/lib/nurture/sheet';
 import { canDraft } from '@/lib/google/drafts';
 
-export const maxDuration = 800;
+export const maxDuration = 300;
 
 // Nurture Sequence (owner only).
 // GET: merchants with their sequence progress, the summary numbers and settings.

@@ -3,7 +3,7 @@ import { fileBytes, findJotform } from '@/lib/google/jotform';
 import { processJotform, type JotResult } from '@/lib/google/jotformProcess';
 import { claudeConfigured } from '@/lib/claude/server';
 
-export const maxDuration = 800;
+export const maxDuration = 300;
 
 // Jotform applications from the connected Gmail (read only).
 // {preview:true}: list what was found. Otherwise: each new submission becomes a deal, Claude reads

@@ -2,7 +2,7 @@ import { accessToken, fail, requireReady, ownerContext } from '@/lib/google/serv
 import { readStatements } from '@/lib/google/gmailStatements';
 import { claudeConfigured } from '@/lib/claude/server';
 
-export const maxDuration = 800;
+export const maxDuration = 300;
 
 // Incoming Gmail with attachments (read only): Claude says what each email is about and which ones carry
 // bank statements; those are read, filed on the deal and matched to lenders like Jotform submissions.

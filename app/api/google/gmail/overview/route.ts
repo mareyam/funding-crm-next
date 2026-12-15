@@ -3,7 +3,7 @@ import { accessToken, fail, ownerContext } from '@/lib/google/server';
 import { getMails, listIds } from '@/lib/google/jotform';
 import { askJson, claudeConfigured } from '@/lib/claude/server';
 
-export const maxDuration = 800;
+export const maxDuration = 300;
 
 // TEMPORARY: all of today's Gmail emails (New York day, read only, sent mail included), what each is about,
 // and where each merchant application stands. Nothing is saved in the CRM. Emails Claude already sorted are

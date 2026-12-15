@@ -3,7 +3,7 @@ import { accessToken, fail, ownerContext, requireReady } from '@/lib/google/serv
 import { processInbox } from '@/lib/google/gmailProcess';
 import { claudeConfigured } from '@/lib/claude/server';
 
-export const maxDuration = 800;
+export const maxDuration = 300;
 
 // POST: read new Gmail (since midnight New York time, or {days}) and update Deals: submissions, lender
 // answers, offers, stage, files, history. Each email is applied once. Several open pages share one run.
