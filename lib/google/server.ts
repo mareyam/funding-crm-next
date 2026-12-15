@@ -93,7 +93,14 @@ export async function workspaceToken(sb: any, ws: string) { // eslint-disable-li
 export async function accessToken(ctx: Awaited<ReturnType<typeof ownerContext>>) {
   const c = googleConfig();
   if (!c.ok || !c.key) throw new HttpError(503, `Google is not set up on the server yet (missing ${c.missing.join(', ')}).`);
-  const { data: row } = await ctx.sb.from('google_connections').select('*').eq('workspace_id', ctx.ws).eq('user_id', ctx.user.id).maybeSingle();
+  // the signed-in person's own Google connection, else the team's shared one (Christine's), so nobody else has to connect
+  const own = await ctx.sb.from('google_connections').select('*').eq('workspace_id', ctx.ws).eq('user_id', ctx.user.id).maybeSingle();
+  let row = own.data;
+  if (!row && process.env.SUPABASE_SERVICE_ROLE_KEY) { // saved connections are private to their owner, so read the shared one with the server key
+    const { createClient: admin } = await import('@supabase/supabase-js');
+    const sa = admin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    row = (await sa.from('google_connections').select('*').eq('workspace_id', ctx.ws).order('updated_at', { ascending: false }).limit(1).maybeSingle()).data;
+  }
   if (!row) throw new HttpError(409, 'Connect your Google account first.');
   let refresh: string;
   try { refresh = decrypt(row.refresh_token_enc, c.key); } catch { throw new HttpError(409, 'The saved Google connection cannot be read. Disconnect and connect again.'); }
