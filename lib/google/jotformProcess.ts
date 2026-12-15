@@ -118,7 +118,10 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
       created_at: new Date(m.date).toISOString(), extra: { pos: pos.reduce((a, d) => Math.max(a, d.extra?.pos ?? 0), -1) + 1, ai },
     };
     // two runs at once can pick the same number: take the next one
-    for (let n = Math.max(1000, floor) + 1, tries = 0; ; n++, tries++) {
+    // start after the highest D- number already used (the floor alone can be far below it)
+    const codes = must(await sb.from('deals').select('code').eq('workspace_id', ws).like('code', 'D-%').order('created_at', { ascending: false }).limit(2000), 'deal codes') as any[];
+    const top = codes.reduce((a, d) => Math.max(a, +String(d.code).slice(2) || 0), 0);
+    for (let n = Math.max(1000, floor, top) + 1, tries = 0; ; n++, tries++) {
       const ins = await sb.from('deals').insert({ ...row, code: `D-${n}` }).select('*').single();
       if (!ins.error) { deal = ins.data; break; }
       if (ins.error.code !== '23505' || !/code/.test(ins.error.message) || tries > 20) throw new Error(`${business}: ${ins.error.message}`);
