@@ -34,16 +34,14 @@ async function call(action: string, extra: any = {}) {
   return j;
 }
 
-export function NurturePage() {
+export function NurturePage({ seq }: { seq: 'offer' | 'statements' }) {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState('');
   const f = 'all';
-  const [seq, setSeq] = useState<'offer' | 'statements'>(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('seq') === 'statements' ? 'statements' : 'offer'));
   const [grp, setGrp] = useState('');
   const [app, setApp] = useState<string | null>(null);
-  const pickSeq = (v: 'offer' | 'statements') => { setSeq(v); setSel(new Set()); setGrp(''); const u = new URL(window.location.href); u.searchParams.set('seq', v); window.history.replaceState(null, '', u); };
   const ST = seq === 'statements';
   const inSeq = useCallback((m: any) => (m.sequence === 'statements') === ST && (!ST || !grp || m.segment === grp), [ST, grp]);
   const [q, setQ] = useState('');
@@ -91,17 +89,14 @@ export function NurturePage() {
 
   return (
     <main className="view" style={{ maxWidth: 'none' }}>
-      <PageHead crumb="Work" title="Nurture Sequence"
+      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / {ST ? 'Get bank statements' : 'Offer follow-up'}</>} title={ST ? 'Get bank statements (4 weeks)' : 'Offer follow-up (14 days)'}
         sub={ST ? 'Get bank statements: 8 emails over 4 weeks (max 2 a week, weekdays) for 8 groups. Stops on reply, statements or opt-out.' : '14-day email follow-up for merchants who had an offer but did not fund. Gmail replies are read automatically.'}
         actions={<button className="btn sm" disabled={!!busy} onClick={() => run('Reading the sheet…', async () => {
           if (ST) { const r = await call('import', { sequence: 'statements' }); return `Lists read: ${r.people} people (${r.added} new, ${r.updated} updated, ${r.excluded} excluded, ${r.alreadyInOfferSequence} already in the offer sequence).`; }
           const r = await call('import'); return `Sheet read: ${r.people} people (${r.added} new, ${r.updated} updated).`;
         })}>{ST ? 'Load the 8 groups' : 'Load from Sheets'}</button>} />
 
-      <div className="row" role="tablist" style={{ gap: 6, marginBottom: 12 }}>
-        <button role="tab" aria-selected={!ST} className={'btn sm' + (!ST ? ' pri' : '')} onClick={() => pickSeq('offer')}>1 · Offer follow-up (14 days)</button>
-        <button role="tab" aria-selected={ST} className={'btn sm' + (ST ? ' pri' : '')} onClick={() => pickSeq('statements')}>2 · Get bank statements (4 weeks)</button>
-      </div>
+      <div style={{ marginBottom: 12 }}><Link className="btn sm" href="/nurture">← All automations</Link></div>
 
       {err ? <div className="alert warn" role="alert"><div><b>Nurture Sequence is not ready.</b> <span>{err}</span></div></div> : null}
 

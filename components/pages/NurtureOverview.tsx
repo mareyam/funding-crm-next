@@ -1,0 +1,43 @@
+'use client';
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Nurture Sequence overview: one card per automation (like GHL Automations). Each opens its own page.
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { PageHead } from '@/components/crm/ui';
+
+const ITEMS = [
+  { href: '/nurture/offer', seq: 'offer', title: 'Offer follow-up (14 days)', sub: 'Merchants who had an offer but did not fund · 6 emails' },
+  { href: '/nurture/statements', seq: 'statements', title: 'Get bank statements (4 weeks)', sub: '8 groups · 8 emails, max 2 a week, weekdays' },
+];
+
+export function NurtureOverview() {
+  const [data, setData] = useState<any>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('seq') === 'statements') { window.location.replace('/nurture/statements'); return; } // old links
+    fetch('/api/nurture', { cache: 'no-store' }).then(async (r) => { const j = await r.json().catch(() => ({})); if (r.ok) setData(j); else setErr(j?.error || `Error ${r.status}`); });
+  }, []);
+  return (
+    <main className="view">
+      <PageHead crumb="Nurture Sequence" title="Nurture Sequence" sub="Select an automation" />
+      {err ? <div className="alert warn" role="alert"><span>{err}</span></div> : null}
+      <div style={{ display: 'grid', gap: 12, maxWidth: 900 }}>
+        {ITEMS.map((it) => {
+          const st = data?.stats?.[it.seq];
+          return (
+            <Link key={it.href} href={it.href} className="card" style={{ margin: 0, padding: '18px 20px', display: 'flex', alignItems: 'center', gap: 14, textDecoration: 'none', color: 'inherit' }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 18, fontWeight: 600 }}>{it.title}</div>
+                <div className="mute" style={{ marginTop: 4 }}>{it.sub} · {st ? `${st.eligible} eligible merchants` : 'loading…'}</div>
+                {st ? <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                  <span className="badge">{st.active} active</span><span className="badge">{st.sent} emails sent</span><span className="badge">{st.replies} replies</span>
+                </div> : null}
+              </div>
+              <span aria-hidden style={{ fontSize: 22 }}>›</span>
+            </Link>
+          );
+        })}
+      </div>
+    </main>
+  );
+}
