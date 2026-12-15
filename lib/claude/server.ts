@@ -41,11 +41,18 @@ async function askOpenAI(prompt: string, images: Img[], docs: Doc[] = []): Promi
   catch { throw new ClaudeError('bad_reply', 'The AI did not return the expected answer.'); }
 }
 
-/** Sends a prompt (and optional images), expects a JSON object back. */
-export async function askJson(prompt: string, images: Img[] = [], docs: Doc[] = []): Promise<unknown> {
+// Which Claude model does the job: 'docs' (reading bank statements) = Sonnet 5.5; 'light' (emails, nurture, summaries) = Haiku 5.5.
+export type Tier = 'docs' | 'light';
+const MODEL: Record<Tier, string> = {
+  docs: process.env.CLAUDE_MODEL_DOCS || 'claude-sonnet-5-5',
+  light: process.env.CLAUDE_MODEL_LIGHT || 'claude-haiku-5-5',
+};
+
+/** Sends a prompt (and optional images/PDFs), expects a JSON object back. */
+export async function askJson(prompt: string, images: Img[] = [], docs: Doc[] = [], tier: Tier = 'light'): Promise<unknown> {
   if (!claudeConfigured()) throw new ClaudeError('not_configured', 'Claude is not set up yet. Add ANTHROPIC_API_KEY to the server settings.', 503);
   if (!anthropicConfigured()) return askOpenAI(prompt, images, docs);
-  try { return await askClaude(prompt, images, docs); }
+  try { return await askClaude(prompt, images, docs, MODEL[tier]); }
   catch (e) {
     // Claude first; if it fails (out of credit, busy, down, refused, bad answer) and an OpenAI key is set, OpenAI answers instead
     if (!openaiConfigured()) throw e;
@@ -54,15 +61,16 @@ export async function askJson(prompt: string, images: Img[] = [], docs: Doc[] = 
   }
 }
 
-async function askClaude(prompt: string, images: Img[], docs: Doc[]): Promise<unknown> {
+async function askClaude(prompt: string, images: Img[], docs: Doc[], model: string): Promise<unknown> {
   const client = new Anthropic();
+  const haiku = model.startsWith('claude-haiku');
   try {
     const stream = client.beta.messages.stream({
-      model: 'claude-opus-5-5',
+      model,
       max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'high' },
+      // Haiku has no server-side fallback; the others fall back if a safety check declines
+      ...(haiku ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
+      output_config: { effort: haiku ? 'medium' : 'high' },
       messages: [{
         role: 'user',
         content: [

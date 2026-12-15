@@ -22,6 +22,6 @@ export async function POST(req: NextRequest) {
   if (!prompt || prompt.length > 400_000) return fail('bad_request', 'Nothing to read, or too much text.', 400);
   const images = (Array.isArray(body.images) ? body.images : []).slice(0, 20)
     .filter((i) => i && typeof i.data === 'string' && ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(i.media_type));
-  try { return NextResponse.json({ result: await askJson(prompt, images) }); }
+  try { return NextResponse.json({ result: await askJson(prompt, images, [], 'docs') }); }
   catch (e) { const c = e as ClaudeError; return fail(c.code || 'api_error', c.message, c.status || 502); }
 }

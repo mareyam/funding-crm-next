@@ -76,7 +76,7 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
     if (/pdf/i.test(f.mime) || /\.pdf$/i.test(f.name)) { docs.push({ name: f.name, data: f.data.toString('base64') }); budget -= f.data.length; }
     else if (/^image\/(jpeg|png|webp|gif)$/.test(f.mime)) { imgs.push({ media_type: f.mime as Img['media_type'], data: f.data.toString('base64') }); budget -= f.data.length; }
   }
-  const r = (await askJson(prompt(m, got.map((f) => f.name)), imgs.slice(0, 20), docs.slice(0, 20))) as any;
+  const r = (await askJson(prompt(m, got.map((f) => f.name)), imgs.slice(0, 20), docs.slice(0, 20), 'docs')) as any;
   const business = String(r?.business_name || '').trim() || m.subject.replace(/^.*?:\s*/, '').slice(0, 80) || 'Jotform applicant';
   res.business = business;
 
