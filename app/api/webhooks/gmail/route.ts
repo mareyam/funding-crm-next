@@ -4,18 +4,20 @@ import { adminClient, connectedWorkspaces, gmailJob } from '@/lib/google/backgro
 
 export const maxDuration = 300;
 
-const pushSecret = () => process.env.GMAIL_PUSH_SECRET || process.env.JOTFORM_WEBHOOK_SECRET || '';
-
-// Google Pub/Sub calls this the moment a new email lands in a connected inbox. The secret in the URL
-// proves the call is ours. The message only says "something changed"; the CRM then reads the new mail
-// itself with the stored Google connection, so nothing in the request body is trusted.
+// Google Pub/Sub calls this the moment a new email lands in a connected inbox. The message only says
+// "something changed in this mailbox"; the CRM then reads the new mail itself with the stored Google
+// connection, so nothing in the request body is trusted. A fake call can at most start a normal Gmail
+// read (each email is applied once, one run at a time), so it can never add or change data on its own.
+// It must name a subscription in our Google project and a mailbox that is connected.
 export async function POST(req: Request) {
-  if (!pushSecret() || new URL(req.url).searchParams.get('secret') !== pushSecret()) return new Response('not allowed', { status: 403 });
+  const project = (process.env.GMAIL_PUBSUB_TOPIC || '').split('/topics/')[0];
   const admin = adminClient();
-  if (!admin) return new Response('SUPABASE_SERVICE_ROLE_KEY is not set', { status: 503 });
-  let email = '';
-  try { const b: any = await req.json(); email = String(JSON.parse(Buffer.from(b?.message?.data || '', 'base64').toString('utf8'))?.emailAddress || '').toLowerCase(); } catch { /* ignore */ }
-  const conns = (await connectedWorkspaces(admin)).filter((c) => !email || c.google_email?.toLowerCase() === email);
+  if (!project || !admin) return new Response('not set up', { status: 503 });
+  let email = '', sub = '';
+  try { const b: any = await req.json(); sub = String(b?.subscription || ''); email = String(JSON.parse(Buffer.from(b?.message?.data || '', 'base64').toString('utf8'))?.emailAddress || '').toLowerCase(); } catch { /* ignore */ }
+  if (!sub.startsWith(`${project}/subscriptions/`) || !email) return new Response('not allowed', { status: 403 });
+  const conns = (await connectedWorkspaces(admin)).filter((c) => c.google_email?.toLowerCase() === email);
+  if (!conns.length) return new Response('ok'); // not our mailbox: acknowledge so Google stops resending
   after(async () => {
     for (const ws of [...new Set(conns.map((c) => c.workspace_id))]) await runOnce(admin, ws);
   });
