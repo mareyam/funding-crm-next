@@ -135,9 +135,9 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
             for (const [col, v] of want) if (!blank(v) && blank(deal[col])) fill[col] = v;
             // the sheet's closed sections move a deal out of the active stages (never out of Funded)
             if (g.closed && deal.stage !== g.closed && deal.stage !== 'FND') {
-              // an older month's tab must not close a deal that has newer lender activity elsewhere
+              // an older month's tab must not close a deal that has newer lender lines in another month's tab
               const latest = Math.max(0, ...g.rows.map((r) => r.date || 0));
-              const { data: newer } = await sb.from('submissions').select('id').eq('deal_id', deal.id).gt('submitted_at', new Date(latest + 86400000).toISOString()).limit(1);
+              const { data: newer } = await sb.from('submissions').select('id').eq('deal_id', deal.id).like('code', 'gs:%').not('code', 'like', `gs:${src.id.slice(0, 8)}:%`).gt('submitted_at', new Date(latest + 86400000).toISOString()).limit(1);
               if (!newer?.length) fill.stage = g.closed;
             }
             // a deal that fell back to the owner because the agent's name did not match goes to the right person
