@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect } from 'react';
 import { useCrm, type Crm } from '@/lib/crm/store';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, StageBadge, TaskRow } from '@/components/crm/ui';
+import { DealNotes } from '@/components/crm/DealNotes';
 import { MatchTable } from '@/components/crm/MatchTable';
 import { OfferRow } from '@/components/pages/OffersPage';
 import { TAB_IC } from '@/components/crm/tabIcons';
@@ -66,7 +67,7 @@ export function DealPage({ id }: { id: string }) {
   crm.ui.openDeal(id);
   const tab = crm.ui.getDealTab();
   const s = C.stage(S, d.stage), f = d.fin, m = C.missing(S, d);
-  const track = S.stages.filter((x: any) => x.type !== 'lost' || x.id === d.stage), ci = C.sIdx(S, d.stage);
+  const track = S.stages.filter((x: any) => x.type !== 'lost' || x.id === 'ONA' || x.id === d.stage), ci = C.sIdx(S, d.stage);
   const convo = (S.convos || []).find((c: any) => c.deal === d.id);
   const tabs: [string, string, (number | '')?][] = [['overview', 'Overview'], ['underwriting', 'Underwriting'], ['documents', 'Documents', m.length || ''], ['match', 'Lender match'],
     ['submissions', 'Submissions', d.subs.length || ''], ['offers', 'Offers & funding', d.offers.length || ''], ['exchange', 'Exchange', convo?.msgs.length || ''], ['activity', 'Activity', d.act.length], ['history', 'History']];
@@ -124,6 +125,7 @@ export function DealPage({ id }: { id: string }) {
             <div className="card"><div className="hd"><h2>Tasks</h2><button className="btn sm" data-act="new-task" data-deal={d.id}>+ Add</button></div>
               <div className="list">{ts.length ? ts.map((t: any) => <TaskRow key={t.id} crm={crm} t={t} />) : <p className="mute" style={{ margin: 0 }}>No open tasks.</p>}</div>
             </div>
+            <DealNotes deal={d.id} />
           </div>
         </div>
       </>

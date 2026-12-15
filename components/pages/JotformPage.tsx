@@ -1,6 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { PageHead } from '@/components/crm/ui';
@@ -11,6 +12,11 @@ import { JOTFORM_SINCE, JOTFORM_SINCE_LABEL } from '@/lib/jotform/range';
 const time = (t: string) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const nyOffset = (day?: string) => (new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' }).formatToParts(day ? new Date(day + 'T12:00:00Z') : new Date()).find((p) => p.type === 'timeZoneName')?.value || 'GMT-5').replace('GMT', '').replace(/^([+-])(\d)$/, '$10$2:00').replace(/^([+-]\d\d)$/, '$1:00');
 
+// What the Status column shows. "Retry all" uses the same answer, so the two never disagree.
+const shownStatus = (r: any): 'done' | 'processing' | 'new' | 'held' | 'skipped' | 'failed' =>
+  r.status === 'processed' && r.deal_id ? 'done' : r.status === 'processing' ? 'processing' : r.status === 'new' ? 'new' : r.status === 'held' ? 'held' : r.status === 'skipped' ? 'skipped' : 'failed';
+const isFailed = (r: any) => shownStatus(r) === 'failed';
+
 async function api(url: string, body?: unknown) {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
   const j = await r.json().catch(() => ({}));
@@ -20,6 +26,7 @@ async function api(url: string, body?: unknown) {
 
 export function JotformPage() {
   const sb = useMemo(() => createClient(), []);
+  const router = useRouter();
   const [rows, setRows] = useState<any[] | null>(null);
   const [open, setOpen] = useState<string>('');
   const [busy, setBusy] = useState('');
@@ -27,7 +34,7 @@ export function JotformPage() {
   const [err, setErr] = useState('');
   const [form, setForm] = useState('');
   const [deals, setDeals] = useState<Record<string, string>>({});
-  const [retry, setRetry] = useState<{ done: number; total: number; ok: number } | null>(null);
+  const [retry, setRetry] = useState<{ done: number; total: number; ok: number; verb: string } | null>(null);
   const stopRetry = useRef(false);
 
   const load = useCallback(async () => {
@@ -45,7 +52,7 @@ export function JotformPage() {
       const p = api('/api/jotform/sync');
       setTimeout(load, 1500); // shows "Reading statements…" while Claude works
       const j = await p;
-      if (!quiet) setNote(`Checked Jotform: ${j.fetched} submission${j.fetched === 1 ? '' : 's'} since ${JOTFORM_SINCE_LABEL}${j.processed?.length ? `, ${j.processed.length} processed` : ''}.`);
+      if (!quiet) setNote(`Checked Jotform: ${j.fetched} submission${j.fetched === 1 ? '' : 's'} since ${JOTFORM_SINCE_LABEL}${j.processed?.length ? `, ${j.processed.length} processed` : ''}.${j.sheet?.written != null ? ` Google Sheet updated (${j.sheet.written} rows).` : j.sheet?.skipped ? ` Google Sheet not updated: ${j.sheet.skipped}` : j.sheet?.error ? ` Google Sheet not updated: ${j.sheet.error}` : ''}`);
       await load();
     }
     catch (e) { if (!quiet) setErr((e as Error).message); }
@@ -69,24 +76,27 @@ export function JotformPage() {
   };
 
   // Retry every failed submission in the list, one at a time (each one is a Claude read, so not in parallel).
-  const retryFailed = async (list: any[]) => {
+  // Process (waiting) or retry (failed) every submission in the list, one at a time.
+  const runAll = async (list: any[], kind: 'retry' | 'process') => {
+    const verb = kind === 'retry' ? 'Retrying' : 'Processing';
     stopRetry.current = false; setErr(''); setNote('');
     let ok = 0, done = 0;
-    setBusy('retry'); setRetry({ done, total: list.length, ok });
+    setBusy('retry'); setRetry({ done, total: list.length, ok, verb });
     for (const r of list) {
       if (stopRetry.current) break;
-      try { const { result } = await api('/api/jotform/process', { id: r.id }); if (result?.status !== 'failed') ok++; }
+      try { const { result } = await api('/api/jotform/process', { id: r.id }); if (result?.status !== 'failed' && result?.deal) ok++; }
       catch { /* stays failed; counted below */ }
-      done++; setRetry({ done, total: list.length, ok });
+      done++; setRetry({ done, total: list.length, ok, verb });
       await load();
     }
     setBusy(''); setRetry(null);
-    setNote(`Retried ${done} of ${list.length} failed submission${list.length === 1 ? '' : 's'}: ${ok} worked, ${done - ok} still failed${done < list.length ? ' (stopped)' : ''}.`);
+    setNote(`${kind === 'retry' ? 'Retried' : 'Processed'} ${done} of ${list.length} submission${list.length === 1 ? '' : 's'}: ${ok} on a deal, ${done - ok} failed${done < list.length ? ' (stopped)' : ''}.`);
   };
 
   const formsToday = [...new Set((rows || []).map((r) => r.form_title))].sort();
   const shown = (rows || []).filter((r) => !form || r.form_title === form);
-  const failed = shown.filter((r) => r.status === 'failed');
+  const failed = shown.filter(isFailed);
+  const waiting = shown.filter((r) => shownStatus(r) === 'new');
 
   return (
     <main className="view">
@@ -98,9 +108,12 @@ export function JotformPage() {
         <div className="hd">
           <b>{shown.length} submission{shown.length === 1 ? '' : 's'} since {JOTFORM_SINCE_LABEL}</b>
           {retry ? <span style={{ marginLeft: 'auto', marginRight: 10, display: 'inline-flex', gap: 8, alignItems: 'center' }}>
-              <span className="mute">Retrying {Math.min(retry.done + 1, retry.total)} of {retry.total}…</span>
+              <span className="mute">{retry.verb} {Math.min(retry.done + 1, retry.total)} of {retry.total}…</span>
               <button className="btn sm" onClick={() => { stopRetry.current = true; }}>Stop</button></span>
-            : failed.length ? <button className="btn sm" style={{ marginLeft: 'auto', marginRight: 10 }} disabled={!!busy} onClick={() => retryFailed(failed)}>Retry all failed ({failed.length})</button> : null}
+            : <span style={{ marginLeft: 'auto', marginRight: 10, display: 'inline-flex', gap: 8 }}>
+                <button className="btn" disabled={!!busy || !waiting.length} title={waiting.length ? `Process all ${waiting.length} waiting submissions` : 'Nothing is waiting'} onClick={() => runAll(waiting, 'process')}>Process all ({waiting.length})</button>
+                <button className="btn" disabled={!!busy || !failed.length} title={failed.length ? `Retry all ${failed.length} failed submissions` : 'Nothing has failed'} onClick={() => runAll(failed, 'retry')}>Retry all ({failed.length})</button>
+              </span>}
           <select value={form} onChange={(e) => setForm(e.target.value)} aria-label="Form">
             <option value="">All forms</option>
             {formsToday.map((f) => <option key={f} value={f}>{f || '(untitled form)'}</option>)}
@@ -112,23 +125,24 @@ export function JotformPage() {
             <tbody>
               {shown.map((r) => (
                 <Fragment key={r.id}>
-                  <tr onClick={() => setOpen(open === r.id ? '' : r.id)} style={{ cursor: 'pointer' }}>
+                  <tr onClick={() => (r.deal_id && deals[r.deal_id] ? router.push(`/deals/${deals[r.deal_id]}`) : setOpen(open === r.id ? '' : r.id))} style={{ cursor: 'pointer' }} title={r.deal_id && deals[r.deal_id] ? `Open ${deals[r.deal_id]}` : 'Show answers'}>
                     <td>{time(r.submitted_at)}{r.via === 'webhook' ? <span className="mute"> · live</span> : null}</td>
-                    <td>{r.form_title}</td>
+                    <td>{r.form_title}<div><button className="btn sm" style={{ padding: '0 6px', marginTop: 2, fontSize: 12 }} onClick={(e) => { e.stopPropagation(); setOpen(open === r.id ? '' : r.id); }}>{open === r.id ? 'Hide answers' : 'Answers'}</button></div></td>
                     <td><b>{r.business || '—'}</b></td>
                     <td>{r.contact_name}<div className="mute">{[r.email, r.phone].filter(Boolean).join(' · ')}</div></td>
                     <td>{r.files.length || '—'}</td>
                     <td>
-                      {r.status === 'processed' && r.deal_id ? <>{r.result?.note === 'waiting for bank statements' ? <b>Waiting for statements</b> : <b style={{ color: 'var(--good)' }}>Matched</b>} · <Link href={`/deals/${deals[r.deal_id] || ''}`} onClick={(e) => e.stopPropagation()}>{deals[r.deal_id] || 'Deal'}</Link></>
-                        : r.status === 'processing' ? <span>Reading statements…</span>
-                        : r.status === 'new' ? <span className="mute">Waiting</span>
-                        : r.status === 'skipped' ? <span className="mute">Not a funding form</span>
+                      {shownStatus(r) === 'done' ? <>{r.result?.note === 'waiting for bank statements' ? <b>Waiting for statements</b> : <b style={{ color: 'var(--good)' }}>Matched</b>} · <Link href={`/deals/${deals[r.deal_id] || ''}`} onClick={(e) => e.stopPropagation()}>{deals[r.deal_id] || 'Deal'}</Link></>
+                        : shownStatus(r) === 'processing' ? <span>Reading statements…</span>
+                        : shownStatus(r) === 'new' ? <span className="mute">Waiting</span>
+                        : shownStatus(r) === 'held' ? <span className="mute" title="Imported from before today. Not read by Claude yet; not counted as failed.">Held · not processed</span>
+                        : shownStatus(r) === 'skipped' ? <span className="mute">Not a funding form</span>
                         : <span style={{ color: 'var(--bad)' }} title={r.result?.note || ''}>Failed</span>}
                       {r.result?.topLenders?.length ? <div className="mute" style={{ fontSize: 12 }}>{r.result.topLenders.slice(0, 3).join(' · ')}</div> : null}
                       {r.result?.fileErrors?.length ? <div style={{ color: 'var(--bad)', fontSize: 12 }}>{r.result.fileErrors.length} file(s) not read</div> : null}
                     </td>
                     <td><button className="btn sm" disabled={!!busy} onClick={(e) => { e.stopPropagation(); process(r); }}>
-                      {busy === 'p:' + r.id ? 'Claude is reading…' : r.status === 'new' || r.status === 'skipped' ? 'Process now' : 'Run again'}</button></td>
+                      {busy === 'p:' + r.id ? 'Claude is reading…' : r.status === 'new' || r.status === 'held' || r.status === 'skipped' ? 'Process now' : 'Retry'}</button></td>
                   </tr>
                   {open === r.id ? (
                     <tr><td colSpan={7}>

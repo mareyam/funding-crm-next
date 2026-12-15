@@ -1,4 +1,5 @@
 'use client';
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useCrm } from '@/lib/crm/store';
 import { Me } from './Overlays';
@@ -60,9 +61,18 @@ function Bell() {
     document.addEventListener('click', close);
     return () => document.removeEventListener('click', close);
   }, []);
+  // @mentions and other saved notifications for this person (refreshed every minute)
+  const [mine, setMine] = useState<any[]>([]);
+  useEffect(() => {
+    let live = true;
+    const load = () => fetch('/api/notifications', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (live) setMine(j.items || []); }).catch(() => {});
+    load(); const t = setInterval(load, 60_000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
+  const markMine = () => { fetch('/api/notifications', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {}); setMine((m) => m.map((x) => ({ ...x, read_at: x.read_at || new Date().toISOString() }))); };
   const n = crm ? crm.ui.notifs() : [];
   const read: string[] = crm?.S.notifRead || [];
-  const un = n.filter((x) => !read.includes(x.k)).length;
+  const un = n.filter((x) => !read.includes(x.k)).length + mine.filter((x) => !x.read_at).length;
   return (
     <div style={{ position: 'relative' }}>
       <button className="btn" id="bell" aria-label="Notifications" onClick={() => setOpen((o) => !o)}>
@@ -75,13 +85,19 @@ function Bell() {
       <div className="res" id="bellbox" hidden={!open} style={{ left: 'auto', right: 0, width: 'min(380px,90vw)' }}>
         {open && crm ? (
           <>
-            <div className="row" style={{ padding: '6px 8px', justifyContent: 'space-between' }}><b>Notifications</b><button className="btn sm ghost" onClick={() => crm.ui.markAllRead()}>Mark all read</button></div>
-            {n.length ? n.slice(0, 30).map((x) => (
+            <div className="row" style={{ padding: '6px 8px', justifyContent: 'space-between' }}><b>Notifications</b><button className="btn sm ghost" onClick={() => { crm.ui.markAllRead(); markMine(); }}>Mark all read</button></div>
+            {mine.slice(0, 20).map((x) => (
+              <a key={x.id} href={x.link || '#'} style={x.read_at ? { opacity: 0.6 } : undefined} onClick={() => { setOpen(false); if (!x.read_at) fetch('/api/notifications', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: x.id }) }).catch(() => {}); }}>
+                <span className="row" style={{ flexWrap: 'nowrap', gap: 8, alignItems: 'flex-start' }}><span className="dot a" /><span><b>{x.title}</b><br /><span className="mute">{String(x.body || '').slice(0, 140)}</span></span></span>
+                <small style={{ whiteSpace: 'nowrap' }}>{crm.h.ago(Date.parse(x.created_at))}</small>
+              </a>
+            ))}
+            {n.length || mine.length ? n.slice(0, 30).map((x) => (
               <a key={x.k} href={'#' + x.h} style={read.includes(x.k) ? { opacity: 0.6 } : undefined} onClick={() => setOpen(false)}>
                 <span className="row" style={{ flexWrap: 'nowrap', gap: 8, alignItems: 'flex-start' }}><span className={'dot ' + x.c} /><span>{x.txt}</span></span>
                 <small style={{ whiteSpace: 'nowrap' }}>{crm.h.ago(x.t)}</small>
               </a>
-            )) : <div className="empty">All caught up.</div>}
+            )) : null}{!n.length && !mine.length ? <div className="empty">All caught up.</div> : null}
           </>
         ) : null}
       </div>

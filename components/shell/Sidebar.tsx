@@ -82,6 +82,7 @@ export function Sidebar() {
             {it('tasks', 'Tasks', 'tasks', b.tasks)}
             {it('dialer', 'Dialer', 'dialer', b.dialer)}
             {it('marketing', 'Marketing', 'marketing')}
+            {session?.role === 'owner' ? it('nurture', 'Nurture Sequence', 'marketing') : null}
             {it('contacts', 'Contacts', 'leads')}
             {it('calendar', 'Calendar', 'tasks')}
             {it('commissions', 'Commissions', 'commissions')}

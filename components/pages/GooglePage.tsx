@@ -80,6 +80,17 @@ export function GooglePage() {
     setChanged(true);
   });
 
+  const [stm, setStm] = useState<any>(null);
+  const stmRun = (preview: boolean) => run(preview ? 'stm' : 'stmrun', async () => {
+    const j = await api('/api/google/gmail/statements', { days: 3, preview, max: 5 });
+    setStm(j);
+    if (!preview) {
+      const withSt = (j.rows || []).filter((r: any) => r.result);
+      setNote(`Gmail: looked at ${j.found} emails with attachments, ${withSt.length} with bank statements processed${(j.rows || []).some((r: any) => r.statements && !r.result && !r.seen) ? ' (more left for the next press)' : ''}.`);
+      setChanged(true);
+    }
+  });
+
   return (
     <main className="view">
       <PageHead crumb="Workspace" title="Google Sheets & Gmail"
@@ -252,6 +263,32 @@ export function GooglePage() {
                     {r.files != null ? ` · ${r.files} file(s) stored` : ''}{r.topLenders?.length ? ` · Best: ${r.topLenders.slice(0, 3).join(', ')}` : ''}
                     {r.note ? <span className="mute"> · {r.note}</span> : null}
                     {r.fileErrors?.length ? <span style={{ color: 'var(--bad)' }}> · {r.fileErrors.join('; ')}</span> : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </section>
+
+          <section className="card">
+            <div className="hd"><b>Bank statements from Gmail</b><span className="mute">Last 3 days, incoming mail with attachments</span></div>
+            <p className="mute" style={{ margin: '0 0 12px' }}>
+              Claude reads each incoming email with attachments (not your own sent mail, not Jotform notifications), says what it is about, and spots bank
+              statements. Emails with statements go through the same steps as Jotform: statements read, files stored on the deal, numbers filled,
+              lenders matched. Each email is handled once. Up to 5 with statements are processed per press. Nothing is sent.
+            </p>
+            <div className="row">
+              <button className="btn" disabled={!conn || !!busy} onClick={() => stmRun(true)}>{busy === 'stm' ? 'Claude is sorting…' : 'Sort emails (no changes)'}</button>
+              <button className="btn pri" disabled={!conn || !!busy} onClick={() => stmRun(false)}>{busy === 'stmrun' ? 'Claude is reading… (about a minute each)' : 'Read and process statements'}</button>
+            </div>
+            {stm?.rows ? (
+              <div style={{ marginTop: 12 }}>
+                <p style={{ margin: '0 0 6px' }}>{stm.found} email{stm.found === 1 ? '' : 's'} with attachments in {stm.account}.</p>
+                {stm.rows.map((r: any) => (
+                  <div key={r.id} className="t2" style={{ padding: '6px 0', borderTop: '1px solid var(--line)' }}>
+                    <div><b>{r.subject || '(no subject)'}</b> <span className="mute">· {r.from} · {when(r.date)}</span></div>
+                    <div>{r.statements ? <b style={{ color: 'var(--good)' }}>Bank statements</b> : <span className="mute">{String(r.kind).replace(/_/g, ' ')}</span>}{r.business ? ` · ${r.business}` : ''} · {r.about}</div>
+                    {r.result ? <div>{r.result.status}{r.result.deal ? <> · <a href={`/deals/${r.result.deal}`}>{r.result.deal}</a></> : null}{r.result.files != null ? ` · ${r.result.files} file(s) stored` : ''}{r.result.topLenders?.length ? ` · Best: ${r.result.topLenders.slice(0, 3).join(', ')}` : ''}{r.result.note ? <span className="mute"> · {r.result.note}</span> : null}</div> : null}
+                    {r.seen ? <div className="mute">Already handled earlier.</div> : null}
                   </div>
                 ))}
               </div>

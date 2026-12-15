@@ -50,19 +50,23 @@ const lenderOf = (l: any): Lender => ({
   maxNsf: l.max_nsf, minAdb: num(+l.min_adb), minDeposits: l.min_deposits, tiers: l.tiers || [], points: +l.points || 0, stage: l.stage, active: l.active,
 });
 
-export async function processJotform(sb: Sb, ws: string, memberId: string, getFile: GetFile, m: JotMail, ref?: string, force = false): Promise<JotResult> {
+/** fillOnly: on an existing deal, only empty fields and missing documents are filled; nothing already there is replaced. */
+export async function processJotform(sb: Sb, ws: string, memberId: string, getFile: GetFile, m: JotMail, ref?: string, force = false, dealId?: string, fillOnly = false): Promise<JotResult> {
   const res: JotResult = { mail: m.id, subject: m.subject, status: 'failed' };
   ref = ref || `JF-${m.submissionId || m.id}`;
-  const seen = must(await sb.from('deals').select('*').eq('workspace_id', ws).eq('external_ref', ref).maybeSingle(), 'deals');
+  // dealId: the caller already knows the deal (Gmail reader); its files and numbers go there
+  const seen = dealId
+    ? must(await sb.from('deals').select('*').eq('workspace_id', ws).eq('id', dealId).maybeSingle(), 'deals')
+    : must(await sb.from('deals').select('*').eq('workspace_id', ws).eq('external_ref', ref).maybeSingle(), 'deals');
   if (seen && !force) return { ...res, status: 'skipped', deal: (seen as any).code, note: 'already in the CRM' };
 
   // files: up to 12, 20 MB each, 30 MB of PDFs to Claude
   const got: { name: string; mime: string; data: Buffer }[] = [];
   res.fileErrors = [];
-  for (const f of m.files.slice(0, 12)) {
+  for (const f of m.files.slice(0, 30)) {
     const b = await getFile(f);
     if ('error' in b) { res.fileErrors.push(`${f.name}: ${b.error}`); continue; }
-    if (b.data.length > 20e6) { res.fileErrors.push(`${f.name}: too big`); continue; }
+    if (b.data.length > 50e6) { res.fileErrors.push(`${f.name}: over 50 MB`); continue; }
     got.push({ name: f.name, mime: b.mime || f.mime, data: b.data });
   }
   const docs: Doc[] = [], imgs: Img[] = [];
@@ -100,6 +104,10 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
   const state = /^[A-Z]{2}$/.test(String(r?.state || '').toUpperCase()) ? String(r.state).toUpperCase() : '';
   const ai = { at: Date.now(), from: 'jotform', mail: m.id, summary: String(r?.summary || ''), months: r?.months || [], positions: r?.positions || [], flags: r?.red_flags || [] };
 
+  // Gmail never creates deals: an email about a business that is not in the CRM is logged for review instead.
+  if (!deal && ref.startsWith('GM-')) return { ...res, status: 'skipped', business, note: 'Business is not in the CRM. Logged for review; no deal created.' };
+  // Only December 2026 Jotform submissions start new deals.
+  if (!deal && (m.date < Date.parse('2026-12-01T05:00:00Z') || m.date >= Date.parse('2027-01-01T05:00:00Z'))) return { ...res, status: 'skipped', business, note: 'Not a December 2026 submission; no deal created.' };
   if (!deal) {
     const floor = (must(await sb.rpc('crm_code_floor', { ws }), 'deal numbers') as any)?.['D-'] || 1000;
     const pos = must(await sb.from('deals').select('extra').eq('workspace_id', ws).order('created_at', { ascending: false }).limit(500), 'deals') as any[];
@@ -117,8 +125,8 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
     }
     res.status = 'created';
   } else {
-    const fill: any = { extra: { ...(deal.extra || {}), ai } };
-    for (const [k, v] of Object.entries(fin)) if (v !== null) fill[k] = v; // fresh statement numbers win
+    const fill: any = { extra: { ...(deal.extra || {}), ai: fillOnly && deal.extra?.ai ? deal.extra.ai : ai } };
+    for (const [k, v] of Object.entries(fin)) if (v !== null && (!fillOnly || deal[k] === null || deal[k] === undefined)) fill[k] = v; // fresh statement numbers win, unless fillOnly
     if (!deal.industry && industry) fill.industry = industry;
     if (!deal.state && state) fill.state = state;
     if (!+deal.amount && num(r?.amount_requested)) fill.amount = r.amount_requested;
@@ -136,9 +144,11 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
     return ({ application: 'app', drivers_license: 'dl', voided_check: 'vc', tax_return: 'tax' } as any)[t] || null;
   };
   let stored = 0;
+  const already = fillOnly ? new Set((must(await sb.from('documents').select('doc_key').eq('deal_id', deal.id).eq('received', true), 'documents') as any[]).map((x) => x.doc_key)) : new Set<string>();
   for (const f of got) {
     const key = keyOf(f);
     if (!key) continue;
+    if (already.has(key)) { res.fileErrors.push(`${f.name}: deal already has ${key}, kept the existing file`); continue; }
     const path = `${ws}/${deal.id}/${key}-${Date.now()}-${safe(f.name)}`;
     const up = await sb.storage.from(BUCKET).upload(path, f.data, { contentType: f.mime || 'application/octet-stream', upsert: false });
     if (up.error) { res.fileErrors.push(`${f.name}: ${up.error.message}`); continue; }

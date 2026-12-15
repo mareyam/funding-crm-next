@@ -2,11 +2,14 @@ import 'server-only';
 import { createClient } from '@/lib/supabase/server';
 
 // Google OAuth and API calls. Server only: the client secret and tokens never reach the browser.
-// Read-only scopes: Sheets and Gmail can be read, never changed, sent or deleted.
+// Gmail is read, and drafts are made for lender submissions (gmail.compose): nothing is ever sent or
+// deleted; a person opens Gmail and presses Send. Sheets can be read, and written only for the
+// Jotform copy (lib/jotform/range.ts JOTFORM_SHEET); imports never change a sheet.
 export const SCOPES = [
   'openid', 'email',
-  'https://www.googleapis.com/auth/spreadsheets.readonly',
+  'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.compose',
 ];
 
 export function googleConfig() {
@@ -73,6 +76,16 @@ async function tokenCall(body: Record<string, string>) {
 export function exchangeCode(code: string, origin: string) {
   const c = googleConfig();
   return tokenCall({ code, client_id: c.id, client_secret: c.secret, redirect_uri: `${origin}/auth/google/callback`, grant_type: 'authorization_code' });
+}
+
+/** A fresh access token for a workspace's Google connection (background jobs: no signed-in user). */
+export async function workspaceToken(sb: any, ws: string) { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const c = googleConfig();
+  if (!c.ok || !c.key) throw new HttpError(503, 'Google is not set up on the server.');
+  const { data: row } = await sb.from('google_connections').select('*').eq('workspace_id', ws).order('updated_at', { ascending: false }).limit(1).maybeSingle();
+  if (!row) throw new HttpError(409, 'Connect your Google account first.');
+  const t = await tokenCall({ refresh_token: decrypt(row.refresh_token_enc, c.key), client_id: c.id, client_secret: c.secret, grant_type: 'refresh_token' });
+  return { token: t.access_token as string, row };
 }
 
 /** A fresh access token for the owner's stored Google connection. */

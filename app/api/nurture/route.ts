@@ -1,0 +1,89 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { accessToken, fail, HttpError, ownerContext, requireReady } from '@/lib/google/server';
+import { approve, sendDue, control, generate, importMerchants, makeDrafts, tick } from '@/lib/nurture/engine';
+import { NURTURE_SHEET } from '@/lib/nurture/sheet';
+import { canDraft } from '@/lib/google/drafts';
+
+export const maxDuration = 800;
+
+// Nurture Sequence (owner only).
+// GET: merchants with their sequence progress, the summary numbers and settings.
+// POST {action}: import | generate | drafts | approve | pause | resume | stop | settings | tick
+// Reply categories that count as a positive or a negative answer (Follow Up Later and Unclear are neither).
+const POSITIVE = new Set(['Interested', 'Ready to Proceed', 'Negotiating', 'Wants More Information', 'Needs Documents']);
+const NEGATIVE = new Set(['Not Interested', 'Declined', 'Opted Out']);
+
+export async function GET() {
+  try {
+    const { sb: typed, ws } = await ownerContext();
+    const sb = typed as any; // nurture tables are newer than the generated types
+    const [ms, es, st, deals] = await Promise.all([
+      sb.from('nurture_merchants').select('*').eq('workspace_id', ws).order('offer_date', { ascending: false, nullsFirst: false }).limit(5000),
+      sb.from('nurture_emails').select('merchant_id, step, day, status, scheduled_for, sent_at').eq('workspace_id', ws).limit(50000),
+      sb.from('nurture_settings').select('*').eq('workspace_id', ws).maybeSingle(),
+      sb.from('deals').select('id, code, stage').eq('workspace_id', ws).limit(5000),
+    ]);
+    if (ms.error) throw new HttpError(ms.error.code === '42P01' || /relation|does not exist|schema cache/i.test(ms.error.message) ? 409 : 500,
+      /relation|does not exist|schema cache/i.test(ms.error.message) ? 'The Nurture Sequence tables are not in the database yet. Run supabase/migrations/20261215000017_nurture.sql in the Supabase SQL Editor.' : ms.error.message);
+    const byM = new Map<string, any[]>();
+    for (const e of (es.data || []) as any[]) byM.set(e.merchant_id, [...(byM.get(e.merchant_id) || []), e]);
+    const dealOf = new Map(((deals.data || []) as any[]).map((d) => [d.id, d]));
+    const merchants = ((ms.data || []) as any[]).map((m) => {
+      const list = (byM.get(m.id) || []).sort((a, b) => a.step - b.step);
+      const sent = list.filter((e) => e.status === 'sent');
+      const next = list.find((e) => e.status === 'approved');
+      const d = m.deal_id ? dealOf.get(m.deal_id) : null;
+      return { ...m, deal_code: d?.code || null, deal_stage: d?.stage || null, emails: list.length, sent: sent.length, approved: list.filter((e) => e.status === 'approved').length,
+        day: sent.length ? sent[sent.length - 1].day : 0, next_send: next?.scheduled_for || null, last_sent: sent.length ? sent[sent.length - 1].sent_at : null };
+    });
+    const live = merchants.filter((m) => m.status !== 'excluded');
+    const stats = {
+      eligible: live.length, active: merchants.filter((m) => m.status === 'active').length,
+      sent: merchants.reduce((a, m) => a + m.sent, 0), replies: merchants.filter((m) => m.last_reply_at).length,
+      awaiting: merchants.filter((m) => m.status === 'active' && m.sent > 0).length,
+      positive: merchants.filter((m) => m.last_reply_at && POSITIVE.has(m.reply_category)).length,
+      negative: merchants.filter((m) => m.last_reply_at && NEGATIVE.has(m.reply_category)).length, ready: merchants.filter((m) => m.status === 'ready').length,
+    };
+    return Response.json({ sheet: NURTURE_SHEET, settings: st.data || { send_enabled: false }, stats, merchants });
+  } catch (e) { return fail(e); }
+}
+
+export async function POST(req: Request) {
+  try {
+    const ctx = await ownerContext();
+    await requireReady(ctx);
+    const body = await req.json().catch(() => ({}));
+    const ids: string[] = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 500);
+    const ws = ctx.ws, sb = ctx.sb as any;
+    switch (body.action) {
+      case 'import': { const { token } = await accessToken(ctx); const r = await importMerchants(sb, ws, token); await sb.from('nurture_settings').upsert({ workspace_id: ws, sheet_imported_at: new Date().toISOString() }); return Response.json(r); }
+      case 'generate': return Response.json({ results: await generate(sb, ws, ids.slice(0, 12)) });
+      case 'drafts': {
+        const { token, row } = await accessToken(ctx);
+        if (!canDraft(row.scopes)) throw new HttpError(403, 'Google needs permission to make and send Gmail emails. Open Google Sheets & Gmail and press Connect Google again.');
+        return Response.json({ results: await makeDrafts(sb, ws, token, ids.slice(0, 50)) });
+      }
+      case 'approve': {
+        const r = await approve(sb, ws, ids, Array.isArray(body.emailIds) ? body.emailIds.map(String) : undefined);
+        const { token, row } = await accessToken(ctx);
+        const sent = await sendDue(sb, ws, token, row.google_email); // Day 1 goes out now
+        return Response.json({ ...r, sent: sent.sent, errors: sent.errors });
+      }
+      case 'pause': case 'resume': case 'stop': return Response.json(await control(sb, ws, ids, body.action));
+      case 'settings': {
+        if (body.send_enabled === true) {
+          const { row } = await accessToken(ctx);
+          if (!canDraft(row.scopes)) throw new HttpError(403, 'Google needs permission to send Gmail emails. Open Google Sheets & Gmail and press Connect Google again.');
+        }
+        const { error } = await sb.from('nurture_settings').upsert({ workspace_id: ws, send_enabled: !!body.send_enabled });
+        if (error) throw new Error(error.message);
+        return Response.json({ ok: true });
+      }
+      case 'tick': {
+        const { token, row } = await accessToken(ctx);
+        return Response.json(await tick(sb, ws, token, row.google_email));
+      }
+      default: throw new HttpError(400, 'Unknown action');
+    }
+  } catch (e) { return fail(e); }
+}

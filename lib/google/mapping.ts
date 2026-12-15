@@ -117,6 +117,16 @@ export function subStatus(v: unknown): 'Submitted' | 'In review' | 'Approved' | 
   if (/review|pending|processing|underwrit|uw|stips|in progress/.test(s)) return 'In review';
   return 'Submitted';
 }
+/** How far along a lender submission is. A status may only move forward (Declined and Approved are both final). */
+export const statusRank = (s: string) => (s === 'Approved' || s === 'Declined' ? 2 : s === 'In review' ? 1 : 0);
+/** Would changing `from` to `to` move the submission backwards? (Submitted never replaces In review, Approved or Declined.) */
+export const isRegression = (from: string, to: string) => statusRank(to) < statusRank(from);
+/** Lines the Gmail reader added to a submission note ("… (Gmail)"), kept when the sheet's note is refreshed. */
+export const gmailLines = (note: string) => String(note || '').split('\n').filter((l) => /\(Gmail\)\s*$/.test(l));
+/** Automatic emails (out of office, auto-acknowledgement, no-reply) never change a submission's status. */
+export const isAutoReply = (from: string, subject: string, text: string) =>
+  /no-?reply|do-?not-?reply|mailer-daemon|postmaster/i.test(from)
+  || /\b(auto(matic)?[- ]?(reply|response|acknowledg)|out of (the )?office|away from|we (have )?received your|thank you for (your )?(submission|email)|ticket #?\d+ (has been )?(created|received)|delivery status notification|undeliverable)\b/i.test(subject + ' ' + String(text || '').slice(0, 600));
 const US_STATES = new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR'.split(' '));
 const PRODUCTS = ['MCA', 'Line of Credit', 'Term Loan', 'Equipment Financing', 'SBA Loan', 'Invoice Factoring'];
 export function product(v: unknown): string | null {

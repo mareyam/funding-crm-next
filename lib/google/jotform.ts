@@ -9,6 +9,8 @@ async function g(token: string, url: string) {
     try {
       const r = await fetch(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store', signal: AbortSignal.timeout(60_000) });
       const j = await r.json().catch(() => ({}));
+      // over Gmail's per-minute limit: wait and try again (up to about a minute and a half)
+      if ((r.status === 429 || /quota|rate limit/i.test(j?.error?.message || '')) && i < 6) { await new Promise((z) => setTimeout(z, 5000 * (i + 1))); continue; }
       if (!r.ok) throw Object.assign(new Error(`Gmail said: ${j?.error?.message || r.statusText}`), { fatal: true });
       return j;
     } catch (e: any) { if (e?.fatal || i >= 3) throw e; await new Promise((z) => setTimeout(z, 800 * (i + 1))); }
@@ -29,7 +31,7 @@ export function htmlToText(html: string) {
 }
 
 export type JotFile = { name: string; mime: string; size: number; attachmentId?: string; url?: string };
-export type JotMail = { id: string; subject: string; from: string; date: number; text: string; files: JotFile[]; submissionId: string };
+export type JotMail = { id: string; subject: string; from: string; to?: string; date: number; text: string; files: JotFile[]; submissionId: string };
 
 function walk(p: any, out: { html: string[]; plain: string[]; files: JotFile[] }) {
   if (!p) return;
@@ -52,9 +54,28 @@ export async function findJotform(token: string, sinceMs: number, cap = 50, quer
     for (const m of j.messages || []) ids.push(m.id);
     page = j.nextPageToken || '';
   } while (page && ids.length < cap);
+  return getMails(token, ids.slice(0, cap));
+}
+
+/** Message ids matching a Gmail search, newest first (up to `cap`). */
+export async function listIds(token: string, q: string, cap = 500) {
+  const ids: string[] = [];
+  let page = '';
+  do {
+    const j = await g(token, `${API}/messages?maxResults=100&q=${encodeURIComponent(q)}${page ? `&pageToken=${page}` : ''}`);
+    for (const m of j.messages || []) ids.push(m.id);
+    page = j.nextPageToken || '';
+  } while (page && ids.length < cap);
+  return ids.slice(0, cap);
+}
+
+/** Full messages by id: answers as text and the files they carry. */
+export async function getMails(token: string, ids: string[]): Promise<JotMail[]> {
   const out: JotMail[] = [];
-  for (const id of ids.slice(0, cap)) {
-    const m = await g(token, `${API}/messages/${id}?format=full`);
+  // a few at a time keeps it quick without hitting Gmail's rate limit
+  const got: any[] = [];
+  for (let i = 0; i < ids.length; i += 4) got.push(...await Promise.all(ids.slice(i, i + 4).map((id) => g(token, `${API}/messages/${id}?format=full`))));
+  for (const m of got) {
     const h = (n: string) => (m.payload?.headers || []).find((x: any) => x.name.toLowerCase() === n.toLowerCase())?.value || '';
     const parts = { html: [] as string[], plain: [] as string[], files: [] as JotFile[] };
     walk(m.payload, parts);
@@ -68,7 +89,7 @@ export async function findJotform(token: string, sinceMs: number, cap = 50, quer
       if (!parts.files.some((f) => f.name === name)) parts.files.push({ name, mime: /\.pdf$/i.test(name) ? 'application/pdf' : '', size: 0, url });
     }
     const sub = (html.match(/\/(\d{15,20})\//) || text.match(/submission[^\d]{0,20}(\d{15,20})/i) || [])[1] || '';
-    out.push({ id: m.id, subject: h('Subject'), from: h('From'), date: +m.internalDate || Date.now(), text: text.slice(0, 20000), files: parts.files, submissionId: sub });
+    out.push({ id: m.id, subject: h('Subject'), from: h('From'), to: [h('To'), h('Cc')].filter(Boolean).join(', '), date: +m.internalDate || Date.now(), text: text.slice(0, 20000), files: parts.files, submissionId: sub });
   }
   return out;
 }

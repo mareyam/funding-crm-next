@@ -10,7 +10,7 @@ import { useSession } from '@/components/auth/SessionProvider';
 import { createSync, load, type SyncStatus } from '@/lib/crm/sync';
 
 declare global {
-  interface Window { __CRM_BOOT?: { S: any; floor: Record<string, number>; persist: (S: any) => void }; __crmAssets?: ReturnType<typeof createAssets>; __crmSample?: ReturnType<typeof createSample>; __crmHook?: typeof sendHook; __CRM_SEED?: any }
+  interface Window { __CRM_BOOT?: { S: any; floor: Record<string, number>; persist: (S: any) => void }; __crmAssets?: ReturnType<typeof createAssets>; __crmSample?: ReturnType<typeof createSample>; __crmHook?: typeof sendHook; __crmDraft?: (deal: string, lenders: string[]) => Promise<any>; __CRM_SEED?: any }
 }
 
 // Loads the workspace from Supabase, hands it to the CRM engine, and saves every change back.
@@ -28,6 +28,13 @@ export function DataBoot() {
     started.current = true;
     window.__crmSample = createSample();
     window.__crmHook = sendHook;
+    // lender submissions also become Gmail drafts (server side; nothing is sent)
+    window.__crmDraft = async (deal, lenders) => {
+      const r = await fetch('/api/google/gmail/drafts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deal, lenders }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j?.error || `Error ${r.status}`);
+      return j;
+    };
     const loadSeed = () => fetch('/api/seed', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) window.__CRM_SEED = j; }).catch(() => {});
     if (session.memberId === 'dev-no-auth') { loadSeed().then(() => setPhase('ready')); return; } // TEMPORARY: no login, browser storage
     (async () => {

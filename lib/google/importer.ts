@@ -9,7 +9,7 @@
 //   - a submission row that already exists (same deal and sheet row) is updated, not added again.
 // Deal details typed in the CRM are never overwritten: the sheet only fills fields that are empty.
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { businessKey, groupDeals, hash, isTransposedLenders, transposeLenders, parseLenders, parseSubmissions, toRows, type Kind, type Mapping, type RowError } from './mapping.ts';
+import { businessKey, gmailLines, isRegression, groupDeals, hash, isTransposedLenders, transposeLenders, parseLenders, parseSubmissions, toRows, type Kind, type Mapping, type RowError } from './mapping.ts';
 
 type Sb = SupabaseClient<any, any, any>;
 export type Source = { id: string; spreadsheet_id: string; spreadsheet_title: string; sheet_name: string; kind: Kind; header_row: number; mapping: Mapping };
@@ -137,7 +137,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
           continue;
         }
 
-        const existingSubs = must(await sb.from('submissions').select('id,code,sheet_row,lender_id,extra').eq('deal_id', deal.id), 'submissions') as any[];
+        const existingSubs = must(await sb.from('submissions').select('id,code,sheet_row,lender_id,extra,status,note').eq('deal_id', deal.id), 'submissions') as any[];
         let subPos = existingSubs.reduce((m, s) => Math.max(m, s.extra?.pos ?? 0), -1) + 1;
         for (const r of g.rows) {
           if (!r.lender) { record(r.row, 'deal', deal.id, ledger.has(String(r.row)) ? 'updated' : 'imported', r.hash); res[ledger.has(String(r.row)) ? 'updated' : 'created']++; continue; }
@@ -149,9 +149,16 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
               lenderBy.set(r.lender.toLowerCase(), lender); res.lendersCreated++;
             }
             const row = { status: r.status, note: r.note, sheet_row: r.row, lender_id: lender.id, ...(r.date ? { submitted_at: iso(r.date) } : {}) };
-            const same = existingSubs.find((s) => s.sheet_row === r.row) || existingSubs.find((s) => s.code === `gs:${src.id.slice(0, 8)}:${r.row}`);
+            // a submission belongs to exactly one tab and row: never match another tab's row with the same number
+            const subCode = `gs:${src.id.slice(0, 8)}:${r.row}`;
+            const same = existingSubs.find((s) => s.code === subCode)
+              || (await sb.from('submissions').select('id,status,note').eq('workspace_id', ws).eq('code', subCode).maybeSingle()).data; // same row, earlier linked to another deal
             if (same) {
-              must(await sb.from('submissions').update(row).eq('id', same.id), `row ${r.row}`);
+              // newer lender news from Gmail wins: the sheet never moves a status backwards, and Gmail lines stay in the note
+              const keepLines = gmailLines(same.note || '').filter((l: string) => !String(row.note || '').includes(l));
+              const upd: any = { ...row, deal_id: deal.id, note: [row.note, ...keepLines].filter(Boolean).join('\n') };
+              if (same.status && isRegression(same.status, row.status)) upd.status = same.status;
+              must(await sb.from('submissions').update(upd).eq('id', same.id), `row ${r.row}`);
               res.updated++; record(r.row, 'submission', same.id, 'updated', r.hash);
             } else {
               const ins = must(await sb.from('submissions').insert({ workspace_id: ws, deal_id: deal.id, code: `gs:${src.id.slice(0, 8)}:${r.row}`, extra: { pos: subPos++ }, ...row }).select('id').single(), `row ${r.row}`) as any;

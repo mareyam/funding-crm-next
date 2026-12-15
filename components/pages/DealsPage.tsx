@@ -1,6 +1,8 @@
 'use client';
 import { useState } from 'react';
 import { setMine, useCrm, useMine, type Deal } from '@/lib/crm/store';
+import { GmailBoard } from '@/components/crm/GmailBoard';
+import { useSession } from '@/components/auth/SessionProvider';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, ScopeSeg, StageBadge } from '@/components/crm/ui';
 
 type Mode = 'list' | 'board' | 'funnel';
@@ -11,6 +13,7 @@ const QUICK: [string, string][] = [['today', 'Created today'], ['docs', 'Missing
 export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initialMode?: Mode; initialProduct?: string }) {
   const crm = useCrm();
   const mine = useMine();
+  const session = useSession();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [owner, setOwner] = useState('');
   const [ownerPicked, setOwnerPicked] = useState(false);
@@ -71,7 +74,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
   );
 
   if (mode === 'board') {
-    const cols = S.stages.filter((s: any) => s.type !== 'lost');
+    const cols = S.stages.filter((s: any) => s.type !== 'lost' || s.id === 'ONA');
     return (
       <main className="view">
         {head}
@@ -94,6 +97,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
           })}
         </div>
         <p className="note">Drag a card to another column to move its stage.</p>
+        {session?.role === 'owner' ? <GmailBoard /> : null}
       </main>
     );
   }
@@ -118,6 +122,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
             </div>
           ))}
         </div>
+        {session?.role === 'owner' ? <GmailBoard /> : null}
       </main>
     );
   }
@@ -146,6 +151,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
           </tbody>
         </table>
       </div>
+      {session?.role === 'owner' ? <GmailBoard /> : null}
     </main>
   );
 }

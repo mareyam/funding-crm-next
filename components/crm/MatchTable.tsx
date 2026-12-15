@@ -30,7 +30,7 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
                 <td>{f.checks.map(([ok, t], i) => <span key={i} className={'chk ' + (ok ? 'y' : 'n')}>{ok ? '✓' : '✕'} {t}</span>)}</td>
                 <td className="num">{l.points}%</td>
                 <td className="num">{C.money((d.amount * l.points) / 100)}</td>
-                <td>{sent.has(l.id) ? <span className="badge b-acc">Sent</span>
+                <td style={{ whiteSpace: 'nowrap' }}>{sent.has(l.id) ? <><span className="badge b-acc">Sent</span> <button className="btn sm" data-act="resend" data-id={d.id} data-l={l.id} title={`Send the file to ${l.name} again (makes a new Gmail draft)`}>Resend</button></>
                   : <button className={'btn sm' + (f.ok ? ' pri' : '')} data-act="submit" data-id={d.id} data-l={l.id}>Submit</button>}</td>
               </tr>
             ))}
