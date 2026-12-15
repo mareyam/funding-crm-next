@@ -3,7 +3,7 @@ import { createServerClient } from '@supabase/ssr';
 import { devNoAuth } from '@/lib/devNoAuth';
 
 // Runs before every page: keeps the Supabase session fresh and sends signed-out visitors to /login.
-const PUBLIC = ['/login', '/signup', '/reset-password', '/auth', '/privacy', '/terms', '/api/webhooks/jotform', '/api/cron/sync']; // the Jotform hook checks its own secret; cron sync is throttled and idempotent
+const PUBLIC = ['/login', '/signup', '/reset-password', '/auth', '/privacy', '/terms', '/api/webhooks/jotform', '/api/webhooks/gmail', '/api/cron/daily']; // hooks check their own secret; the daily timer checks CRON_SECRET when set
 
 export async function proxy(req: NextRequest) {
   if (devNoAuth()) return NextResponse.next({ request: req }); // TEMPORARY: login switched off locally

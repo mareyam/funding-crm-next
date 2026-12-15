@@ -1,0 +1,98 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import 'server-only';
+import { createClient } from '@supabase/supabase-js';
+import { google, workspaceToken } from '@/lib/google/server';
+import { processInbox } from '@/lib/google/gmailProcess';
+import { runImport, type Source } from '@/lib/google/importer';
+import { claudeConfigured } from '@/lib/claude/server';
+import { processNew } from '@/lib/jotform/auto';
+
+// Jobs that run with no browser open (webhooks and the daily timer). They use the service-role key,
+// so they act for the workspace owner without a signed-in session.
+
+export function adminClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  return createClient(url, key, { auth: { persistSession: false } }) as any;
+}
+
+export const nyMidnight = () => {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const off = (new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' }).formatToParts(new Date()).find((x) => x.type === 'timeZoneName')?.value || 'GMT-5').replace('GMT', '');
+  const m = off.match(/^([+-])(\d{1,2})(?::(\d\d))?$/);
+  return Date.parse(`${day}T00:00:00${m ? `${m[1]}${m[2].padStart(2, '0')}:${m[3] || '00'}` : '-05:00'}`);
+};
+
+async function owner(sb: any, ws: string, userId?: string) {
+  let q = sb.from('members').select('id,name').eq('workspace_id', ws).eq('active', true);
+  q = userId ? q.eq('user_id', userId) : q.eq('role', 'owner');
+  const { data } = await q.limit(1).maybeSingle();
+  return data as { id: string; name: string } | null;
+}
+
+/** Read new Gmail for one workspace and update deals (update-only rules apply). Each email is applied once. */
+export async function gmailJob(sb: any, ws: string) {
+  if (!claudeConfigured()) return { error: 'Claude is not set up on the server.' };
+  const { token, row } = await workspaceToken(sb, ws);
+  const me = await owner(sb, ws, row.user_id);
+  if (!me) return { error: 'No active member for the Google connection.' };
+  let total = { checked: 0, processed: 0, changes: 0, errors: 0 };
+  for (let i = 0; i < 3; i++) { // work through a small backlog
+    const g = await processInbox(sb, ws, me.id, token, `${me.name || ''} <${row.google_email}>`, nyMidnight(), { cap: 40 });
+    total = { checked: g.checked, processed: total.processed + g.processed, changes: total.changes + g.changes.length, errors: total.errors + g.errors.length };
+    if (!g.remaining) break;
+  }
+  await mark(sb, ws, 'gmail', total);
+  return total;
+}
+
+/** Re-import the saved submission sheets for one workspace (unchanged rows are skipped). */
+export async function sheetsJob(sb: any, ws: string) {
+  const { token, row } = await workspaceToken(sb, ws);
+  const me = await owner(sb, ws, row.user_id);
+  const { data: srcs } = await sb.from('sheet_sources').select('*').eq('workspace_id', ws).eq('kind', 'submissions');
+  const out: any[] = [];
+  for (const src of srcs || []) {
+    try {
+      const v = await google(token, `https://sheets.googleapis.com/v4/spreadsheets/${src.spreadsheet_id}/values/${encodeURIComponent(`'${src.sheet_name.replace(/'/g, "''")}'`)}?valueRenderOption=FORMATTED_VALUE`);
+      const r = await runImport(sb, ws, me?.id as string, src as Source, v.values || []);
+      await sb.from('sheet_sources').update({ last_import_at: r.at, last_result: { ...r, errors: r.errors.slice(0, 200), errorCount: r.errors.length } }).eq('id', src.id);
+      out.push({ sheet: src.sheet_name, created: r.created, updated: r.updated, errors: r.errors.length });
+    } catch (e) { out.push({ sheet: src.sheet_name, error: (e as Error).message }); }
+  }
+  return out;
+}
+
+/** Process today's new Jotform submissions for one workspace (deal, statements, lender match). */
+export async function jotformJob(sb: any, ws: string) {
+  const me = await owner(sb, ws);
+  if (!me) return { error: 'No workspace owner.' };
+  const done = await processNew(sb, ws, me.id, 5);
+  await mark(sb, ws, 'jotform', { processed: done.length });
+  return done.map((d) => ({ status: d.status, deal: d.deal, note: d.note }));
+}
+
+/** Ask Gmail to notify our Pub/Sub topic about new inbox mail. Lasts 7 days; the daily timer renews it. */
+export async function watchJob(sb: any, ws: string) {
+  const topic = process.env.GMAIL_PUBSUB_TOPIC;
+  if (!topic) return { skipped: 'GMAIL_PUBSUB_TOPIC is not set' };
+  const { token } = await workspaceToken(sb, ws);
+  const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/watch', {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ topicName: topic, labelIds: ['INBOX'], labelFilterBehavior: 'INCLUDE' }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) return { error: j?.error?.message || `Gmail watch failed (${r.status})` };
+  await mark(sb, ws, 'watch', { expires: new Date(+j.expiration).toISOString() });
+  return { expires: new Date(+j.expiration).toISOString() };
+}
+
+async function mark(sb: any, ws: string, what: string, result: unknown) {
+  const { data: st } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', 'background_sync').maybeSingle();
+  await sb.from('integrations').upsert({ workspace_id: ws, key: 'background_sync', connected: true, config: { ...(st?.config || {}), [what]: { at: new Date().toISOString(), result } } }, { onConflict: 'workspace_id,key' });
+}
+
+export async function connectedWorkspaces(sb: any) {
+  const { data } = await sb.from('google_connections').select('workspace_id, google_email');
+  return (data || []) as { workspace_id: string; google_email: string }[];
+}
