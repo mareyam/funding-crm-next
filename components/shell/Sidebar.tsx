@@ -67,7 +67,7 @@ export function Sidebar() {
           <>
             {it('home', 'Home', 'home')}
             {it('intake', 'Intake', 'intake', b.intake)}
-            {session?.role === 'owner' ? it('jotform', 'Jotform submissions', 'intake') : null}
+            {it('jotform', 'Jotform submissions', 'intake')}
             <div className="grp">Pipeline</div>
             {it('leads', 'Leads', 'leads', b.leads)}
             {it('deals', 'Deals', 'deals')}

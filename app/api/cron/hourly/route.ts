@@ -1,4 +1,4 @@
-import { adminClient, connectedWorkspaces, sheetWatchJob, sheetsJob } from '@/lib/google/background';
+import { adminClient, connectedWorkspaces, gmailJob, jotformJob, sheetWatchJob, sheetsJob } from '@/lib/google/background';
 import { workspaceToken } from '@/lib/google/server';
 import { tick } from '@/lib/nurture/engine';
 import { dailyBackup } from '@/lib/backup';
@@ -21,6 +21,9 @@ export async function GET(req: Request) {
     // keep the "sheet changed" alert alive, then a catch-up pull in case an alert was missed
     try { r.alert = await sheetWatchJob(sb, ws, new URL(req.url).origin); } catch (e) { r.alert = { error: (e as Error).message }; }
     try { r.sheets = await sheetsJob(sb, ws); } catch (e) { r.sheets = { error: (e as Error).message }; }
+    // catch-up for anything the instant alerts missed: new Gmail and new Jotform forms
+    try { r.gmail = await gmailJob(sb, ws); } catch (e) { r.gmail = { error: (e as Error).message }; }
+    try { r.jotform = await jotformJob(sb, ws); } catch (e) { r.jotform = { error: (e as Error).message }; }
     // lender document requests: 2-hour reminders; uploads → reply draft in the lender's thread + task closed
     try { const { token } = await workspaceToken(sb, ws); r.stips = await stipFollowup(sb, ws, token); } catch (e) { r.stips = { error: (e as Error).message }; }
     // automatic daily backup (the first run of each New York day makes it)

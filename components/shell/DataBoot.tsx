@@ -104,6 +104,8 @@ function Banner({ children, tone }: { children: React.ReactNode; tone?: 'warn' |
 }
 
 function SaveDot({ s }: { s: SyncStatus }) {
+  // tells LiveRefresh that this page's own save changed the database (so it does not reload for it)
+  useEffect(() => { if (s.state === 'saved') window.dispatchEvent(new Event('crm-saved')); }, [s.state, s.at]);
   if (s.state === 'idle') return null;
   const txt = s.state === 'saving' ? 'Saving…' : s.state === 'saved' ? 'Saved' : 'Not saved';
   const c = s.state === 'error' ? 'var(--bad)' : s.state === 'saving' ? 'var(--warn)' : 'var(--good)';

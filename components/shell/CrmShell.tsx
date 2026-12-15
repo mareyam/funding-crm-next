@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { DataBoot } from './DataBoot';
 import { GmailAutoSync } from './GmailAutoSync';
+import { LiveRefresh } from './LiveRefresh';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { MobileNav, Overlays } from './Overlays';
@@ -29,6 +30,7 @@ export function CrmShell({ children, session }: { children: React.ReactNode; ses
       </Suspense>
       <DataBoot />
       <GmailAutoSync />
+      <LiveRefresh />
     </SessionProvider>
   );
 }

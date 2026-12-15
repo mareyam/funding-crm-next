@@ -58,14 +58,9 @@ export type SyncCtx = { sb: Sb; ws: string; myMemberId: string; role: 'owner' | 
 // Deal timeline: entries made in the CRM keep their saved order; emails read from Gmail (which have
 // no place in that order) are slotted in by date, newest first like the rest of the timeline.
 function timeline(rows: Obj[], byPos: (a: Obj, b: Obj) => number) {
-  const own = rows.filter((r) => !r.extra?.gmail).sort(byPos);
-  const mail = rows.filter((r) => r.extra?.gmail).sort((a, b) => ms(b.occurred_at) - ms(a.occurred_at));
-  for (const m of mail) {
-    const t = ms(m.occurred_at);
-    const i = own.findIndex((r) => ms(r.occurred_at) < t);
-    own.splice(i < 0 ? own.length : i, 0, m);
-  }
-  return own;
+  // newest first, so items written by the server (Gmail, sheet sync, Jotform) land on top too;
+  // same-time items keep the order the app saved them in
+  return [...rows].sort((a, b) => ms(b.occurred_at) - ms(a.occurred_at) || byPos(a, b));
 }
 
 // =====================================================================================
