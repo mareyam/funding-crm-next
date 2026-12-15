@@ -46,7 +46,10 @@ export const stage = (S: State, id: string): Stage => S.stages.find((s) => s.id 
 export const sIdx = (S: State, id: string) => S.stages.findIndex((s) => s.id === id);
 export const isOpen = (S: State, d: Deal) => stage(S, d.stage).type === 'open';
 export const need = (S: State, d: Deal) => docsFor(S, d.product);
-export const missing = (S: State, d: Deal) => need(S, d).filter((k) => !d.docs[k]);
+/** ID and voided check are asked for at contract time, so they only count as missing from Offer Accepted on. */
+export const LATE_DOCS = ['dl', 'vc'];
+const lateStage = (S: State, d: Deal) => { const a = sIdx(S, 'ACC'); return a >= 0 && sIdx(S, d.stage) >= a; };
+export const missing = (S: State, d: Deal) => need(S, d).filter((k) => !d.docs[k] && (!LATE_DOCS.includes(k) || lateStage(S, d)));
 export const lastTouch = (d: Deal) => d.act[0]?.t || d.created;
 /** Open and no activity for more than 3 days. */
 export const stalled = (S: State, d: Deal, now = Date.now()) => isOpen(S, d) && now - lastTouch(d) > 3 * DAY;

@@ -124,7 +124,8 @@ const av=id=>{const u=user(id);return`<span class="av" style="background:${esc(u
 const lender=id=>S.lenders.find(l=>l.id===id)||{name:'Unknown lender',points:0,products:[],noInd:[],noStates:[]};
 const deal=id=>S.deals.find(d=>d.id===id);
 const need=d=>docsFor(d.product);
-const missing=d=>need(d).filter(k=>!d.docs[k]);
+// ID and voided check are asked for at contract time: they only count as missing from Offer Accepted on
+const missing=d=>need(d).filter(k=>!d.docs[k]&&(!['dl','vc'].includes(k)||(S.stages.findIndex(s=>s.id==='ACC')>=0&&S.stages.findIndex(s=>s.id===d.stage)>=S.stages.findIndex(s=>s.id==='ACC'))));
 const last=d=>d.act[0]?.t||d.created;
 const stalled=d=>open(d)&&Date.now()-last(d)>3*DAY;
 const PAPER=[['fico','FICO',v=>v>=680?0:v>=620?1:v>=550?2:3,'680+ A, 620+ B, 550+ C'],['tib','Time in business',v=>v>=36?0:v>=24?1:v>=12?2:3,'36+ mo A, 24+ B, 12+ C'],['revenue','Monthly revenue',v=>v>=50000?0:v>=25000?1:v>=15000?2:3,'$50k+ A, $25k+ B, $15k+ C'],['positions','Open positions',v=>v<=1?0:v===2?1:v===3?2:3,'0-1 A, 2 B, 3 C, 4+ D'],['nsf','NSF / negative days',v=>v<=1?0:v<=3?1:v<=6?2:3,'0-1 A, 2-3 B, 4-6 C, 7+ D']];
