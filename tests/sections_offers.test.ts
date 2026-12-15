@@ -36,3 +36,16 @@ test('a revised offer wins over the first one', () => {
   assert.deepEqual([c.amount, c.payments, c.frequency], [10000, 30, 'Daily']);
   assert.equal(parseOfferText('SUBMITTED 12-02-26 — awaiting decision'), null);
 });
+
+test('same offer from sheet and email merges into one with full details', async () => {
+  const { saveOffer } = await import('../lib/google/offers.ts');
+  const rows: any[] = [{ id: 'g', code: 'gm-1', amount: 10000, term: null, frequency: null, status: 'Pending', offered_at: '2026-12-14T16:16:07Z', extra: {} }];
+  const updates: any[] = []; const inserts: any[] = [];
+  const q: any = { select: () => q, eq: () => q, in: () => q, single: () => Promise.resolve({ data: { id: 'n' } }),
+    then: (r: any) => r({ data: rows }), update: (p: any) => { updates.push(p); return { eq: () => Promise.resolve({}), in: () => Promise.resolve({}) }; },
+    insert: (p: any) => { inserts.push(p); return q; } };
+  const sb: any = { from: () => q };
+  const res: any = await saveOffer(sb, 'ws', 'd', 'l', { amount: 10000, factor: null, payments: 30, frequency: 'Daily', payment: null, date: null, text: 'OFFER 12-14 $10,000 30 days' }, 'gs:x:217:a', Date.parse('2026-12-14T12:00:00Z'));
+  assert.equal(res.merged, true); assert.equal(inserts.length, 0);
+  assert.equal(updates[0].term, 30); assert.equal(updates[0].frequency, 'Daily');
+});

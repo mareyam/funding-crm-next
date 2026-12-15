@@ -67,8 +67,27 @@ export async function saveOffer(sb: SupabaseClient<any, any, any>, ws: string, d
   const list = ex || [];
   const same = list.find((x: any) => x.code === code)
     || list.find((x: any) => x.status !== 'Revised' && +x.amount === +o.amount && (x.term ?? null) === (o.payments ?? null) && (x.frequency ?? null) === (o.frequency ?? null));
+  const when = at ?? (same ? Date.parse(same.offered_at) : null) ?? o.date ?? Date.now();
+  // the same offer often arrives twice (sheet + lender email), one copy with fewer details:
+  // same amount within a day and no clashing terms = one offer, so fill in the missing details
+  const fits = (a: any, b: any) => a == null || b == null || a === b;
+  const twin = list.find((x: any) => x.status === 'Pending' && x.id !== same?.id && +x.amount === +o.amount
+    && Math.abs((Date.parse(x.offered_at) || 0) - when) < 36 * 3600e3
+    && fits(x.term ?? null, o.payments && o.payments > 0 ? o.payments : null) && fits(x.frequency ?? null, o.frequency ?? null));
+  if (twin) {
+    const ext = twin.extra || {};
+    const patch: Record<string, any> = {
+      term: twin.term ?? (o.payments && o.payments > 0 ? o.payments : null),
+      frequency: twin.frequency ?? o.frequency ?? null,
+      extra: { ...ext, payments: ext.payments ?? o.payments ?? null, payment: ext.payment ?? o.payment ?? null, note: ext.note || (o.text || '').slice(0, 600) || undefined },
+    };
+    if (o.factor && o.factor > 0) patch.factor = o.factor;
+    if (patch.term === twin.term && patch.frequency === twin.frequency && !patch.factor && JSON.stringify(patch.extra) === JSON.stringify({ ...ext, ...patch.extra }) && ext.note) return { added: false, id: twin.id };
+    const r = await sb.from('offers').update(patch).eq('id', twin.id);
+    if (r.error) throw new Error('offer: ' + r.error.message);
+    return { added: false, merged: true, id: twin.id };
+  }
   if (same) return { added: false, id: same.id };
-  const when = at ?? o.date ?? Date.now();
   const newest = list.filter((x: any) => x.status === 'Pending').reduce((m: number, x: any) => Math.max(m, Date.parse(x.offered_at) || 0), 0);
   const isNewer = when >= newest;
   if (isNewer) {
