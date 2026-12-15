@@ -156,7 +156,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
           continue;
         }
 
-        const existingSubs = must(await sb.from('submissions').select('id,code,sheet_row,lender_id,extra,status,note').eq('deal_id', deal.id), 'submissions') as any[];
+        const existingSubs = must(await sb.from('submissions').select('id,code,deal_id,sheet_row,lender_id,submitted_at,extra,status,note').eq('deal_id', deal.id), 'submissions') as any[];
         let subPos = existingSubs.reduce((m, s) => Math.max(m, s.extra?.pos ?? 0), -1) + 1;
         for (const r of g.rows) {
           if (!r.lender) { record(r.row, 'deal', deal.id, ledger.has(String(r.row)) ? 'updated' : 'imported', r.hash); res[ledger.has(String(r.row)) ? 'updated' : 'created']++; continue; }
@@ -171,13 +171,18 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
             // a submission belongs to exactly one tab and row: never match another tab's row with the same number
             const subCode = `gs:${src.id.slice(0, 8)}:${r.row}`;
             const same = existingSubs.find((s) => s.code === subCode)
-              || (await sb.from('submissions').select('id,status,note').eq('workspace_id', ws).eq('code', subCode).maybeSingle()).data; // same row, earlier linked to another deal
+              || (await sb.from('submissions').select('id,deal_id,sheet_row,lender_id,submitted_at,status,note').eq('workspace_id', ws).eq('code', subCode).maybeSingle()).data; // same row, earlier linked to another deal
             if (same) {
               // newer lender news from Gmail wins: the sheet never moves a status backwards, and Gmail lines stay in the note
               const keepLines = gmailLines(same.note || '').filter((l: string) => !String(row.note || '').includes(l));
               const upd: any = { ...row, deal_id: deal.id, note: [row.note, ...keepLines].filter(Boolean).join('\n') };
               if (same.status && isRegression(same.status, row.status)) upd.status = same.status;
-              must(await sb.from('submissions').update(upd).eq('id', same.id), `row ${r.row}`);
+              // write only if something really changed: a rewrite of the same values still bumps updated_at,
+              // which made every open CRM tab reload everything (the main load on the free database)
+              const t = (v: any) => (v ? Date.parse(v) : null);
+              const changed = upd.status !== same.status || (upd.note || '') !== (same.note || '') || upd.sheet_row !== same.sheet_row
+                || upd.lender_id !== same.lender_id || upd.deal_id !== same.deal_id || ('submitted_at' in upd && t(upd.submitted_at) !== t(same.submitted_at));
+              if (changed) must(await sb.from('submissions').update(upd).eq('id', same.id), `row ${r.row}`);
               res.updated++; record(r.row, 'submission', same.id, 'updated', r.hash);
             } else {
               const ins = must(await sb.from('submissions').insert({ workspace_id: ws, deal_id: deal.id, code: `gs:${src.id.slice(0, 8)}:${r.row}`, extra: { pos: subPos++ }, ...row }).select('id').single(), `row ${r.row}`) as any;

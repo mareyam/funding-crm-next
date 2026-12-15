@@ -1,13 +1,16 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// For everyone on the team: every 30 seconds, checks whether anything new reached the database
+// For everyone on the team: every minute, checks whether anything new reached the database
 // (sheet sync, Gmail, Jotform, a teammate's change). If so, the page reloads on its own when it is safe
 // (not typing, no dialog open, nothing waiting to save); otherwise a small bar offers "Reload to see".
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useSession } from '@/components/auth/SessionProvider';
 
-const EVERY = 30_000;
+const EVERY = 60_000;
+// a full reload loads every table; at most one automatic reload per 10 minutes, otherwise the bar offers it
+const RELOAD_GAP = 10 * 60_000;
+const RELOAD_KEY = 'crm-auto-reload-at';
 const TABLES: [string, string][] = [['deals', 'updated_at'], ['activities', 'created_at'], ['offers', 'updated_at'], ['submissions', 'updated_at'], ['documents', 'updated_at'], ['jotform_submissions', 'updated_at'], ['tasks', 'updated_at']];
 
 export function LiveRefresh() {
@@ -36,7 +39,11 @@ export function LiveRefresh() {
         const typing = !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
         const dialog = !!document.querySelector('dialog[open], .modal, [role=dialog]');
         const saving = [...document.querySelectorAll('[role=status]')].some((e) => /Saving|Not saved/.test(e.textContent || ''));
-        if (!typing && !dialog && !saving) { location.reload(); return; }
+        let lastAuto = 0; try { lastAuto = +(sessionStorage.getItem(RELOAD_KEY) || 0); } catch { /* no storage */ }
+        if (!typing && !dialog && !saving && Date.now() - lastAuto > RELOAD_GAP) {
+          try { sessionStorage.setItem(RELOAD_KEY, String(Date.now())); } catch { /* no storage */ }
+          location.reload(); return;
+        }
         setFresh(true);
       } catch { /* try again next time */ }
     };

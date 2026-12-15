@@ -59,12 +59,13 @@ export function JotformPage() {
     finally { if (!quiet) setBusy(''); }
   }, [load]);
 
-  useEffect(() => { load().then(() => sync(true)); const t = setInterval(() => sync(true), 60_000); return () => clearInterval(t); }, [load, sync]);
-  // live: rows the webhook adds show up without a refresh
+  // New forms arrive by the Jotform webhook and the server's 15-minute check; this page only re-reads its list.
+  // (It used to call Jotform every minute and keep a live database link open, which overloaded the free database.)
   useEffect(() => {
-    const ch = sb.channel('jotform').on('postgres_changes', { event: '*', schema: 'public', table: 'jotform_submissions' }, (e: any) => { load(); if (e.eventType === 'INSERT') sync(true); }).subscribe();
-    return () => { sb.removeChannel(ch); };
-  }, [sb, load, sync]);
+    load();
+    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60_000);
+    return () => clearInterval(t);
+  }, [load]);
 
   const process = async (r: any) => {
     setBusy('p:' + r.id); setErr('');

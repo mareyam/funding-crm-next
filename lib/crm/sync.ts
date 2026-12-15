@@ -48,6 +48,13 @@ async function all(sb: Sb, table: string, ws: string, cols = '*') {
   }
 }
 
+// at most `n` tables are read at the same time (26 at once spiked the free database's memory)
+async function pool<T>(jobs: (() => Promise<T>)[], n = 4): Promise<T[]> {
+  const out: T[] = new Array(jobs.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, async () => { while (i < jobs.length) { const k = i++; out[k] = await jobs[k](); } }));
+  return out;
+}
+
 // ---------- id maps (app id <-> database uuid) ----------
 type Maps = { member: Map<string, string>; memberKey: Map<string, string>; lender: Map<string, string>; lenderCode: Map<string, string>;
   deal: Map<string, string>; dealCode: Map<string, string>; lead: Map<string, string>; withAccount: Set<string> };
@@ -73,13 +80,33 @@ export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: 
   if (we) throw new Error('workspace: ' + we.message);
 
   const [members, stages, workflows, rules, integrations, webhooks, numbers, lenders, glog, leads, deals, subs, offers, fundings,
-    documents, activities, tasks, contacts, intake, calls, convos, campaigns, ads, runs, audit, dnc] = await Promise.all([
-    all(sb, 'members', ws), all(sb, 'pipeline_stages', ws), all(sb, 'workflows', ws), all(sb, 'eligibility_rules', ws),
-    all(sb, 'integrations', ws), all(sb, 'webhooks', ws).catch(() => []), all(sb, 'phone_numbers', ws), all(sb, 'lenders', ws),
-    all(sb, 'lender_guideline_changes', ws), all(sb, 'leads', ws), all(sb, 'deals', ws), all(sb, 'submissions', ws),
-    all(sb, 'offers', ws), all(sb, 'fundings', ws), all(sb, 'documents', ws), all(sb, 'activities', ws), all(sb, 'tasks', ws),
-    all(sb, 'contacts', ws), all(sb, 'intake_items', ws), all(sb, 'calls', ws), all(sb, 'conversations', ws), all(sb, 'campaigns', ws),
-    all(sb, 'ads', ws), all(sb, 'automation_runs', ws).catch(() => []), all(sb, 'audit_log', ws).catch(() => []), all(sb, 'do_not_call', ws)]);
+    documents, activities, tasks, contacts, intake, calls, convos, campaigns, ads, runs, audit, dnc] = await pool([
+    () => all(sb, 'members', ws),
+    () => all(sb, 'pipeline_stages', ws),
+    () => all(sb, 'workflows', ws),
+    () => all(sb, 'eligibility_rules', ws),
+    () => all(sb, 'integrations', ws),
+    () => all(sb, 'webhooks', ws).catch(() => []),
+    () => all(sb, 'phone_numbers', ws),
+    () => all(sb, 'lenders', ws),
+    () => all(sb, 'lender_guideline_changes', ws),
+    () => all(sb, 'leads', ws),
+    () => all(sb, 'deals', ws),
+    () => all(sb, 'submissions', ws),
+    () => all(sb, 'offers', ws),
+    () => all(sb, 'fundings', ws),
+    () => all(sb, 'documents', ws),
+    () => all(sb, 'activities', ws),
+    () => all(sb, 'tasks', ws),
+    () => all(sb, 'contacts', ws),
+    () => all(sb, 'intake_items', ws),
+    () => all(sb, 'calls', ws),
+    () => all(sb, 'conversations', ws),
+    () => all(sb, 'campaigns', ws),
+    () => all(sb, 'ads', ws),
+    () => all(sb, 'automation_runs', ws).catch(() => []),
+    () => all(sb, 'audit_log', ws).catch(() => []),
+    () => all(sb, 'do_not_call', ws)]);
 
   for (const m of members) { const key = m.legacy_key || m.id; maps.member.set(key, m.id); maps.memberKey.set(m.id, key); if (m.user_id) maps.withAccount.add(key); }
   for (const l of lenders) { maps.lender.set(l.code, l.id); maps.lenderCode.set(l.id, l.code); }
