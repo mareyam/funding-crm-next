@@ -16,6 +16,9 @@ export async function GET(req: Request) {
   const sb = adminClient();
   if (!sb) return Response.json({ error: 'SUPABASE_SERVICE_ROLE_KEY is not set on the server.' }, { status: 503 });
   const out = [];
+  // time budget inside Vercel's 5 minutes: sheet/Gmail/Jotform stop starting new work at 2m50s, document
+  // replies run only before 4m10s, Nurture sends stop at 4m40s. Unfinished items wait on the job list.
+  const t0 = Date.now(), until = t0 + 170_000;
   for (const ws of [...new Set((await connectedWorkspaces(sb)).map((c) => c.workspace_id))]) {
     const r: Record<string, unknown> = { ws };
     // keep the "sheet changed" alert alive, then a catch-up pull in case an alert was missed
@@ -24,15 +27,16 @@ export async function GET(req: Request) {
     const job = (f: () => Promise<unknown>) => f().catch((e) => ({ error: (e as Error).message }));
     // a source whose instant alert arrived in the last 15 minutes is skipped; otherwise it is checked here
     const run = async (src: HookSource, f: () => Promise<unknown>) => { const seen = await hookFresh(sb, ws, src).catch(() => null); return seen ? { skipped: `instant alert received ${seen}` } : job(f); };
-    [r.sheets, r.gmail, r.jotform] = await Promise.all([run('sheets', () => sheetsJob(sb, ws)), run('gmail', () => gmailJob(sb, ws)), run('jotform', () => jotformJob(sb, ws))]);
+    [r.sheets, r.gmail, r.jotform] = await Promise.all([run('sheets', () => sheetsJob(sb, ws, until)), run('gmail', () => gmailJob(sb, ws, until)), run('jotform', () => jotformJob(sb, ws, until))]);
     // lender document requests: 2-hour reminders; uploads → reply draft in the lender's thread + task closed
-    try { const { token } = await workspaceToken(sb, ws); r.stips = await stipFollowup(sb, ws, token); } catch (e) { r.stips = { error: (e as Error).message }; }
+    if (Date.now() - t0 < 250_000) { try { const { token } = await workspaceToken(sb, ws); r.stips = await stipFollowup(sb, ws, token); } catch (e) { r.stips = { error: (e as Error).message }; } }
+    else r.stips = { waiting: 'next run (out of time)' };
     // automatic daily backup (the first run of each New York day makes it)
     try { r.backup = await dailyBackup(sb, ws); } catch (e) { r.backup = { error: (e as Error).message }; }
     // Nurture Sequences: daily list refresh, read replies, send emails you already approved that are due (weekdays for sequence 2)
     try {
       const { data: ns } = await sb.from('nurture_settings').select('workspace_id').eq('workspace_id', ws).maybeSingle();
-      if (ns) { const { token, row } = await workspaceToken(sb, ws); const t: any = await tick(sb, ws, token, row.google_email); r.nurture = { sent: t.send?.sent, replies: t.replies?.replies, statements: t.statements, error: t.error || t.statementsError }; }
+      if (ns) { const { token, row } = await workspaceToken(sb, ws); const t: any = await tick(sb, ws, token, row.google_email, t0 + 280_000); r.nurture = { sent: t.send?.sent, replies: t.replies?.replies, statements: t.statements, error: t.error || t.statementsError }; }
     } catch (e) { r.nurture = { error: (e as Error).message }; }
     out.push(r);
   }

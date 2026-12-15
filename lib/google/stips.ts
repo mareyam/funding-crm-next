@@ -1,6 +1,7 @@
 import 'server-only';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { gmailFinders, recoverDrafting } from '@/lib/jobs/recover';
 
 // Lender document requests ("stips"). When a lender's reply on a submitted deal asks for documents or answers:
 //   1. a task "Send <lender>: <items>" due today for the deal's agent
@@ -56,7 +57,9 @@ function mime(to: string, subject: string, body: string, inReplyTo: string | nul
 
 /** Every few minutes / hourly: remind after 2 hours, and turn uploads into a reply draft + closed task. */
 export async function stipFollowup(sb: Sb, ws: string, token: string | null) {
-  const out = { reminded: 0, drafted: 0, closedByHand: 0, errors: [] as string[] };
+  const out = { reminded: 0, drafted: 0, closedByHand: 0, errors: [] as string[], recovered: null as unknown };
+  // a run that stopped while writing a reply draft: the lender's thread decides (never two drafts)
+  if (token) { try { out.recovered = await recoverDrafting(sb, ws, gmailFinders(token).findDraft); } catch (e) { out.errors.push('recover: ' + (e as Error).message); } }
   const open = must(await sb.from('stip_requests').select('*').eq('workspace_id', ws).eq('status', 'open').limit(200), 'stips') as any[];
   for (const s of open) {
     try {
@@ -69,6 +72,9 @@ export async function stipFollowup(sb: Sb, ws: string, token: string | null) {
       const wanted = new Set((s.items as string[]).flatMap((i) => DOC_FOR[i] || []));
       const fresh = wanted.size ? docs.filter((x) => wanted.has(x.doc_key)) : docs;
       if (fresh.length && token) {
+        // claim it: only one run writes this reply
+        const { data: mine } = await sb.from('stip_requests').update({ status: 'drafting', drafting_at: new Date().toISOString() }).eq('id', s.id).eq('status', 'open').select('id').maybeSingle();
+        if (!mine) continue;
         const files: { name: string; mime: string; data: Buffer }[] = [];
         for (const f of fresh.slice(0, 6)) {
           if (!f.storage_path) continue;
@@ -80,7 +86,8 @@ export async function stipFollowup(sb: Sb, ws: string, token: string | null) {
         const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/drafts', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
           body: JSON.stringify({ message: { raw, ...(s.gmail_thread_id ? { threadId: s.gmail_thread_id } : {}) } }), signal: AbortSignal.timeout(60_000) });
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(`Gmail draft: ${j?.error?.message || r.statusText}`);
+        // Gmail refused: no draft was made, so it goes back to open and is tried again next run
+        if (!r.ok) { await sb.from('stip_requests').update({ status: 'open', drafting_at: null }).eq('id', s.id); throw new Error(`Gmail draft: ${j?.error?.message || r.statusText}`); }
         await sb.from('stip_requests').update({ status: 'replied', draft_id: j.id, closed_at: new Date().toISOString() }).eq('id', s.id);
         if (s.task_id) await sb.from('tasks').update({ done: true, done_at: new Date().toISOString() }).eq('id', s.task_id);
         await sb.from('activities').insert({ workspace_id: ws, deal_id: s.deal_id, kind: 'Email', body: `Documents uploaded (${fresh.map((x) => x.file_name || x.doc_key).join(', ')}). Reply to ${lname} saved as a Gmail draft in the same thread, files attached. Task closed.` });

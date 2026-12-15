@@ -14,7 +14,8 @@ import { isAutoReply, isRegression } from './mapping';
 //    it does not make a second row). An older email never overwrites a status set by a newer one.
 //  - Offers are added once per lender and amount. The stage only moves forward, never back or to lost.
 //  - Applications and bank statements are read and filed on the deal (or start a new deal) like Jotform.
-//  - Each email leaves one row in email_suggestions (source gmail:<id>, status approved/skipped), so it is
+//  - Each email is one item on the job list (job_items, source gmail): marked done the moment it is finished,
+//    retried when it fails, picked up again when a run is stopped. It also leaves one row in email_suggestions (source gmail:<id>, status approved/skipped), so it is
 //    never applied twice; the change also goes in the deal's history.
 type Sb = SupabaseClient<any>;
 const KINDS = ['submission_sent', 'lender_reply', 'offer', 'contract', 'funded', 'application', 'documents', 'other'] as const;
@@ -25,6 +26,7 @@ const stamp = (t: number) => new Date(t).toLocaleString('en-US', { timeZone: 'Am
 const must = <T,>(r: { data: T; error: any }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
 
 import { STIP_ITEMS, recordStip } from './stips';
+import { deadline, drain, enqueue, queueClient, waiting, type DrainResult } from '@/lib/jobs/queue';
 
 export type Change = { mail: string; subject: string; deal?: string; business?: string; did: string[] };
 export type ProcessResult = { checked: number; processed: number; remaining: number; changes: Change[]; errors: string[]; at: string };
@@ -69,34 +71,47 @@ ${JSON.stringify(list)}`)) as any;
   return new Map<number, any>((Array.isArray(r?.emails) ? r.emails : []).map((e: any) => [+e.n, e]));
 }
 
-export async function processInbox(sb: Sb, ws: string, memberId: string, token: string, me: string, sinceMs: number, opts: { cap?: number; files?: number } = {}): Promise<ProcessResult> {
-  const cap = opts.cap ?? 40, maxFiles = opts.files ?? 4;
-  const out: ProcessResult = { checked: 0, processed: 0, remaining: 0, changes: [], errors: [], at: new Date().toISOString() };
+export async function processInbox(sb: Sb, ws: string, memberId: string, token: string, me: string, sinceMs: number, opts: { cap?: number; files?: number; stopAt?: number } = {}): Promise<ProcessResult & { queue?: DrainResult }> {
+  const cap = opts.cap ?? 40, maxFiles = opts.files ?? 4, stopAt = opts.stopAt ?? deadline(240_000);
+  const q = queueClient(sb);
+  const out: ProcessResult & { queue?: DrainResult } = { checked: 0, processed: 0, remaining: 0, changes: [], errors: [], at: new Date().toISOString() };
+  // 1. every email since sinceMs goes on the to-do list once (emails applied before the list existed are left out)
   const ids = await listIds(token, `-in:chats -in:drafts after:${Math.floor(sinceMs / 1000)}`, 1000);
-  const seen = await done(sb, ws, ids);
-  const todo = ids.filter((id) => !seen.has(id)).reverse(); // oldest first, so newer news lands last
   out.checked = ids.length;
-  out.remaining = Math.max(0, todo.length - cap);
-  if (!todo.length) return out;
-  const mails = (await getMails(token, todo.slice(0, cap))).sort((a, b) => a.date - b.date);
+  const before = await done(sb, ws, ids);
+  const t0 = Date.now(); // Gmail lists newest first: older emails get earlier times, so they are worked first
+  await enqueue(q, ws, 'gmail', ids.map((id, n) => ({ id, at: t0 - n })).filter((x) => !before.has(x.id)));
 
-  const deals = must(await sb.from('deals').select('id, code, business, contact_email, stage, updated_at').eq('workspace_id', ws).order('created_at', { ascending: false }).limit(2000), 'deals') as any[];
-  const lenders = must(await sb.from('lenders').select('id, code, name, email').eq('workspace_id', ws), 'lenders') as any[];
-  const stages = must(await sb.from('pipeline_stages').select('key, kind, position').eq('workspace_id', ws), 'stages') as any[];
-  const pos = new Map(stages.map((s) => [s.key, s]));
+  // 2. work the list: 15 emails per AI call, each email marked the moment it is finished.
+  //    A stopped run leaves its emails on the list; the next run (alert or 15-minute check) picks them up first.
+  let deals: any[] = [], lenders: any[] = [], pos = new Map<string, any>(), loaded = false;
   let filesLeft = maxFiles;
-
-  for (let b = 0; b < mails.length; b += 15) {
-    const part = mails.slice(b, b + 15);
+  out.queue = await drain(q, ws, 'gmail', { stopAt, batch: 15, needMs: 70_000, max: cap }, async (items, ctx) => {
+    const byId = new Map(items.map((it) => [it.item_id, it]));
+    const got = await getMails(token, items.map((it) => it.item_id));
+    for (const it of items) if (!got.some((m) => m.id === it.item_id)) await ctx.ok(it); // deleted from Gmail: nothing to do
+    const applied = await done(sb, ws, got.map((m) => m.id)); // a stopped run got this far: just tick it off
+    for (const m of got) if (applied.has(m.id)) await ctx.ok(byId.get(m.id)!);
+    const part = got.filter((m) => !applied.has(m.id)).sort((a, b) => a.date - b.date);
+    if (!part.length) return;
+    if (!loaded) {
+      deals = must(await sb.from('deals').select('id, code, business, contact_email, stage, updated_at').eq('workspace_id', ws).order('created_at', { ascending: false }).limit(2000), 'deals') as any[];
+      lenders = must(await sb.from('lenders').select('id, code, name, email').eq('workspace_id', ws), 'lenders') as any[];
+      const stages = must(await sb.from('pipeline_stages').select('key, kind, position').eq('workspace_id', ws), 'stages') as any[];
+      pos = new Map(stages.map((x) => [x.key, x])); loaded = true;
+    }
     let info: Map<number, any>;
-    try { info = await classify(part, deals, lenders, me); } catch (e) { out.errors.push(`Claude: ${(e as Error).message}`); break; }
+    try { info = await classify(part, deals, lenders, me); } catch (e) { out.errors.push(`AI: ${(e as Error).message}`); throw e; } // whole batch retried later
     for (let i = 0; i < part.length; i++) {
-      const m = part[i], c = info.get(i + 1) || { kind: 'other', note: '' };
+      const m = part[i], it = byId.get(m.id)!, c = info.get(i + 1) || { kind: 'other', note: '' };
+      if (ctx.timeLeft() < 15_000) return; // out of time: the rest stays on the list for the next run
       const ch: Change = { mail: m.id, subject: m.subject, did: [] };
       try {
         const kind = (KINDS as readonly string[]).includes(c.kind) ? c.kind : 'other';
         let deal = deals.find((d) => d.code === c.deal) || null;
         const pdfs = m.files.filter((f) => /pdf|image/i.test(f.mime) || /\.(pdf|png|jpe?g)$/i.test(f.name));
+        // files to read but this run's file budget is used up: leave the email on the list for the next run
+        if ((kind === 'application' || kind === 'documents') && pdfs.length && deal && filesLeft <= 0) continue;
 
         // applications and statements: read the files and file them on the deal (or start the deal)
         if (!deal && c.new_business) deal = deals.find((d) => key(d.business) === key(c.new_business)) || null;
@@ -167,7 +182,8 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
             ch.did.push(`stage ${deal.stage} → ${target}`); deal.stage = target;
           }
 
-          if (ch.did.length || kind !== 'other') {
+          const wrote = it.attempts > 1 && !!(await sb.from('activities').select('id').eq('deal_id', deal.id).eq('kind', 'Email').eq('occurred_at', new Date(m.date).toISOString()).like('body', 'Gmail: %').limit(1).maybeSingle()).data;
+          if ((ch.did.length || kind !== 'other') && !wrote) {
             must(await sb.from('activities').insert({ workspace_id: ws, deal_id: deal.id, kind: 'Email', body: `Gmail: ${m.subject}\n${line}${ch.did.length ? '\nUpdated: ' + ch.did.join('; ') : ''}`, occurred_at: new Date(m.date).toISOString() }), 'history');
           }
         }
@@ -183,8 +199,10 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
         }), 'email_suggestions');
         out.processed++;
         if (ch.did.length) out.changes.push(ch);
-      } catch (e) { out.errors.push(`${m.subject}: ${(e as Error).message}`); }
+        await ctx.ok(it);
+      } catch (e) { out.errors.push(`${m.subject}: ${(e as Error).message}`); await ctx.bad(it, (e as Error).message); }
     }
-  }
+  });
+  out.remaining = await waiting(q, ws, 'gmail');
   return out;
 }

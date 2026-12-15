@@ -6,6 +6,7 @@ import { getMails, listIds } from '@/lib/google/jotform';
 import { readNurtureSheet, type SheetMerchant } from './sheet';
 import { STMT_STEPS, hasApplication, importStatements, statementsArrived, writeStatements } from './statements';
 import { isWeekend, statementSchedule } from './schedule';
+import { gmailFinders, recoverSending } from '@/lib/jobs/recover';
 
 // Nurture Sequence engine. Every step is safe to run again:
 //  - merchants are keyed by email address (one sequence per person, never enrolled twice)
@@ -242,10 +243,13 @@ async function dealNote(sb: Sb, ws: string, dealId: string | null, body: string,
 
 // ---------- 5. sending (only when switched on) ----------
 const CLOSED = new Set(['FND', 'ACC']);
-export async function sendDue(sb: Sb, ws: string, token: string, from: string) {
-  const res = { sent: 0, skipped: 0, errors: [] as string[] };
+export async function sendDue(sb: Sb, ws: string, token: string, from: string, stopAt = Date.now() + 240_000) {
+  const res = { sent: 0, skipped: 0, errors: [] as string[], recovered: null as unknown };
+  // a run that stopped mid-send: Gmail Sent decides whether it went out (never sent twice)
+  try { res.recovered = await recoverSending(sb, ws, gmailFinders(token).findSent); } catch (e) { res.errors.push('recover: ' + (e as Error).message); }
   const due = must(await sb.from('nurture_emails').select('*').eq('workspace_id', ws).eq('status', 'approved').lte('scheduled_for', new Date().toISOString()).order('scheduled_for').limit(25), 'due') as any[];
   for (const e of due) {
+    if (stopAt - Date.now() < 20_000) break; // out of time: the rest stay approved for the next run
     const m = must(await sb.from('nurture_merchants').select('*').eq('id', e.merchant_id).single(), 'merchant') as any;
     if (m.status !== 'active' || m.excluded_reason) { res.skipped++; continue; } // paused, replied, stopped: wait
     if (m.sequence === 'statements') {
@@ -275,7 +279,7 @@ export async function sendDue(sb: Sb, ws: string, token: string, from: string) {
       }
     }
     // claim it: only one run can move approved → sending
-    const claim = must(await sb.from('nurture_emails').update({ status: 'sending' }).eq('id', e.id).eq('status', 'approved').select('id'), 'claim') as any[];
+    const claim = must(await sb.from('nurture_emails').update({ status: 'sending', updated_at: new Date().toISOString() }).eq('id', e.id).eq('status', 'approved').select('id'), 'claim') as any[];
     if (!claim.length) continue;
     let sent: any;
     try {
@@ -376,7 +380,7 @@ export async function housekeeping(sb: Sb, ws: string) {
 }
 
 /** One background pass: daily sheet import, read replies, send approved emails that are due, tidy up. Safe to run any number of times. */
-export async function tick(sb: Sb, ws: string, token: string, from: string) {
+export async function tick(sb: Sb, ws: string, token: string, from: string, stopAt?: number) {
   const { data: st } = await sb.from('nurture_settings').select('*').eq('workspace_id', ws).maybeSingle();
   const out: any = { at: new Date().toISOString(), sendEnabled: !!(st as any)?.send_enabled };
   try {
@@ -400,7 +404,7 @@ export async function tick(sb: Sb, ws: string, token: string, from: string) {
     const since = (st as any)?.replies_checked_at ? new Date((st as any).replies_checked_at) : new Date(Date.now() - 3 * 864e5);
     const started = new Date();
     out.replies = await checkReplies(sb, ws, token, since);
-    out.send = await sendDue(sb, ws, token, from); // only emails you approved
+    out.send = await sendDue(sb, ws, token, from, stopAt); // only emails you approved
     await housekeeping(sb, ws);
     await sb.from('nurture_settings').upsert({ workspace_id: ws, replies_checked_at: started.toISOString(), last_run_at: out.at, last_error: [...(out.send.errors || []), ...(out.replies.errors || [])].join('\n').slice(0, 2000) || null });
   } catch (e) {

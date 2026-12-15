@@ -118,11 +118,50 @@ function AutoBackups() {
   );
 }
 
+function JobProgress() {
+  const [d, setD] = useState<any | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => fetch('/api/jobs', { cache: 'no-store' }).then(async (r) => { const j = await r.json().catch(() => ({})); if (r.ok) { setD(j); setErr(''); } else setErr(j?.error || `Error ${r.status}`); });
+  useEffect(() => { load(); const t = setInterval(load, 30_000); return () => clearInterval(t); }, []);
+  const retry = async () => { setBusy(true); await fetch('/api/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'retry' }) }); setBusy(false); load(); };
+  const ago = (t?: string | null) => { if (!t) return 'never'; const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+  const rows = d ? [
+    { name: 'Gmail emails', ...d.gmail },
+    { name: 'Jotform forms', ...d.jotform },
+    { name: 'Nurture emails', ...d.nurture, last: null },
+    { name: 'Lender document replies', ...d.stips, failed: 0, last: null },
+  ] : [];
+  const failed = d ? (d.gmail.failed + d.jotform.failed) : 0;
+  return (
+    <div className="card" style={{ gridColumn: '1 / -1' }}><h2 style={{ marginBottom: 8 }}>Background jobs</h2>
+      <p className="t2" style={{ margin: '0 0 10px' }}>Every email and form is saved on a to-do list. If a job is stopped, the next run picks up exactly where it stopped. Failed items are retried automatically (5 tries). Updates every 30 seconds.</p>
+      {err ? <p className="t2">{err}</p> : !d ? <div className="row" style={{ alignItems: 'center' }}><span className="spinner" /><span className="mute">Loading job progress…</span></div> : <>
+        <table className="stack" style={{ width: "100%" }}>
+          <thead><tr><th style={{ textAlign: 'left' }}>Job</th><th>Done</th><th>Waiting</th><th>Failed</th><th style={{ textAlign: 'left' }}>Last activity</th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.name}><td>{r.name}</td><td style={{ textAlign: 'center' }}>{r.done}</td><td style={{ textAlign: 'center' }}>{r.waiting}</td>
+            <td style={{ textAlign: 'center', color: r.failed ? 'var(--bad)' : undefined, fontWeight: r.failed ? 700 : undefined }}>{r.failed}</td><td>{r.last === null ? '' : ago(r.last)}</td></tr>)}
+            {(d.sheets || []).map((s: any) => <tr key={s.sheet}><td>Sheet: {s.sheet}</td><td style={{ textAlign: 'center' }}>{s.updated + s.created}</td><td style={{ textAlign: 'center' }}>0</td>
+              <td style={{ textAlign: 'center', color: s.errors ? 'var(--bad)' : undefined }}>{s.errors}</td><td>{ago(s.last)}</td></tr>)}
+          </tbody>
+        </table>
+        <div className="row" style={{ marginTop: 10, alignItems: 'center' }}>
+          <button className="btn" disabled={!failed || busy} onClick={retry}>{busy ? 'Retrying…' : `Retry failed (${failed})`}</button>
+          <span className="mute">Gmail and Jotform failed items start again from try 1.</span>
+        </div>
+        {d.failedList?.length ? <details style={{ marginTop: 8 }}><summary className="t2">Why they failed</summary>
+          <div className="list">{d.failedList.map((f: any) => <div key={f.source + f.item_id}><span style={{ flex: 1 }}>{f.source} · {String(f.last_error || '').slice(0, 160)}</span><span className="mute">{ago(f.updated_at)}</span></div>)}</div></details> : null}
+      </>}
+    </div>
+  );
+}
+
 function Continuity({ crm }: { crm: any }) {
   const S = crm.S;
   return (
     <div className="grid g2">
       <div className="card"><h2 style={{ marginBottom: 8 }}>Where your data lives</h2><p style={{ margin: '0 0 8px' }}>All records are saved in your workspace database (Supabase). Every change is saved automatically, and everyone on the team sees the same data from any browser or computer.</p><p className="t2" style={{ margin: 0 }}>Agents only see their own leads and deals. Backups are still useful before big imports.</p></div>
+      <JobProgress />
       <AutoBackups />
       <div className="card"><h2 style={{ marginBottom: 8 }}>Manual backup</h2><p style={{ margin: '0 0 10px' }}>{S.lastBackup ? 'Last backup ' + crm.h.ago(S.lastBackup) + '.' : <b style={{ color: 'var(--bad)' }}>No backup yet.</b>}</p>
         <div className="row"><button className="btn pri" data-act="export-json">Download backup</button><button className="btn" data-act="import-json">Restore</button></div></div>

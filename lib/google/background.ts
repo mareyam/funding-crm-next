@@ -7,6 +7,7 @@ import { processInbox } from '@/lib/google/gmailProcess';
 import { runImport, type Source } from '@/lib/google/importer';
 import { claudeConfigured } from '@/lib/claude/server';
 import { processNew } from '@/lib/jotform/auto';
+import { deadline } from '@/lib/jobs/queue';
 
 // Jobs that run with no browser open (webhooks and the daily timer). They use the service-role key,
 // so they act for the workspace owner without a signed-in session.
@@ -31,30 +32,36 @@ async function owner(sb: any, ws: string, userId?: string) {
   return data as { id: string; name: string } | null;
 }
 
-/** Read new Gmail for one workspace and update deals (update-only rules apply). Each email is applied once. */
-export async function gmailJob(sb: any, ws: string) {
+/** Read new Gmail for one workspace and update deals (update-only rules apply). Each email is applied once.
+ *  Resumable: emails go on the job list; a run stopped part-way leaves the rest for the next run. */
+export async function gmailJob(sb: any, ws: string, stopAt = deadline(240_000)) {
   if (!claudeConfigured()) return { error: 'Claude is not set up on the server.' };
   const { token, row } = await workspaceToken(sb, ws);
   const me = await owner(sb, ws, row.user_id);
   if (!me) return { error: 'No active member for the Google connection.' };
-  let total = { checked: 0, processed: 0, changes: 0, errors: 0 };
-  for (let i = 0; i < 3; i++) { // work through a small backlog
-    const g = await processInbox(sb, ws, me.id, token, `${me.name || ''} <${row.google_email}>`, nyMidnight(), { cap: 40 });
-    try { (g as any).stips = await stipFollowup(sb, ws, token); } catch (e) { g.errors.push('stips: ' + (e as Error).message); }
-    total = { checked: g.checked, processed: total.processed + g.processed, changes: total.changes + g.changes.length, errors: total.errors + g.errors.length };
-    if (!g.remaining) break;
-  }
+  // look back to the last run (1 hour overlap, at most 3 days), so emails from late yesterday are never skipped
+  const { data: cur } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', 'job_cursor_gmail').maybeSingle();
+  const last = Date.parse((cur?.config as any)?.at || '');
+  const since = Number.isFinite(last) ? Math.max(Math.min(last - 3600e3, nyMidnight()), Date.now() - 3 * 86400e3) : nyMidnight();
+  const startedAt = new Date().toISOString();
+  const g = await processInbox(sb, ws, me.id, token, `${me.name || ''} <${row.google_email}>`, since, { cap: 200, stopAt });
+  await sb.from('integrations').upsert({ workspace_id: ws, key: 'job_cursor_gmail', connected: true, config: { at: startedAt } }, { onConflict: 'workspace_id,key' });
+  let stips: unknown = null;
+  if (stopAt - Date.now() > 30_000) { try { stips = await stipFollowup(sb, ws, token); } catch (e) { g.errors.push('stips: ' + (e as Error).message); } }
+  const total = { checked: g.checked, processed: g.processed, changes: g.changes.length, errors: g.errors.length, waiting: g.remaining, queue: g.queue, stips };
   await mark(sb, ws, 'gmail', total);
   return total;
 }
 
 /** Re-import the saved submission sheets for one workspace (unchanged rows are skipped). */
-export async function sheetsJob(sb: any, ws: string) {
+export async function sheetsJob(sb: any, ws: string, stopAt = deadline(240_000)) {
   const { token, row } = await workspaceToken(sb, ws);
   const me = await owner(sb, ws, row.user_id);
   const { data: srcs } = await sb.from('sheet_sources').select('*').eq('workspace_id', ws).eq('kind', 'submissions');
   const out: any[] = [];
   for (const src of srcs || []) {
+    // rows are saved one by one, so a stopped import loses nothing; the next run skips rows that did not change
+    if (stopAt - Date.now() < 60_000) { out.push({ sheet: src.sheet_name, waiting: 'next run (out of time)' }); continue; }
     try {
       const v = await google(token, `https://sheets.googleapis.com/v4/spreadsheets/${src.spreadsheet_id}/values/${encodeURIComponent(`'${src.sheet_name.replace(/'/g, "''")}'`)}?valueRenderOption=FORMATTED_VALUE`);
       const r = await runImport(sb, ws, me?.id as string, src as Source, v.values || []);
@@ -66,10 +73,10 @@ export async function sheetsJob(sb: any, ws: string) {
 }
 
 /** Process today's new Jotform submissions for one workspace (deal, statements, lender match). */
-export async function jotformJob(sb: any, ws: string) {
+export async function jotformJob(sb: any, ws: string, stopAt = deadline(240_000)) {
   const me = await owner(sb, ws);
   if (!me) return { error: 'No workspace owner.' };
-  const done = await processNew(sb, ws, me.id, 5);
+  const done = await processNew(sb, ws, me.id, 10, stopAt);
   await mark(sb, ws, 'jotform', { processed: done.length });
   return done.map((d) => ({ status: d.status, deal: d.deal, note: d.note }));
 }
