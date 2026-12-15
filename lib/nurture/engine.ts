@@ -4,6 +4,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { askJson } from '@/lib/claude/server';
 import { getMails, listIds } from '@/lib/google/jotform';
 import { readNurtureSheet, type SheetMerchant } from './sheet';
+import { STMT_STEPS, hasApplication, importStatements, statementsArrived, writeStatements } from './statements';
+import { isWeekend, statementSchedule } from './schedule';
 
 // Nurture Sequence engine. Every step is safe to run again:
 //  - merchants are keyed by email address (one sequence per person, never enrolled twice)
@@ -36,6 +38,9 @@ const STATUS_FOR: Record<string, string> = {
   'Opted Out': 'opted_out', 'Unclear / Needs Human Review': 'replied',
 };
 const SIGN = 'Thanks,\nAlex\nAllStateFundPros';
+/** Sequence 1 (offer follow-up, 6 emails / 14 days) or Sequence 2 (get bank statements, 8 emails / 4 weeks). */
+export const stepsOf = (m: any) => (m?.sequence === 'statements' ? STMT_STEPS : STEPS);
+const digits = (s: string) => String(s || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
 const must = <T,>(r: { data: T; error: any }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
 const key = (x: string) => String(x || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(llc|l l c|inc|incorporated|corp|corporation|co|company|ltd|pc|pllc|the|dba)\b|[^a-z0-9]/g, '');
 const money = (n: any) => (n ? '$' + Math.round(+n).toLocaleString('en-US') : '');
@@ -48,7 +53,7 @@ export async function importMerchants(sb: Sb, ws: string, token: string) {
   const byEmail = new Map<string, SheetMerchant[]>();
   for (const r of rows) if (r.email) byEmail.set(r.email, [...(byEmail.get(r.email) || []), r]);
   const deals = must(await sb.from('deals').select('id, code, business, contact_email, stage').eq('workspace_id', ws).limit(5000), 'deals') as any[];
-  const existing = new Map<string, any>((must(await sb.from('nurture_merchants').select('id, source_key, status, deal_id').eq('workspace_id', ws), 'nurture') as any[]).map((m) => [m.source_key, m]));
+  const existing = new Map<string, any>((must(await sb.from('nurture_merchants').select('id, source_key, status, deal_id, sequence').eq('workspace_id', ws), 'nurture') as any[]).map((m) => [m.source_key, m]));
   let added = 0, updated = 0, linked = 0;
   const fresh: any[] = [];
   for (const [email, list] of byEmail) {
@@ -65,6 +70,7 @@ export async function importMerchants(sb: Sb, ws: string, token: string) {
     };
     if (deal) linked++;
     const old = existing.get(email);
+    if (old && old.sequence === 'statements') continue; // this person is in the bank-statements sequence
     if (!old) { fresh.push({ ...row, status: excluded ? 'excluded' : 'not_started' }); added++; continue; }
     // sheet fields refresh; the sequence's own state is kept. A new opt-out/funded note stops it.
     const upd: any = { ...row };
@@ -115,10 +121,12 @@ export async function generate(sb: Sb, ws: string, ids: string[]) {
   for (let i = 0; i < todo.length; i += 3) {
     await Promise.all(todo.slice(i, i + 3).map(async (m) => {
       try {
-        const g = await writeSequence(m);
+        const g = m.sequence === 'statements'
+          ? await writeStatements(m, await hasApplication(sb, m), String((await sb.from('nurture_settings').select('application_url').eq('workspace_id', ws).maybeSingle()).data?.application_url || ''), SIGN)
+          : await writeSequence(m);
         const done = new Set((must(await sb.from('nurture_emails').select('step, status').eq('merchant_id', m.id), 'emails') as any[]).filter((e) => e.status !== 'draft').map((e) => e.step));
         const rows = g.emails.filter((e: any) => !done.has(+e.step)).map((e: any) => {
-          const s = STEPS.find((x) => x.step === +e.step)!;
+          const s = stepsOf(m).find((x) => x.step === +e.step)!;
           return { workspace_id: ws, merchant_id: m.id, step: s.step, day: s.day, purpose: s.purpose, subject: String(e.subject).slice(0, 200), body: String(e.body).slice(0, 5000), status: 'draft', error: null };
         });
         if (rows.length) must(await sb.from('nurture_emails').upsert(rows, { onConflict: 'merchant_id,step' }), 'emails');
@@ -186,14 +194,19 @@ export async function approve(sb: Sb, ws: string, merchantIds: string[], emailId
     if (m.excluded_reason || ['opted_out', 'stopped', 'excluded', 'completed'].includes(m.status)) continue;
     const emails = must(await sb.from('nurture_emails').select('*').eq('merchant_id', id).order('step'), 'emails') as any[];
     if (!emails.length) continue;
-    const start = m.started_at ? new Date(m.started_at) : new Date(); // Day 1 goes out right away
+    const start = m.started_at ? new Date(m.started_at) : new Date(); // Day 1 goes out right away (sequence 2: next weekday)
+    const plan = m.sequence === 'statements' ? statementSchedule(start, STMT_STEPS.length) : null;
     for (const e of emails) {
       if (e.status !== 'draft' || (emailIds && !emailIds.includes(e.id))) continue;
-      const due = new Date(start.getTime() + (e.day - 1) * 864e5);
+      const due = plan ? plan[e.step - 1] : new Date(start.getTime() + (e.day - 1) * 864e5);
       must(await sb.from('nurture_emails').update({ status: 'approved', scheduled_for: (due < new Date() ? new Date() : due).toISOString(), error: null }).eq('id', e.id).eq('status', 'draft'), 'approve');
       n++;
     }
     const upd: any = { started_at: start.toISOString() };
+    if (m.sequence === 'statements' && !m.started_at && m.deal_id) { // remember the deal's stage when the sequence starts
+      const { data: d } = await sb.from('deals').select('stage').eq('id', m.deal_id).maybeSingle();
+      upd.extra = { ...(m.extra || {}), stageAtStart: (d as any)?.stage ?? null };
+    }
     if (['not_started', 'drafts_ready', 'paused'].includes(m.status)) { upd.status = 'active'; upd.next_action = 'Sequence running: wait for a reply'; }
     must(await sb.from('nurture_merchants').update(upd).eq('id', id), 'merchant');
   }
@@ -235,8 +248,24 @@ export async function sendDue(sb: Sb, ws: string, token: string, from: string) {
   for (const e of due) {
     const m = must(await sb.from('nurture_merchants').select('*').eq('id', e.merchant_id).single(), 'merchant') as any;
     if (m.status !== 'active' || m.excluded_reason) { res.skipped++; continue; } // paused, replied, stopped: wait
-    // latest deal state before every send
-    if (m.deal_id) {
+    if (m.sequence === 'statements') {
+      if (isWeekend(Date.now())) { res.skipped++; continue; } // weekdays only: waits for Monday
+      const stop = async (why: string, status = 'completed') => {
+        await sb.from('nurture_merchants').update({ status, next_action: why }).eq('id', m.id);
+        await sb.from('nurture_emails').update({ status: 'skipped', error: why }).eq('merchant_id', m.id).in('status', ['draft', 'approved']);
+        res.skipped++;
+      };
+      if (await statementsArrived(sb, m)) { await stop('Bank statements received: sequence done'); continue; }
+      if (m.phone) {
+        const { data: dn } = await sb.from('do_not_call').select('phone').eq('workspace_id', ws).eq('phone', digits(m.phone)).maybeSingle();
+        if (dn) { await stop('On Do Not Call', 'opted_out'); continue; }
+      }
+      if (m.deal_id) {
+        const { data: d } = await sb.from('deals').select('stage').eq('id', m.deal_id).maybeSingle();
+        if (d && (d as any).stage !== (m.extra?.stageAtStart ?? (d as any).stage)) { await stop(`Deal moved to ${(d as any).stage}: a person handles it now`); continue; }
+      }
+    } else if (m.deal_id) {
+    // latest deal state before every send (sequence 1)
       const { data: d } = await sb.from('deals').select('stage').eq('id', m.deal_id).maybeSingle();
       const { data: st } = d ? await sb.from('pipeline_stages').select('kind').eq('workspace_id', ws).eq('key', (d as any).stage).maybeSingle() : { data: null };
       if (d && (CLOSED.has((d as any).stage) || (st as any)?.kind === 'won')) {
@@ -266,8 +295,8 @@ export async function sendDue(sb: Sb, ws: string, token: string, from: string) {
     await sb.from('nurture_emails').update({ status: 'sent', gmail_message_id: sent.id, gmail_thread_id: sent.threadId, sent_at: at, error: null }).eq('id', e.id);
     if (e.gmail_draft_id) await gmail(token, 'DELETE', `drafts/${e.gmail_draft_id}`).catch(() => {});
     await sb.from('nurture_events').upsert({ workspace_id: ws, merchant_id: m.id, gmail_message_id: sent.id, gmail_thread_id: sent.threadId, direction: 'out', from_addr: from, subject: e.subject, body: e.body, occurred_at: at }, { onConflict: 'workspace_id,gmail_message_id', ignoreDuplicates: true });
-    await sb.from('nurture_merchants').update({ last_contact_at: at, next_action: e.step === 6 ? 'Last email sent: wait 3 days for a reply' : 'Sequence running: wait for a reply' }).eq('id', m.id);
-    await dealNote(sb, ws, m.deal_id, `Nurture email ${e.step}/6 sent (day ${e.day}): ${e.subject}`, at);
+    await sb.from('nurture_merchants').update({ last_contact_at: at, next_action: e.step === stepsOf(m).length ? 'Last email sent: wait 3 days for a reply' : 'Sequence running: wait for a reply' }).eq('id', m.id);
+    await dealNote(sb, ws, m.deal_id, `${m.sequence === 'statements' ? 'Statements' : 'Nurture'} email ${e.step}/${stepsOf(m).length} sent: ${e.subject}`, at);
     res.sent++;
   }
   return res;
@@ -319,7 +348,10 @@ export async function checkReplies(sb: Sb, ws: string, token: string, since: Dat
         extra: { ...(m.extra || {}), analysis: { interested: c.interested, asksPreviousOffer: c.asks_about_previous_offer, wantsDifferentTerms: c.wants_different_terms, needsInfo: c.needs_information, ready: c.ready_to_continue, declined: c.declined, explanation: c.explanation } },
       };
       if (c.category === 'Follow Up Later' && /^\d{4}-\d{2}-\d{2}$/.test(String(c.follow_up_date || ''))) upd.follow_up_at = new Date(`${c.follow_up_date}T14:00:00Z`).toISOString();
-      if (c.category === 'Opted Out') upd.excluded_reason = 'Opted out by email reply';
+      if (c.category === 'Opted Out') {
+        upd.excluded_reason = 'Opted out by email reply';
+        if (digits(m.phone).length === 10) await sb.from('do_not_call').upsert({ workspace_id: ws, phone: digits(m.phone) }, { onConflict: 'workspace_id,phone', ignoreDuplicates: true });
+      }
       must(await sb.from('nurture_merchants').update(upd).eq('id', m.id), 'merchant');
       if (['Opted Out', 'Not Interested', 'Declined'].includes(c.category)) await sb.from('nurture_emails').update({ status: 'skipped', error: `Stopped: ${c.category}` }).eq('merchant_id', m.id).in('status', ['draft', 'approved']);
       await dealNote(sb, ws, m.deal_id, `Nurture reply (${c.category}): ${mail.subject}\n${c.summary || ''}\nNext: ${upd.next_action}`, at);
@@ -335,10 +367,10 @@ export async function housekeeping(sb: Sb, ws: string) {
   // a requested follow-up date has come: hand it back to a person
   await sb.from('nurture_merchants').update({ status: 'replied', next_action: 'Requested follow-up date reached: contact them' }).eq('workspace_id', ws).eq('status', 'follow_up').lte('follow_up_at', now);
   // all six sent, three days and no reply
-  const act = must(await sb.from('nurture_merchants').select('id').eq('workspace_id', ws).eq('status', 'active'), 'active') as any[];
+  const act = must(await sb.from('nurture_merchants').select('id, sequence').eq('workspace_id', ws).eq('status', 'active'), 'active') as any[];
   for (const m of act) {
     const es = must(await sb.from('nurture_emails').select('step, status, sent_at').eq('merchant_id', m.id), 'emails') as any[];
-    const last = es.find((e) => e.step === 6);
+    const last = es.find((e) => e.step === stepsOf(m).length);
     if (last?.status === 'sent' && Date.parse(last.sent_at) < Date.now() - 3 * 864e5) await sb.from('nurture_merchants').update({ status: 'no_response', next_action: 'No reply to the sequence: call, or try again later' }).eq('id', m.id);
   }
 }
@@ -356,6 +388,13 @@ export async function tick(sb: Sb, ws: string, token: string, from: string) {
         out.import = await importMerchants(sb, ws, token);
         await sb.from('nurture_settings').upsert({ workspace_id: ws, sheet_imported_at: new Date().toISOString() });
       } catch (e) { out.importError = (e as Error).message; }
+    }
+    const lastStmt = (st as any)?.statements_imported_at ? Date.parse((st as any).statements_imported_at) : 0;
+    if (Date.now() - lastStmt > 24 * 3600e3) {
+      try {
+        out.statements = await importStatements(sb, ws, token);
+        await sb.from('nurture_settings').upsert({ workspace_id: ws, statements_imported_at: new Date().toISOString() });
+      } catch (e) { out.statementsError = (e as Error).message; }
     }
     // replies first, so a merchant who just wrote back is paused before anything is sent
     const since = (st as any)?.replies_checked_at ? new Date((st as any).replies_checked_at) : new Date(Date.now() - 3 * 864e5);

@@ -2,6 +2,7 @@
 import { accessToken, fail, HttpError, ownerContext, requireReady } from '@/lib/google/server';
 import { approve, sendDue, control, generate, importMerchants, makeDrafts, tick } from '@/lib/nurture/engine';
 import { NURTURE_SHEET } from '@/lib/nurture/sheet';
+import { importStatements, SEGMENTS } from '@/lib/nurture/statements';
 import { canDraft } from '@/lib/google/drafts';
 
 export const maxDuration = 300;
@@ -36,15 +37,15 @@ export async function GET() {
       return { ...m, deal_code: d?.code || null, deal_stage: d?.stage || null, emails: list.length, sent: sent.length, approved: list.filter((e) => e.status === 'approved').length,
         day: sent.length ? sent[sent.length - 1].day : 0, next_send: next?.scheduled_for || null, last_sent: sent.length ? sent[sent.length - 1].sent_at : null };
     });
-    const live = merchants.filter((m) => m.status !== 'excluded');
-    const stats = {
+    const statsOf = (merchants: any[]) => { const live = merchants.filter((m) => m.status !== 'excluded'); return {
       eligible: live.length, active: merchants.filter((m) => m.status === 'active').length,
       sent: merchants.reduce((a, m) => a + m.sent, 0), replies: merchants.filter((m) => m.last_reply_at).length,
       awaiting: merchants.filter((m) => m.status === 'active' && m.sent > 0).length,
       positive: merchants.filter((m) => m.last_reply_at && POSITIVE.has(m.reply_category)).length,
       negative: merchants.filter((m) => m.last_reply_at && NEGATIVE.has(m.reply_category)).length, ready: merchants.filter((m) => m.status === 'ready').length,
-    };
-    return Response.json({ sheet: NURTURE_SHEET, settings: st.data || { send_enabled: false }, stats, merchants });
+    }; };
+    const stats = { offer: statsOf(merchants.filter((m) => m.sequence !== 'statements')), statements: statsOf(merchants.filter((m) => m.sequence === 'statements')) };
+    return Response.json({ sheet: NURTURE_SHEET, segments: SEGMENTS, settings: st.data || { send_enabled: false }, stats, merchants });
   } catch (e) { return fail(e); }
 }
 
@@ -56,7 +57,10 @@ export async function POST(req: Request) {
     const ids: string[] = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 500);
     const ws = ctx.ws, sb = ctx.sb as any;
     switch (body.action) {
-      case 'import': { const { token } = await accessToken(ctx); const r = await importMerchants(sb, ws, token); await sb.from('nurture_settings').upsert({ workspace_id: ws, sheet_imported_at: new Date().toISOString() }); return Response.json(r); }
+      case 'import': if (body.sequence === 'statements') {
+        const { token } = await accessToken(ctx); const r = await importStatements(sb, ws, token);
+        await sb.from('nurture_settings').upsert({ workspace_id: ws, statements_imported_at: new Date().toISOString() }); return Response.json(r);
+      } else { const { token } = await accessToken(ctx); const r = await importMerchants(sb, ws, token); await sb.from('nurture_settings').upsert({ workspace_id: ws, sheet_imported_at: new Date().toISOString() }); return Response.json(r); }
       case 'generate': return Response.json({ results: await generate(sb, ws, ids.slice(0, 12)) });
       case 'drafts': {
         const { token, row } = await accessToken(ctx);
@@ -74,6 +78,13 @@ export async function POST(req: Request) {
         if (body.send_enabled === true) {
           const { row } = await accessToken(ctx);
           if (!canDraft(row.scopes)) throw new HttpError(403, 'Google needs permission to send Gmail emails. Open Google Sheets & Gmail and press Connect Google again.');
+        }
+        if (typeof body.application_url === 'string') {
+          const u = body.application_url.trim();
+          if (u && !/^https:\/\/\S+$/.test(u)) throw new HttpError(400, 'The application link must start with https://');
+          const { error } = await sb.from('nurture_settings').upsert({ workspace_id: ws, application_url: u || null });
+          if (error) throw new Error(error.message);
+          return Response.json({ ok: true });
         }
         const { error } = await sb.from('nurture_settings').upsert({ workspace_id: ws, send_enabled: !!body.send_enabled });
         if (error) throw new Error(error.message);
