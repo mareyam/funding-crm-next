@@ -161,7 +161,9 @@ export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: 
         docs, files, ...(Object.keys(blobs).length ? { blobs } : {}),
         subs: [...(subsBy.get(d.id) || []).map((s) => ({ ...ex(s), pos: s.extra?.pos ?? 0, id: s.code, lender: lc(s.lender_id), date: ms(s.submitted_at), status: s.status, note: s.note, sheetRow: s.sheet_row })), ...(subsUnlinked || [])].sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0)).map(({ pos: _p, ...s }) => s),
         offers: [...(offersBy.get(d.id) || []).map((o) => ({ ...ex(o), pos: o.extra?.pos ?? 0, id: o.code, lender: lc(o.lender_id), amount: num(o.amount), factor: num(o.factor), term: o.term, freq: o.frequency, points: num(o.points), status: o.status, date: ms(o.offered_at) })), ...(offersUnlinked || [])].sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0)).map(({ pos: _p, ...o }) => o),
-        funding: f ? { ...ex(f), lender: f.extra?.lender ?? lc(f.lender_id), amount: num(f.amount), date: ms(f.funded_at), points: num(f.points), commission: num(f.commission), paid: f.commission_paid } : null,
+        funding: f ? { ...ex(f), lender: f.extra?.lender ?? lc(f.lender_id), amount: num(f.amount), date: ms(f.funded_at), points: num(f.points), commission: num(f.commission), paid: f.commission_paid,
+          termCount: f.term_count ?? null, termUnit: f.term_unit ?? null, freq: f.payment_freq ?? null, type: f.funding_type ?? null, renewalDate: f.renewal_date ?? null,
+          markedBy: f.marked_by ? mk(f.marked_by) : null, markedAt: ms(f.marked_at) } : null,
         act: timeline(actsBy.get(d.id) || [], byPos).map((a) => { const { pos: _p, by, ...e } = a.extra || {}; return { ...e, t: ms(a.occurred_at), type: a.kind, by: by ?? mk(a.actor_id), text: a.body }; }),
         ref: d.external_ref, sourceRaw: d.source_raw, agent: x.agent ?? (d.agent_name || null),
       };
@@ -260,7 +262,7 @@ const SPECS: Spec[] = [
   { table: 'fundings', conflict: 'deal_id', key: 'code',
     rows: (S, m, c) => (S.deals || []).filter((d: Obj) => d.funding && m.deal.has(d.id)).map((d: Obj) => { const f = d.funding;
       return { workspace_id: c.ws, code: d.id, deal_id: m.deal.get(d.id), lender_id: m.lender.get(f.lender) ?? null, amount: num(f.amount) ?? 0, points: num(f.points) ?? 0, funded_at: iso(f.date) ?? undefined, commission_paid: !!f.paid,
-        extra: { ...rest(f, ['amount', 'points', 'date', 'paid', 'commission']), ...(m.lender.has(f.lender) ? {} : { lender: f.lender ?? null }) } }; }) },
+        extra: { ...rest(f, ['amount', 'points', 'date', 'paid', 'commission', 'termCount', 'termUnit', 'freq', 'type', 'renewalDate', 'markedBy', 'markedAt']), ...(m.lender.has(f.lender) ? {} : { lender: f.lender ?? null }) } }; }) },
   { table: 'documents', conflict: 'deal_id,doc_key', key: 'code',
     rows: (S, m, c) => (S.deals || []).filter((d: Obj) => m.deal.has(d.id)).flatMap((d: Obj) => {
       const keys = [...new Set([...Object.keys(d.docs || {}), ...Object.keys(d.files || {})])].filter((k) => DOC_KEYS.includes(k));

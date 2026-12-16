@@ -42,14 +42,33 @@ export async function runAutomations(sb: Sb, ws: string, now = Date.now()) {
     }
   }
 
-  // Renewal check-in: every funded deal gets one renewal call task 120 days after funding
+  // Renewals. A funding saved with a term (Mark Funded) has a renewal date at 50% of the term: on that date
+  // the deal moves Funded → Renewals and its owner gets one "renewal eligible" task. Older fundings without a
+  // term keep the earlier rule: one renewal check-in task 120 days after funding. One task per funding
+  // (fixed code), and a funding that already has an open renewal task gets that task updated, not a copy.
+  // The funding itself and its history are never changed here, except the renewal_moved_at mark.
   if (wf('renew')?.active) {
-    const { data: funds } = await sb.from('fundings').select('funded_at, deal_id, deals!inner(id, code, business, owner_id, contact_name)').eq('workspace_id', ws);
-    for (const f of funds || []) {
-      const d = (f as any).deals;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(now));
+    const { data: funds } = await sb.from('fundings').select('id, funded_at, renewal_date, renewal_moved_at, deal_id, deals!inner(id, code, business, owner_id, contact_name, stage)').eq('workspace_id', ws);
+    for (const f of (funds || []) as any[]) {
+      const d = f.deals;
       if (!d) continue;
-      const due = (Date.parse((f as any).funded_at) || now) + 120 * DAY;
-      if (await made('renew', `wf:renew:${d.id}`, { title: `Renewal check-in with ${first(d.contact_name)} (${d.business})`.slice(0, 300), due_date: day(due) }, d, `Task due ${day(due)}`)) out.renewalTasks++;
+      if (!f.renewal_date) {
+        const due = (Date.parse(f.funded_at) || now) + 120 * DAY;
+        if (await made('renew', `wf:renew:${d.id}`, { title: `Renewal check-in with ${first(d.contact_name)} (${d.business})`.slice(0, 300), due_date: day(due) }, d, `Task due ${day(due)}`)) out.renewalTasks++;
+        continue;
+      }
+      if (f.renewal_date > today || f.renewal_moved_at) continue;
+      if (d.stage === 'FND') {
+        const r = await sb.from('deals').update({ stage: 'RNW' }).eq('id', d.id).eq('stage', 'FND');
+        if (r.error) throw new Error(`Renewals: ${r.error.message}`);
+        await sb.from('activities').insert({ workspace_id: ws, deal_id: d.id, kind: 'Stage', body: `Moved to Renewals: 50% of the funding term reached (${f.renewal_date})`, extra: { by: '' } });
+      }
+      const title = `Renewal eligible: call ${first(d.contact_name)} (${d.business})`.slice(0, 300);
+      const { data: open } = await sb.from('tasks').select('id').eq('workspace_id', ws).eq('deal_id', d.id).eq('done', false).like('code', 'wf:renew:%').limit(1);
+      if (open?.length) await sb.from('tasks').update({ title, due_date: today }).eq('id', open[0].id);
+      else if (await made('renew', `wf:renew:${d.id}:${day(Date.parse(f.funded_at) || now)}`, { title, due_date: today }, d, 'Renewal eligible today')) out.renewalTasks++;
+      await sb.from('fundings').update({ renewal_moved_at: new Date(now).toISOString() }).eq('id', f.id);
     }
   }
 

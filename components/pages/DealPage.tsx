@@ -25,7 +25,10 @@ function nextAction(S: any, d: any): [string, string, string] {
     case 'SUB': case 'REV': return ['Follow up with lenders that have not answered.', 'View submissions', 'tab:submissions'];
     case 'OFR': return ['Walk ' + c + ' through ' + d.offers.filter((o: any) => o.status === 'Pending').length + ' offers and get a decision.', 'Review offers', 'tab:offers'];
     case 'ACC': return ['Get the contract signed and confirm funding.', 'Mark funded', 'fund'];
-    case 'FND': return ['Funded. Check in for a renewal around ' + C.fdate(d.funding.date + 120 * C.DAY) + '.', 'Add renewal task', 'renewal'];
+    case 'FND': return !d.funding ? ['Marked funded without details. Record the funding.', 'Mark Funded', 'fund']
+      : d.funding.renewalDate ? ['Funded. Renewal eligible on ' + C.fdate(Date.parse(d.funding.renewalDate + 'T12:00:00')) + ' (50% of the term). It moves to Renewals by itself.', 'View offers', 'tab:offers']
+      : ['Funded. Check in for a renewal around ' + C.fdate(d.funding.date + 120 * C.DAY) + '.', 'Add renewal task', 'renewal'];
+    case 'RNW': return ['Renewal eligible. Call ' + c + ' about a renewal, then use Mark Funded with type Renewal.', 'Mark Funded', 'fund'];
     default: return ['This deal is closed.', 'Reopen deal', 'reopen'];
   }
 }
@@ -86,7 +89,10 @@ export function DealPage({ id }: { id: string }) {
           <div className="alert warn"><div><b>Requires additional information</b><div className="t2">{m.length} document{m.length > 1 ? 's' : ''} outstanding</div></div><button className="btn sm" data-act="tab" data-v="documents">View checklist</button></div>
         ) : null}
         {d.funding ? (
-          <div className="alert good"><div><b>Funded {C.money(d.funding.amount)} by {lname(d.funding.lender)}</b><div className="t2">{C.fdate(d.funding.date)} · commission {C.money(d.funding.commission)} {d.funding.paid ? 'paid' : 'not paid yet'}</div></div></div>
+          <div className="alert good"><div><b>Funded {C.money(d.funding.amount)} by {lname(d.funding.lender)}</b><div className="t2">{C.fdate(d.funding.date)} · commission {C.money(d.funding.commission)} {d.funding.paid ? 'paid' : 'not paid yet'}
+            {d.funding.termCount ? ` · ${d.funding.termCount} ${d.funding.termUnit}, paid ${d.funding.freq} · ${d.funding.type === 'renewal' ? 'Renewal' : 'New deal'}` : ''}
+            {d.funding.renewalDate ? ` · renewal eligible ${C.fdate(Date.parse(d.funding.renewalDate + 'T12:00:00'))}` : ''}
+            {d.funding.markedBy ? ` · marked by ${crm.h.user(d.funding.markedBy).name}${d.funding.markedAt ? ' on ' + C.fdate(d.funding.markedAt) : ''}` : ''}</div></div></div>
         ) : null}
         <div className="split">
           <div className="grid">
@@ -308,11 +314,12 @@ export function DealPage({ id }: { id: string }) {
     <main className="view">
       <div className="crumbs"><Link href="/">Home</Link> / <Link href="/deals">Deals</Link> / {d.id}</div>
       <div className="ph" style={{ marginBottom: 0 }}>
-        <div><h1>{d.business} <StageBadge crm={crm} id={d.stage} /> <PaperBadge crm={crm} d={d} /></h1>
+        <div><h1>{d.business} <StageBadge crm={crm} id={d.stage} /> <PaperBadge crm={crm} d={d} />{((d as any).tags || []).map((t: string) => <span key={t} className="pill" style={{ marginLeft: 6, fontSize: 12, background: 'var(--accent-soft, #e0ecff)', color: 'var(--accent, #2563eb)', padding: '2px 8px', borderRadius: 999 }}>{t}</span>)}</h1>
           <p>{C.amountText(d)} · {d.product} · {d.industry} · {[d.city, d.state].filter(Boolean).join(', ')} · Created {C.fdate(d.created)}</p></div>
         <div className="row">
           <button className="btn" data-act="holdup" data-id={d.id} style={{ color: 'var(--acc)' }}>✦ What&apos;s holding this up?</button>
           <button className="btn" data-act="tab" data-v="activity">Log activity</button>
+          <button className="btn pri" data-act="fund" data-id={d.id}>Mark Funded</button>
           <select key={'s' + d.stage} className="inp" data-act="stage" data-id={d.id} aria-label="Move stage" style={{ height: 36, fontWeight: 600 }} defaultValue={d.stage}>
             <Options items={S.stages.map((x: any) => [x.id, x.id === d.stage ? 'Stage: ' + x.name : 'Move to ' + x.name])} />
           </select>

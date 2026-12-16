@@ -60,6 +60,7 @@ export async function sheetsJob(sb: any, ws: string, stopAt = deadline(240_000))
   const { data: srcs } = await sb.from('sheet_sources').select('*').eq('workspace_id', ws).eq('kind', 'submissions');
   const out: any[] = [];
   for (const src of srcs || []) {
+    if ((src as any).mapping?.paused === true) { out.push({ sheet: src.sheet_name, skipped: 'paused' }); continue; } // e.g. November: paused, only December syncs
     // rows are saved one by one, so a stopped import loses nothing; the next run skips rows that did not change
     if (stopAt - Date.now() < 60_000) { out.push({ sheet: src.sheet_name, waiting: 'next run (out of time)' }); continue; }
     try {
