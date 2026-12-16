@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
 import { Loading, PageHead } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
@@ -10,8 +11,31 @@ const pl = (n: number, w: string) => n + ' ' + w + (n === 1 ? '' : 's');
 
 export function ReportsPage() {
   const crm = useCrm();
+  const [month, setMonth] = useState(C.monthKey(Date.now()));
   if (!crm) return <Loading />;
   const S = crm.S as any;
+  // monthly report per rep: files worked, submitted, approvals, offers, fundings in the picked month
+  const inM = (t: number) => !!t && (!month || C.monthKey(t) === month);
+  const live = S.deals.filter((d: any) => !C.isArchived(d));
+  const reps = [...S.team, { id: '', name: 'No owner' }].map((u: any) => {
+    const ds = live.filter((d: any) => (d.owner || '') === u.id);
+    const worked = ds.filter((d: any) => C.inMonth(d, month));
+    const subs = ds.flatMap((d: any) => (d.subs || []).filter((s: any) => inM(s.date)));
+    const appr = ds.flatMap((d: any) => (d.subs || []).filter((s: any) => s.status === 'Approved' && inM(s.date)));
+    const offs = ds.flatMap((d: any) => d.offers.filter((o: any) => inM(o.date)));
+    const fund = ds.filter((d: any) => d.funding && inM(d.funding.date));
+    return { u, files: worked.length, newFiles: ds.filter((d: any) => inM(C.dealDate(d))).length, subs: subs.length, appr: appr.length, offers: offs.length,
+      funded: fund.length, vol: fund.reduce((a: number, d: any) => a + d.funding.amount, 0), comm: fund.reduce((a: number, d: any) => a + (d.funding.commission || 0), 0) };
+  }).filter((r: any) => r.files || r.subs || r.funded);
+  const csv = () => C.downloadCsv(`rep-report-${month || 'all'}.csv`, [
+    ['Month', 'Rep', 'Files worked', 'New files', 'Lender submissions', 'Approvals', 'Offers', 'Funded deals', 'Funded volume', 'Commission'],
+    ...reps.map((r: any) => [month ? C.monthLabel(month) : 'All', r.u.name, r.files, r.newFiles, r.subs, r.appr, r.offers, r.funded, Math.round(r.vol), Math.round(r.comm)]),
+    ['', 'Files', '', '', '', '', '', '', '', ''],
+    ['Deal', 'Business', 'Owner', 'Stage', 'Submitted', 'Lenders', 'Approvals', 'Best offer', 'Funded', ''],
+    ...live.filter((d: any) => C.inMonth(d, month)).map((d: any) => [d.id, d.business, (S.team.find((u: any) => u.id === d.owner) || { name: '' }).name, C.stage(S, d.stage).name,
+      C.fdate(C.dealDate(d)), (d.subs || []).length, (d.subs || []).filter((s: any) => s.status === 'Approved').length,
+      Math.max(0, ...d.offers.map((o: any) => o.amount || 0)) || '', d.funding ? Math.round(d.funding.amount) : '', '']),
+  ]);
   const fd = S.deals.filter((d: any) => d.funding), now = new Date();
   const months: { l: string; v: number; n: number }[] = [];
   for (let i = 5; i >= 0; i--) {
@@ -40,6 +64,24 @@ export function ReportsPage() {
   return (
     <main className="view">
       <PageHead crumb="Work" title="Reports" sub="Funded volume, lender performance and where your best deals come from." />
+      <div className="tw" style={{ marginBottom: 14 }}>
+        <div className="row" style={{ padding: '14px 16px 6px', justifyContent: 'space-between' }}>
+          <h2>Monthly report by rep</h2>
+          <div className="row">
+            <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
+              <option value="">All months</option>
+              {C.monthsOf(S).map((k: string) => <option key={k} value={k}>{C.monthLabel(k)}</option>)}
+            </select>
+            <button className="btn" onClick={csv}>Download CSV</button>
+          </div>
+        </div>
+        <table className="stack">
+          <thead><tr><th>Rep</th><th className="num">Files worked</th><th className="num">New files</th><th className="num">Submissions</th><th className="num">Approvals</th><th className="num">Offers</th><th className="num">Funded</th><th className="num">Volume</th><th className="num">Commission</th></tr></thead>
+          <tbody>{reps.length ? reps.map((r: any) => (
+            <tr key={r.u.id || 'none'}><td className="t1">{r.u.name}</td><td className="num">{r.files}</td><td className="num">{r.newFiles}</td><td className="num">{r.subs}</td><td className="num">{r.appr}</td><td className="num">{r.offers}</td><td className="num">{r.funded}</td><td className="num">{C.short(r.vol)}</td><td className="num">{C.money(r.comm)}</td></tr>
+          )) : <tr><td colSpan={9} className="empty">Nothing in this month.</td></tr>}</tbody>
+        </table>
+      </div>
       <div className="grid g4" style={{ marginBottom: 14 }}>
         {kpis.map(([a, b, c]) => <div key={a} className="card kpi"><small>{a}</small><b>{b}</b><span>{c}</span></div>)}
       </div>

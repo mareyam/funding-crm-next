@@ -27,6 +27,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
   const [product, setProduct] = useState(initialProduct);
   const [q, setQ] = useState('');
   const [quick, setQuick] = useState('');
+  const [month, setMonth] = useState(sp.get('month') || '');
   if (!crm) return <Loading />;
   const { S, h, c } = crm;
   const me = S.settings.user;
@@ -34,7 +35,8 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
   // Same rule as the original VIEWS.deals override.
   const ownerF = mine ? me : owner === me && !ownerPicked ? '' : owner;
 
-  let rows: Deal[] = S.deals.filter((d: Deal) => (!ownerF || d.owner === ownerF) && (!stageF || d.stage === stageF) && (!product || d.product === product));
+  // archived deals show only when the Archived stage is picked; a month shows every file worked that month (like the sheet's monthly tabs)
+  let rows: Deal[] = S.deals.filter((d: Deal) => (!ownerF || d.owner === ownerF) && (stageF ? d.stage === stageF : !C.isArchived(d)) && (!product || d.product === product) && C.inMonth(d, month));
   if (q) { const ql = q.toLowerCase(); rows = rows.filter(d => (d.business + ' ' + d.id + ' ' + d.contact.name + ' ' + d.industry + ' ' + d.city).toLowerCase().includes(ql)); }
   const now = Date.now();
   if (quick === 'today') rows = rows.filter(d => d.created >= h.startDay(now));
@@ -70,6 +72,10 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
         <select aria-label="Product" value={product} onChange={e => setProduct(e.target.value)}>
           <option value="">Product: all</option>
           <Options items={c.PRODUCTS} />
+        </select>
+        <select aria-label="Month" value={month} onChange={e => setMonth(e.target.value)}>
+          <option value="">Month: all</option>
+          {C.monthsOf(S).map((k: string) => <option key={k} value={k}>{C.monthLabel(k)}</option>)}
         </select>
         <input placeholder="Search deals" value={q} onChange={e => setQ(e.target.value)} aria-label="Search deals" />
       </div>

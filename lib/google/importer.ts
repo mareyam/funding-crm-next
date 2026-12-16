@@ -100,7 +100,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
     const fresh = ok.filter((r) => { const p = ledger.get(String(r.row)); if (p && p.row_hash === r.hash) { res.skipped++; return false; } return true; });
     if (fresh.length) {
       const deals = await all(sb, 'deals', ws, 'id,code,business,stage,owner_id,amount,industry,state,city,source,agent_name,contact_name,contact_phone,contact_email,monthly_revenue,fico,tib_months,positions,product,extra');
-      const dealBy = new Map<string, any>(); for (const d of deals) for (const name of [d.business, ...(Array.isArray(d.extra?.aliases) ? d.extra.aliases : [])]) { const k = businessKey(name); if (k && !dealBy.has(k)) dealBy.set(k, d); } // aliases: other spellings of a merged duplicate, so the sheet never re-creates it
+      const dealBy = new Map<string, any>(); for (const d of deals) if (d.stage !== 'ARC') for (const name of [d.business, ...(Array.isArray(d.extra?.aliases) ? d.extra.aliases : [])]) { const k = businessKey(name); if (k && !dealBy.has(k)) dealBy.set(k, d); } // aliases: other spellings of a merged duplicate, so the sheet never re-creates it
       const members = await all(sb, 'members', ws, 'id,name,active');
       const memberBy = new Map<string, string>(members.filter((m: any) => m.active).map((m: any) => [String(m.name).toLowerCase(), m.id]));
       // the sheet's agent ("Patrick", "Deal Originator: Patrick D.") -> team member: full name first, then a unique first-name match
@@ -138,7 +138,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
               ['tib_months', g.tib], ['positions', g.positions]];
             for (const [col, v] of want) if (!blank(v) && blank(deal[col])) fill[col] = v;
             // the sheet's closed sections move a deal out of the active stages (never out of Funded)
-            if (g.closed && deal.stage !== g.closed && deal.stage !== 'FND') {
+            if (g.closed && deal.stage !== g.closed && deal.stage !== 'FND' && deal.stage !== 'ARC' && !deal.extra?.stageLock) { // a stage set by hand after an audit (stageLock) or an archived deal stays put
               // an older month's tab must not close a deal that has newer lender lines in another month's tab
               const latest = Math.max(0, ...g.rows.map((r) => r.date || 0));
               const { data: newer } = await sb.from('submissions').select('id').eq('deal_id', deal.id).like('code', 'gs:%').not('code', 'like', `gs:${src.id.slice(0, 8)}:%`).gt('submitted_at', new Date(latest + 86400000).toISOString()).limit(1);

@@ -1,6 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
+import { useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
 import { Loading, PageHead, StBadge } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
@@ -17,7 +18,7 @@ export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; wi
   return (
     <tr style={revised ? { opacity: 0.55 } : undefined} title={o.note || undefined}>
       {withDeal ? <td><Link href={`/deals/${encodeURIComponent(d.id)}`} className="t1">{d.business}</Link><div className="t2">{d.id}</div></td> : null}
-      <td className="t1">{lname}</td>
+      <td className="t1">{lname}<div className="t2">{o.date ? C.fdate(o.date) : 'No date'}</div></td>
       <td className="num"><b>{C.money(o.amount)}</b></td>
       <td className="num">{o.factor || '—'}</td>
       <td className="num">{pay ? C.money(pay) : '—'}</td>
@@ -37,9 +38,10 @@ export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; wi
 
 export function OffersPage() {
   const crm = useCrm();
+  const [month, setMonth] = useState('');
   if (!crm) return <Loading />;
   const S = crm.S as any;
-  const all = S.deals.flatMap((d: any) => d.offers.map((o: any) => ({ d, o })))
+  const all = S.deals.filter((d: any) => !C.isArchived(d)).flatMap((d: any) => d.offers.map((o: any) => ({ d, o }))).filter((x: any) => !month || C.monthKey(x.o.date) === month)
     .sort((a: any, b: any) => (a.o.status === 'Pending' ? 0 : a.o.status === 'Revised' ? 2 : 1) - (b.o.status === 'Pending' ? 0 : b.o.status === 'Revised' ? 2 : 1) || b.o.date - a.o.date);
   // only offers on live deals count as waiting (not Funded, Not Approved, Offer Not Accepted, Killed...)
   const pend = all.filter((x: any) => x.o.status === 'Pending' && C.isOpen(S, x.d) && !x.d.funding);
@@ -47,6 +49,12 @@ export function OffersPage() {
     <main className="view">
       <PageHead crumb="Lending" title="Offers & funding"
         sub={`${pend.length} offers waiting on a decision, worth ${C.money(pend.reduce((a: number, x: any) => a + (x.o.amount * x.o.points) / 100, 0))} in commission.`} />
+      <div className="filters">
+        <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
+          <option value="">Month: all</option>
+          {C.monthsOf(S).map((k: string) => <option key={k} value={k}>{C.monthLabel(k)}</option>)}
+        </select>
+      </div>
       <div className="tw">
         <table className="stack">
           <thead><tr><th>Deal</th><th>Lender</th><th className="num">Amount</th><th className="num">Factor</th><th className="num">Payback</th><th>Term</th><th className="num">Payment</th><th className="num">Commission</th><th>Status</th><th></th></tr></thead>

@@ -96,7 +96,14 @@ export function DealPage({ id }: { id: string }) {
                 <dt>Requested funding</dt><dd>{C.amountText(d)} · {d.product}</dd><dt>Use of funds</dt><dd>{d.use || '—'}</dd>
                 <dt>Contact</dt><dd>{d.contact.name}{d.contact.title ? ', ' + d.contact.title : ''}<div className="t2">{d.contact.phone} · {d.contact.email}</div></dd>
                 <dt>Source</dt><dd>{d.source}</dd>
+                <dt>Submitted</dt><dd>{C.fdate(C.dealDate(d))} <span className="t2">({C.monthLabel(C.monthKey(C.dealDate(d)))})</span></dd>
+                {Object.keys((d as any).stageDates || {}).length ? <><dt>Stage dates</dt><dd>{Object.entries((d as any).stageDates as Record<string, string>).sort((a, b) => Date.parse(a[1]) - Date.parse(b[1]))
+                  .map(([k, v]) => `${C.stage(S, k).name} ${C.fdate(Date.parse(v))}`).join(' → ')}</dd></> : null}
               </dl>
+              {C.clientDeals(S, d).length ? <div style={{ marginTop: 10 }}><b>Client history</b>
+                {C.clientDeals(S, d).sort((a, b) => C.dealDate(a) - C.dealDate(b)).map((x) => (
+                  <div key={x.id} className="t2"><a href={`/deals/${encodeURIComponent(x.id)}`}>{x.id}</a> · {C.fdate(C.dealDate(x))} · {C.stage(S, x.stage).name}{x.funding ? ' · funded ' + C.money(x.funding.amount) : ''}</div>))}
+              </div> : null}
             </div>
             <div className="card"><div className="hd"><h2>Financial profile</h2><button className="btn sm" data-act="tab" data-v="underwriting">{f.confirmed ? 'Edit' : 'Confirm underwriting data'}</button></div>
               <div className="fin">{fin.map(([a, b]) => <div key={b}><b>{a}</b><small>{b}</small></div>)}</div>
@@ -309,7 +316,7 @@ export function DealPage({ id }: { id: string }) {
           <select key={'s' + d.stage} className="inp" data-act="stage" data-id={d.id} aria-label="Move stage" style={{ height: 36, fontWeight: 600 }} defaultValue={d.stage}>
             <Options items={S.stages.map((x: any) => [x.id, x.id === d.stage ? 'Stage: ' + x.name : 'Move to ' + x.name])} />
           </select>
-          <button className="btn ghost" data-act="del-deal" data-id={d.id} aria-label="Delete deal">Delete</button>
+          <button className="btn ghost" data-act="del-deal" data-id={d.id} aria-label="Archive deal">Archive</button>
         </div>
       </div>
       <div className={'stage ' + (s.type === 'won' ? 'won' : s.type === 'lost' ? 'lost' : '')}>

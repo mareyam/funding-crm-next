@@ -58,6 +58,29 @@ export const dealAmount = (d: Deal): { v: number; from: '' | 'funded' | 'offer' 
   return o?.amount ? { v: o.amount, from: 'offer' } : { v: 0, from: '' };
 };
 export const amountText = (d: Deal) => { const a = dealAmount(d); return a.v ? money(a.v) + (a.from ? ` (${a.from})` : '') : 'Not given'; };
+// ---------- months (like the sheet's monthly tabs) ----------
+const NY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit' });
+/** "2026-12" for a time, New York time */
+export const monthKey = (ms: number) => (ms ? NY.format(new Date(ms)).slice(0, 7) : '');
+export const monthLabel = (k: string) => { const [y, m] = k.split('-'); return new Date(+y, +m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); };
+/** Submission date: the sheet's date for imported deals (first lender line), else the day the deal was created. */
+export const dealDate = (d: Deal) => { const subs = ((d as any).subs || []).map((s: any) => s.date).filter((t: number) => t > 0); return subs.length ? Math.min(...subs) : d.created; };
+/** Every date a deal was worked: submitted, lender lines, offers, stage changes, funding. */
+export const workDates = (d: Deal): number[] => [dealDate(d), ...((d as any).subs || []).map((s: any) => s.date), ...d.offers.map((o: any) => o.date), d.funding?.date || 0,
+  ...Object.values(((d as any).stageDates || {}) as Record<string, string>).map((v) => Date.parse(v))].filter((t) => t > 0);
+/** Was the file worked in month k (e.g. "2026-12")? */
+export const inMonth = (d: Deal, k: string) => !k || workDates(d).some((t) => monthKey(t) === k);
+export const monthsOf = (S: Pick<State, 'deals'>) => [...new Set(S.deals.flatMap((d) => workDates(d).map(monthKey)))].filter(Boolean).sort().reverse();
+export const isArchived = (d: Deal) => d.stage === 'ARC';
+/** Other deals for the same client (renewals, earlier rounds), by business name or contact email. */
+export const clientDeals = (S: Pick<State, 'deals'>, d: Deal) => {
+  const k = (s: string) => String(s || '').toLowerCase().replace(/\b(llc|inc|corp|co|ltd|dba)\b/g, '').replace(/[^a-z0-9]/g, '');
+  const kb = k(d.business), em = String((d as any).contact?.email || '').toLowerCase();
+  return S.deals.filter((x) => x !== d && ((kb && k(x.business) === kb) || (em && String((x as any).contact?.email || '').toLowerCase() === em) || (x as any).renewalOf === d.id || (d as any).renewalOf === x.id));
+};
+/** CSV text from rows (first row = headings). */
+export const toCsv = (rows: (string | number)[][]) => rows.map((r) => r.map((v) => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }).join(',')).join('\n');
+export const downloadCsv = (name: string, rows: (string | number)[][]) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' })); a.download = name; a.click(); };
 export const lastTouch = (d: Deal) => Math.max(d.created || 0, (d as any).touched || 0, ...d.act.map((a) => a.t || 0));
 /** Open and no activity for more than 3 days. */
 export const stalled = (S: State, d: Deal, now = Date.now()) => isOpen(S, d) && now - lastTouch(d) > 3 * DAY;
