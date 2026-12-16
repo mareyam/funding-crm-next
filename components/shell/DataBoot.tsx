@@ -41,13 +41,14 @@ export function DataBoot() {
       try {
         const sb = createClient();
         const ctx = { sb, ws: session.workspaceId, myMemberId: session.memberId, role: session.role };
-        const [{ S, initialized, maps }, floorRes] = await Promise.all([load(ctx), sb.rpc('crm_code_floor', { ws: session.workspaceId })]);
+        let [{ S, initialized, maps }, floorRes] = await Promise.all([load(ctx), sb.rpc('crm_code_floor', { ws: session.workspaceId })]);
+        for (let i = 0; !initialized && i < 2; i++) { await new Promise((r) => setTimeout(r, 1500)); ({ S, initialized, maps } = await load(ctx)); }
         // before setup, leftover rows from a failed attempt are cleared, so numbering starts fresh
         const floor = initialized ? ((floorRes.data as unknown as Record<string, number>) || {}) : {};
         const sync = createSync(ctx, maps, setStatus);
 
         if (!initialized) {
-          if (session.role !== 'owner') { setPhase('waiting'); return; }
+          // anyone may be the first to log in: the starting setup runs for them too
           await loadSeed();   // starting records, served only to the owner of a new workspace
           // First visit by the owner: the engine builds its starting data, the first save imports it.
           let done = false;

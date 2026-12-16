@@ -113,7 +113,8 @@ export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: 
   for (const d of deals) { maps.deal.set(d.code, d.id); maps.dealCode.set(d.id, d.code); }
   for (const l of leads) maps.lead.set(l.code, l.id);
 
-  const initialized = !!w.initialized_at;
+  // a workspace that already holds any data counts as set up, so whoever logs in sees everything
+  const initialized = !!w.initialized_at || deals.length > 0 || lenders.length > 0 || leads.length > 0 || members.length > 1;
   if (!initialized) return { S: null, initialized, maps };
 
   const mk = (id: string | null) => (id ? maps.memberKey.get(id) ?? '' : '');
