@@ -96,7 +96,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
     const fresh = ok.filter((r) => { const p = ledger.get(String(r.row)); if (p && p.row_hash === r.hash) { res.skipped++; return false; } return true; });
     if (fresh.length) {
       const deals = await all(sb, 'deals', ws, 'id,code,business,stage,owner_id,amount,industry,state,city,source,agent_name,contact_name,contact_phone,contact_email,monthly_revenue,fico,tib_months,positions,product,extra');
-      const dealBy = new Map<string, any>(); for (const d of deals) { const k = businessKey(d.business); if (k && !dealBy.has(k)) dealBy.set(k, d); }
+      const dealBy = new Map<string, any>(); for (const d of deals) for (const name of [d.business, ...(Array.isArray(d.extra?.aliases) ? d.extra.aliases : [])]) { const k = businessKey(name); if (k && !dealBy.has(k)) dealBy.set(k, d); } // aliases: other spellings of a merged duplicate, so the sheet never re-creates it
       const members = await all(sb, 'members', ws, 'id,name,active');
       const memberBy = new Map<string, string>(members.filter((m: any) => m.active).map((m: any) => [String(m.name).toLowerCase(), m.id]));
       // the sheet's agent ("Patrick", "Deal Originator: Patrick D.") -> team member: full name first, then a unique first-name match
