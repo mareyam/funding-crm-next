@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { setMine, useCrm, useMine, type Deal, type Task } from '@/lib/crm/store';
 import { Av, DocBar, Loading, PageHead, ScopeSeg, StBadge, StageBadge, TaskRow, dealHref } from '@/components/crm/ui';
 
-// Home dashboard: same sections, numbers and wording as the original home() + My view scope.
+const offerValue = (d: Deal) => { const os = ((d as any).offers || []).filter((o: any) => o.status !== 'Declined' && o.status !== 'Revised'); const acc = os.find((o: any) => o.status === 'Accepted'); return acc ? acc.amount || 0 : os.length ? Math.max(...os.map((o: any) => o.amount || 0)) : d.amount || 0; }; // Pipeline value: approved deals not closed (Offers Received, Offer Accepted, Offer Not Accepted), best live offer each. Home dashboard: same sections, numbers and wording as the original home() + My view scope.
 export function HomePage() {
   const crm = useCrm();
   const mine = useMine();
@@ -18,7 +18,7 @@ export function HomePage() {
   const tasks: Task[] = mine ? S.tasks.filter((t: Task) => t.owner === me) : S.tasks;
 
   const now = Date.now(), od = deals.filter(h.open), today = h.startDay(now);
-  const pipe = od.reduce((a, d) => a + d.amount, 0), wComm = od.reduce((a, d) => a + h.estComm(d) * h.stage(d.stage).prob, 0);
+  const pipeDeals = deals.filter(d => ['OFR', 'ACC', 'ONA'].includes(d.stage)); const pipe = pipeDeals.reduce((a, d) => a + offerValue(d), 0); const wComm = od.reduce((a, d) => a + h.estComm(d) * h.stage(d.stage).prob, 0);
   const mStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
   const fundedM = deals.filter(d => d.funding && d.funding.date >= mStart);
   const newToday = deals.filter(d => d.created >= today).length + S.leads.filter((l: any) => l.created >= today).length;
@@ -44,7 +44,7 @@ export function HomePage() {
   const byStage = S.stages.filter((st: any) => st.type === 'open').map((st: any) => ({ st, ds: od.filter(d => d.stage === st.id) }));
   const maxV = Math.max(1, ...byStage.map((x: any) => x.ds.reduce((a: number, d: Deal) => a + d.amount, 0)));
   const kpis: [string, string | number, string][] = [
-    ['Pipeline value', h.short(pipe), od.length + ' open deals'],
+    ['Pipeline value', h.short(pipe), pipeDeals.length + ' approved deals not closed'],
     ['New today', newToday, 'deals and leads'],
     ['Funded this month', h.short(fundedM.reduce((a, d) => a + d.funding.amount, 0)), h.pl(fundedM.length, 'deal')],
     ['Commission this month', h.money(fundedM.reduce((a, d) => a + d.funding.commission, 0)), 'from funded deals'],
