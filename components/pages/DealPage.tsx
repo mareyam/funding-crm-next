@@ -93,7 +93,7 @@ export function DealPage({ id }: { id: string }) {
             <div className="card"><div className="hd"><h2>Details</h2><button className="btn sm" data-act="edit-deal" data-id={d.id}>Edit</button></div>
               <dl className="kv">
                 <dt>Business</dt><dd>{d.business}</dd><dt>Industry</dt><dd>{d.industry}</dd><dt>Location</dt><dd>{d.city}, {d.state}</dd>
-                <dt>Requested funding</dt><dd>{C.money(d.amount)} · {d.product}</dd><dt>Use of funds</dt><dd>{d.use || '—'}</dd>
+                <dt>Requested funding</dt><dd>{C.amountText(d)} · {d.product}</dd><dt>Use of funds</dt><dd>{d.use || '—'}</dd>
                 <dt>Contact</dt><dd>{d.contact.name}{d.contact.title ? ', ' + d.contact.title : ''}<div className="t2">{d.contact.phone} · {d.contact.email}</div></dd>
                 <dt>Source</dt><dd>{d.source}</dd>
               </dl>
@@ -111,7 +111,7 @@ export function DealPage({ id }: { id: string }) {
               <dl className="kv" style={{ gridTemplateColumns: '110px minmax(0,1fr)' }}>
                 <dt>Stage</dt><dd><StageBadge crm={crm} id={d.stage} /></dd>
                 <dt>Owner</dt><dd><select key={'o' + d.owner} className="inp" data-act="owner" data-id={d.id} aria-label="Owner" defaultValue={d.owner}><Options items={S.team.map((u: any) => [u.id, u.name])} /></select></dd>
-                <dt>Amount</dt><dd>{C.money(d.amount)}</dd><dt>Product</dt><dd>{d.product}</dd>
+                <dt>Amount</dt><dd>{C.amountText(d)}</dd><dt>Product</dt><dd>{d.product}</dd>
                 <dt>Paper</dt><dd><PaperBadge crm={crm} d={d} /><div className="t2" style={{ marginTop: 3 }}>{pp.why}</div></dd>
                 <dt>Commission</dt><dd>{C.money(C.estComm(S, d))} <span className="t2">{d.funding ? 'earned' : 'estimated'}</span></dd>
                 <dt>Win chance</dt><dd>{Math.round(s.prob * 100)}%</dd>
@@ -302,7 +302,7 @@ export function DealPage({ id }: { id: string }) {
       <div className="crumbs"><Link href="/">Home</Link> / <Link href="/deals">Deals</Link> / {d.id}</div>
       <div className="ph" style={{ marginBottom: 0 }}>
         <div><h1>{d.business} <StageBadge crm={crm} id={d.stage} /> <PaperBadge crm={crm} d={d} /></h1>
-          <p>{C.money(d.amount)} · {d.product} · {d.industry} · {[d.city, d.state].filter(Boolean).join(', ')} · Created {C.fdate(d.created)}</p></div>
+          <p>{C.amountText(d)} · {d.product} · {d.industry} · {[d.city, d.state].filter(Boolean).join(', ')} · Created {C.fdate(d.created)}</p></div>
         <div className="row">
           <button className="btn" data-act="holdup" data-id={d.id} style={{ color: 'var(--acc)' }}>✦ What&apos;s holding this up?</button>
           <button className="btn" data-act="tab" data-v="activity">Log activity</button>

@@ -3,6 +3,7 @@ import { workspaceToken } from '@/lib/google/server';
 import { tick } from '@/lib/nurture/engine';
 import { dailyBackup } from '@/lib/backup';
 import { stipFollowup } from '@/lib/google/stips';
+import { runAutomations } from '@/lib/crm/serverAutomations';
 
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
@@ -31,6 +32,8 @@ export async function GET(req: Request) {
     // lender document requests: 2-hour reminders; uploads → reply draft in the lender's thread + task closed
     if (Date.now() - t0 < 250_000) { try { const { token } = await workspaceToken(sb, ws); r.stips = await stipFollowup(sb, ws, token); } catch (e) { r.stips = { error: (e as Error).message }; } }
     else r.stips = { waiting: 'next run (out of time)' };
+    // Offer alert + Renewal check-in tasks (once per offer / funded deal)
+    try { r.automations = await runAutomations(sb, ws); } catch (e) { r.automations = { error: (e as Error).message }; }
     // automatic daily backup (the first run of each New York day makes it)
     try { r.backup = await dailyBackup(sb, ws); } catch (e) { r.backup = { error: (e as Error).message }; }
     // Nurture Sequences: daily list refresh, read replies, send emails you already approved that are due (weekdays for sequence 2)

@@ -50,7 +50,15 @@ export const need = (S: State, d: Deal) => docsFor(S, d.product);
 export const LATE_DOCS = ['dl', 'vc'];
 const lateStage = (S: State, d: Deal) => { const a = sIdx(S, 'ACC'); return a >= 0 && sIdx(S, d.stage) >= a; };
 export const missing = (S: State, d: Deal) => need(S, d).filter((k) => !d.docs[k] && (!LATE_DOCS.includes(k) || lateStage(S, d)));
-export const lastTouch = (d: Deal) => d.act[0]?.t || d.created;
+/** Requested amount; when the application/sheet gave none, the funded amount or the best offer (never a made-up number). */
+export const dealAmount = (d: Deal): { v: number; from: '' | 'funded' | 'offer' } => {
+  if (d.amount > 0) return { v: d.amount, from: '' };
+  if (d.funding?.amount) return { v: d.funding.amount, from: 'funded' };
+  const o = d.offers.find((x) => x.status === 'Accepted') || [...d.offers].filter((x) => x.status === 'Pending').sort((a, b) => b.amount - a.amount)[0];
+  return o?.amount ? { v: o.amount, from: 'offer' } : { v: 0, from: '' };
+};
+export const amountText = (d: Deal) => { const a = dealAmount(d); return a.v ? money(a.v) + (a.from ? ` (${a.from})` : '') : 'Not given'; };
+export const lastTouch = (d: Deal) => Math.max(d.created || 0, (d as any).touched || 0, ...d.act.map((a) => a.t || 0));
 /** Open and no activity for more than 3 days. */
 export const stalled = (S: State, d: Deal, now = Date.now()) => isOpen(S, d) && now - lastTouch(d) > 3 * DAY;
 

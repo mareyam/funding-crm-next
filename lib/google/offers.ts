@@ -16,6 +16,15 @@ export function schedule(t: string): { payments: number | null; frequency: strin
   if (m) return { payments: +m[1], frequency: FQ[m[2].toLowerCase().replace('biweekly', 'bi-weekly')] ?? null, payment: money(m[3]) };
   m = t.match(/\$\s?([\d,]+(?:\.\d+)?)\s*(?:\/\s*)?(daily|weekly|bi-?weekly|monthly|day|week|month)\s*x\s*(\d{1,3})/i);
   if (m) return { payments: +m[3], frequency: FQ[m[2].toLowerCase().replace('biweekly', 'bi-weekly')] ?? null, payment: money(m[1]) };
+  // "$375 DAILY FOR 98D", "$289.80 DAILY 150D", "$199.06 daily for 40 days"
+  m = t.match(/\$\s?([\d,]+(?:\.\d+)?)\s*(daily|weekly|bi-?weekly|monthly)\s*(?:for\s*|x\s*)?(\d{1,3})\s*(?:d|days?|w|wks?|weeks?|payments?)?\b/i);
+  if (m) return { payments: +m[3], frequency: FQ[m[2].toLowerCase().replace('biweekly', 'bi-weekly')] ?? null, payment: money(m[1]) };
+  // "DAILY 75D", "weekly 21W"
+  m = t.match(/\b(daily|weekly)\s*(?:for\s*)?(\d{1,3})\s*(d|w|days|weeks)\b/i);
+  if (m) return { payments: +m[2], frequency: FQ[m[1].toLowerCase()] ?? null, payment: null };
+  // "50 weekday payments" = daily
+  m = t.match(/\b(\d{1,3})\s*(weekday|business[- ]day)\s*payments?\b/i);
+  if (m) return { payments: +m[1], frequency: 'Daily', payment: null };
   m = t.match(/\b(\d{1,3})\s*(days|weeks|months)\b/i);
   if (m) return { payments: +m[1], frequency: FQ[m[2].toLowerCase()] ?? null, payment: null };
   return null;
@@ -63,11 +72,17 @@ export function parseOfferText(text: string): ParsedOffer | null {
 /** Save an offer for a deal and lender. The same terms are never added twice; a newer offer marks the
  *  lender's older pending offers "Revised"; an older one is kept as "Revised" history. */
 export async function saveOffer(sb: SupabaseClient<any, any, any>, ws: string, dealId: string, lenderId: string, o: Omit<ParsedOffer, 'text'> & { text?: string }, code: string, at?: number | null) {
-  const { data: ex } = await sb.from('offers').select('id,code,amount,term,frequency,status,offered_at,extra').eq('deal_id', dealId).eq('lender_id', lenderId);
-  const list = ex || [];
+  // a factor outside 1–3 is a misread (e.g. "75" from "DAILY 75D"): keep it empty instead
+  if (o.factor != null && !(o.factor >= 1 && o.factor <= 3)) o = { ...o, factor: null };
+  const { data: ex } = await sb.from('offers').select('id,code,lender_id,amount,term,frequency,status,offered_at,extra').eq('deal_id', dealId);
+  const onDeal = ex || [];
+  const list = onDeal.filter((x: any) => x.lender_id === lenderId);
   // sheet offers: the same offer text for this deal + lender is the same offer, whatever row it sits on now
   const tail = code.startsWith('gs:') ? code.split(':').pop() : null;
-  const same = list.find((x: any) => x.code === code || (tail && String(x.code || '').startsWith('gs:') && String(x.code).split(':').pop() === tail))
+  // the same sheet/Gmail offer already on this deal, even if it was moved to the right lender by hand
+  const same = onDeal.find((x: any) => x.code === code || (tail && String(x.code || '').startsWith('gs:') && String(x.code).split(':').pop() === tail))
+    // an accepted / funded offer for the same amount is this offer: never add a Pending copy next to it
+    || list.find((x: any) => ['Accepted', 'Funded'].includes(x.status) && +x.amount === +o.amount)
     || list.find((x: any) => x.status !== 'Revised' && +x.amount === +o.amount && (x.term ?? null) === (o.payments ?? null) && (x.frequency ?? null) === (o.frequency ?? null));
   const when = at ?? (same ? Date.parse(same.offered_at) : null) ?? o.date ?? Date.now();
   // the same offer often arrives twice (sheet + lender email), one copy with fewer details:
@@ -89,7 +104,15 @@ export async function saveOffer(sb: SupabaseClient<any, any, any>, ws: string, d
     if (r.error) throw new Error('offer: ' + r.error.message);
     return { added: false, merged: true, id: twin.id };
   }
-  if (same) return { added: false, id: same.id };
+  if (same) {
+    // fill in a missing schedule, never overwrite one that is there
+    const patch: Record<string, any> = {};
+    if (!(same.term > 0) && o.payments && o.payments > 0) patch.term = o.payments;
+    if (!same.frequency && o.frequency) patch.frequency = o.frequency;
+    if (o.payment && !(same.extra || {}).payment) patch.extra = { ...(same.extra || {}), payment: o.payment, payments: o.payments ?? null };
+    if (Object.keys(patch).length) { const r = await sb.from('offers').update(patch).eq('id', same.id); if (r.error) throw new Error('offer: ' + r.error.message); }
+    return { added: false, id: same.id };
+  }
   const newest = list.filter((x: any) => x.status === 'Pending').reduce((m: number, x: any) => Math.max(m, Date.parse(x.offered_at) || 0), 0);
   const isNewer = when >= newest;
   if (isNewer) {

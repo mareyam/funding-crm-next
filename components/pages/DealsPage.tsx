@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import * as C from '@/lib/crm/calc';
 import { useSearchParams } from 'next/navigation';
 import { setMine, useCrm, useMine, type Deal } from '@/lib/crm/store';
 import { GmailBoard } from '@/components/crm/GmailBoard';
@@ -88,12 +89,12 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
             const ds = rows.filter(d => d.stage === s.id);
             return (
               <div key={s.id} className="col" data-drop={s.id}>
-                <h3>{s.name} <small>{ds.length} · {h.short(ds.reduce((a, d) => a + d.amount, 0))}</small></h3>
+                <h3>{s.name} <small>{ds.length} · {h.short(ds.reduce((a, d) => a + C.dealAmount(d).v, 0))}</small></h3>
                 {ds.map(d => (
                   <div key={d.id} className="kc" draggable="true" data-drag={d.id} data-go={'deal-' + d.id}>
                     <div className="t1">{d.business}</div>
                     <div className="t2">{d.id} · {d.product}</div>
-                    <div className="row"><b>{h.money(d.amount)}</b><Av crm={crm} id={d.owner} /></div>
+                    <div className="row"><b>{C.amountText(d)}</b><Av crm={crm} id={d.owner} /></div>
                     {h.open(d) && h.missing(d).length && h.sIdx(d.stage) >= 2 ? <div className="t2" style={{ color: 'var(--warn)' }}>{h.missing(d).length} docs missing</div> : null}
                   </div>
                 ))}
@@ -146,7 +147,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
                 <td><StageBadge crm={crm} id={d.stage} /></td>
                 <td><PaperBadge crm={crm} d={d} /></td>
                 <td>{d.product}</td>
-                <td className="num"><b>{h.money(d.amount)}</b><div className="t2">{Math.round(h.stage(d.stage).prob * 100)}%</div></td>
+                <td className="num"><b>{C.amountText(d)}</b><div className="t2">{Math.round(h.stage(d.stage).prob * 100)}%</div></td>
                 <td><DocBar crm={crm} d={d} /></td>
                 <td className="num">{h.money(h.estComm(d))}<div className="t2">{d.funding ? 'earned' : 'estimate'}</div></td>
                 <td><span className="row" style={{ flexWrap: 'nowrap' }}><Av crm={crm} id={d.owner} /><span className="t2">{h.user(d.owner).name.split(' ')[0]}</span></span></td>

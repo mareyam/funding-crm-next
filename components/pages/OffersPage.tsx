@@ -9,8 +9,9 @@ import * as C from '@/lib/crm/calc';
 export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; withDeal?: boolean }) {
   const S = crm.S;
   // offers read from the sheet or Gmail store the number of payments (o.payments) and, when known, the payment itself
-  const pay = o.amount * (o.factor || 0), n = o.payments ? o.payments : o.freq === 'Daily' ? Math.round(o.term * 21) : o.freq === 'Weekly' ? Math.round(o.term * 4.33) : o.term;
-  const each = o.payment ?? (pay ? pay / Math.max(1, n) : null);
+  // term holds the number of payments (sheet, Gmail and manual offers all store it that way)
+  const pay = o.amount * (o.factor || 0), n = +o.payments || +o.term || 0;
+  const each = o.payment ?? (pay && n ? pay / n : null);
   const revised = o.status === 'Revised';
   const lname = (S.lenders.find((l: any) => l.id === o.lender) || { name: 'Unknown lender' }).name;
   return (
@@ -20,7 +21,7 @@ export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; wi
       <td className="num"><b>{C.money(o.amount)}</b></td>
       <td className="num">{o.factor || '—'}</td>
       <td className="num">{pay ? C.money(pay) : '—'}</td>
-      <td>{o.payments ? `${o.payments} ${String(o.freq || '').toLowerCase()} payments` : `${o.term} mo · ${o.freq}`}{o.note ? <div className="t2" style={{ maxWidth: 260, whiteSpace: 'normal' }}>{String(o.note).slice(0, 140)}</div> : null}</td>
+      <td>{n ? `${n}${o.freq ? ' ' + String(o.freq).toLowerCase() : ''} payments` : '—'}{o.note ? <div className="t2" style={{ maxWidth: 260, whiteSpace: 'normal' }}>{String(o.note).slice(0, 140)}</div> : null}</td>
       <td className="num">{each ? C.money(each) : '—'}</td>
       <td className="num">{C.money((o.amount * o.points) / 100)}<div className="t2">{o.points} pts</div></td>
       <td><StBadge s={o.status} /></td>
@@ -40,7 +41,8 @@ export function OffersPage() {
   const S = crm.S as any;
   const all = S.deals.flatMap((d: any) => d.offers.map((o: any) => ({ d, o })))
     .sort((a: any, b: any) => (a.o.status === 'Pending' ? 0 : a.o.status === 'Revised' ? 2 : 1) - (b.o.status === 'Pending' ? 0 : b.o.status === 'Revised' ? 2 : 1) || b.o.date - a.o.date);
-  const pend = all.filter((x: any) => x.o.status === 'Pending');
+  // only offers on live deals count as waiting (not Funded, Not Approved, Offer Not Accepted, Killed...)
+  const pend = all.filter((x: any) => x.o.status === 'Pending' && C.isOpen(S, x.d) && !x.d.funding);
   return (
     <main className="view">
       <PageHead crumb="Lending" title="Offers & funding"

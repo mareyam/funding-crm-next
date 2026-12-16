@@ -51,6 +51,12 @@ const lenderOf = (l: any): Lender => ({
 });
 
 /** fillOnly: on an existing deal, only empty fields and missing documents are filled; nothing already there is replaced. */
+/** New intake files belong to the member marked extra.intakeOwner (Christine); otherwise whoever ran the import. */
+async function intakeOwner(sb: Sb, ws: string): Promise<string | null> {
+  const { data } = await sb.from('members').select('id').eq('workspace_id', ws).eq('extra->>intakeOwner', 'true').limit(1).maybeSingle();
+  return (data as any)?.id ?? null;
+}
+
 export async function processJotform(sb: Sb, ws: string, memberId: string, getFile: GetFile, m: JotMail, ref?: string, force = false, dealId?: string, fillOnly = false): Promise<JotResult> {
   const res: JotResult = { mail: m.id, subject: m.subject, status: 'failed' };
   ref = ref || `JF-${m.submissionId || m.id}`;
@@ -112,7 +118,7 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
     const floor = (must(await sb.rpc('crm_code_floor', { ws }), 'deal numbers') as any)?.['D-'] || 1000;
     const pos = must(await sb.from('deals').select('extra').eq('workspace_id', ws).order('created_at', { ascending: false }).limit(500), 'deals') as any[];
     const row = {
-      workspace_id: ws, business, stage: 'APP', owner_id: memberId, product, industry, state, city: String(r?.city || ''),
+      workspace_id: ws, business, stage: 'APP', owner_id: (await intakeOwner(sb, ws)) ?? memberId, product, industry, state, city: String(r?.city || ''),
       amount: num(r?.amount_requested) ?? 0, use_of_funds: String(r?.use_of_funds || ''), source: 'Jotform', source_raw: 'Jotform', external_ref: ref,
       contact_name: String(r?.contact_name || ''), contact_email: email, contact_phone: String(r?.contact_phone || ''), ...fin,
       created_at: new Date(m.date).toISOString(), extra: { pos: pos.reduce((a, d) => Math.max(a, d.extra?.pos ?? 0), -1) + 1, ai },

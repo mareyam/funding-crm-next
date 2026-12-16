@@ -151,7 +151,9 @@ export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: 
       const { docsRest: _a, filesRest: _b, blobsRest: _c, contactRest, finRest, subsUnlinked, offersUnlinked, pos: _p, ...x } = d.extra || {};
       return {
         ...x, id: d.code, business: d.business, industry: d.industry, product: d.product, amount: num(d.amount), use: d.use_of_funds,
-        city: d.city, state: d.state, source: d.source, owner: x.owner ?? mk(d.owner_id), stage: d.stage, created: ms(d.created_at),
+        city: d.city, state: d.state, source: d.source, owner: d.owner_id ? mk(d.owner_id) : (x.owner ?? ''), stage: d.stage, created: ms(d.created_at),
+        // last time anything on the deal changed (deal, lender lines, offers), for "last activity" and stalled alerts
+        touched: Math.max(ms(d.updated_at) || 0, ...(subsBy.get(d.id) || []).map((s) => ms(s.updated_at) || 0), ...(offersBy.get(d.id) || []).map((o) => ms(o.updated_at) || 0)),
         contact: { ...(contactRest || {}), name: d.contact_name, title: d.contact_title, phone: d.contact_phone, email: d.contact_email },
         fin: { ...(finRest || {}), revenue: num(d.monthly_revenue), adb: num(d.avg_daily_balance), deposits: d.monthly_deposits, nsf: d.nsf_count,
           fico: d.fico, tib: d.tib_months, positions: d.positions, confirmed: d.financials_confirmed },
@@ -242,7 +244,7 @@ const SPECS: Spec[] = [
         contact_name: str(ct.name), contact_title: str(ct.title), contact_phone: str(ct.phone), contact_email: str(ct.email),
         monthly_revenue: num(fn.revenue), avg_daily_balance: num(fn.adb), monthly_deposits: int(fn.deposits), nsf_count: int(fn.nsf), fico: int(fn.fico), tib_months: int(fn.tib), positions: int(fn.positions), financials_confirmed: !!fn.confirmed,
         created_at: iso(d.created) ?? undefined,
-        extra: { ...rest(d, ['id', 'business', 'industry', 'product', 'amount', 'use', 'city', 'state', 'source', 'sourceRaw', 'ref', 'stage', 'created', 'contact', 'fin', 'docs', 'files', 'blobs', 'subs', 'offers', 'funding', 'act']), pos,
+        extra: { ...rest(d, ['id', 'business', 'industry', 'product', 'amount', 'use', 'city', 'state', 'source', 'sourceRaw', 'ref', 'stage', 'created', 'contact', 'fin', 'docs', 'files', 'blobs', 'subs', 'offers', 'funding', 'act', 'owner', 'touched']), pos,
           contactRest: rest(ct, ['name', 'title', 'phone', 'email']), finRest: rest(fn, ['revenue', 'adb', 'deposits', 'nsf', 'fico', 'tib', 'positions', 'confirmed']),
           ...(Object.keys(docsRest).length ? { docsRest } : {}), ...(Object.keys(filesRest).length ? { filesRest } : {}), ...(Object.keys(blobsRest).length ? { blobsRest } : {}),
           ...(subsUnlinked.length ? { subsUnlinked } : {}), ...(offersUnlinked.length ? { offersUnlinked } : {}) } };

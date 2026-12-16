@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import * as C from '@/lib/crm/calc';
 import { useRouter } from 'next/navigation';
 import { setMine, useCrm, useMine, type Deal, type Task } from '@/lib/crm/store';
 import { Av, DocBar, Loading, PageHead, ScopeSeg, StBadge, StageBadge, TaskRow, dealHref } from '@/components/crm/ui';
@@ -80,7 +81,7 @@ export function HomePage() {
                   <tr key={d.id} className="lk" onClick={e => { if (!(e.target as HTMLElement).closest('a,button,select,input')) router.push(dealHref(d.id)); }}>
                     <td className="t2">{h.ago(d.created)}</td>
                     <td><div className="t1">{d.business}</div><div className="t2">{d.industry} · {d.source}</div></td>
-                    <td className="num"><b>{h.money(d.amount)}</b><div className="t2">{d.product}</div></td>
+                    <td className="num"><b>{C.amountText(d)}</b><div className="t2">{d.product}</div></td>
                     <td><DocBar crm={crm} d={d} /></td>
                     <td><Av crm={crm} id={d.owner} /></td>
                     <td><StageBadge crm={crm} id={d.stage} /></td>

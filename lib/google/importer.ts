@@ -57,7 +57,11 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
 
   const lenders = await all(sb, 'lenders', ws, 'id,code,name,sheet_name,extra');
   const lenderBy = new Map<string, any>();
-  for (const l of lenders) { lenderBy.set(String(l.name).toLowerCase(), l); if (l.sheet_name) lenderBy.set(String(l.sheet_name).toLowerCase(), l); }
+  for (const l of lenders) {
+    lenderBy.set(String(l.name).toLowerCase(), l); if (l.sheet_name) lenderBy.set(String(l.sheet_name).toLowerCase(), l);
+    // other names of a merged lender (e.g. "Essential Funding Partners" → ESSENTIAL FUNDING) so no second lender is made
+    for (const a of Array.isArray(l.extra?.aliases) ? l.extra.aliases : []) if (!lenderBy.has(String(a).toLowerCase())) lenderBy.set(String(a).toLowerCase(), l);
+  }
   const lenderCode = (name: string) => 'LN' + hash('lender:' + name.toLowerCase()).slice(0, 6);
 
   if (src.kind === 'lenders') {

@@ -126,7 +126,7 @@ const deal=id=>S.deals.find(d=>d.id===id);
 const need=d=>docsFor(d.product);
 // ID and voided check are asked for at contract time: they only count as missing from Offer Accepted on
 const missing=d=>need(d).filter(k=>!d.docs[k]&&(!['dl','vc'].includes(k)||(S.stages.findIndex(s=>s.id==='ACC')>=0&&S.stages.findIndex(s=>s.id===d.stage)>=S.stages.findIndex(s=>s.id==='ACC'))));
-const last=d=>d.act[0]?.t||d.created;
+const last=d=>Math.max(d.created||0,d.touched||0,...(d.act||[]).map(a=>a.t||0));
 const stalled=d=>open(d)&&Date.now()-last(d)>3*DAY;
 const PAPER=[['fico','FICO',v=>v>=680?0:v>=620?1:v>=550?2:3,'680+ A, 620+ B, 550+ C'],['tib','Time in business',v=>v>=36?0:v>=24?1:v>=12?2:3,'36+ mo A, 24+ B, 12+ C'],['revenue','Monthly revenue',v=>v>=50000?0:v>=25000?1:v>=15000?2:3,'$50k+ A, $25k+ B, $15k+ C'],['positions','Open positions',v=>v<=1?0:v===2?1:v===3?2:3,'0-1 A, 2 B, 3 C, 4+ D'],['nsf','NSF / negative days',v=>v<=1?0:v<=3?1:v<=6?2:3,'0-1 A, 2-3 B, 4-6 C, 7+ D']];
 function paper(d){const f=d.fin||{};if(!f.revenue||!f.tib)return{g:null,why:'Needs monthly revenue and time in business'};let w=0,by=[];PAPER.forEach(([k,l,fn])=>{if(k==='fico'&&!f.fico)return;const t=fn(+f[k]||0);if(t>w){w=t;by=[l]}else if(t===w&&t>0)by.push(l)});const g='ABCD'[w];return{g,why:(w?'Graded '+g+' by '+by.join(', '):'Meets every A-paper mark')+(f.fico?'':' (no FICO on file)')}}
@@ -544,7 +544,7 @@ function extend(S){
 
 /* ---------- workflow engine ---------- */
 function runWf(w,ctx){const def=wfDef(w.id);const run={id:uid('r'),wf:w.id,t:Date.now(),target:'',status:'Success',detail:'',ctx:{d:ctx.d&&ctx.d.id,l:ctx.l&&ctx.l.id}};
-  const task=(title,dl,due,owner)=>S.tasks.push({id:uid('t'),title,deal:dl||'',due:localISO(due),owner:owner||S.settings.user,done:false,created:Date.now(),auto:def.name});
+  const task=(title,dl,due,owner)=>S.tasks.some(t=>!t.done&&t.title===title&&(t.deal||'')===(dl||''))?0:S.tasks.push({id:uid('t'),title,deal:dl||'',due:localISO(due),owner:owner||S.settings.user,done:false,created:Date.now(),auto:def.name});
   const d=ctx.d,l=ctx.l;
   try{switch(w.id){
     case'assign':{const ids=S.team.map(u=>u.id);S.rr=((S.rr||0)+1)%ids.length;if(!l.owner)l.owner=ids[S.rr];task('Call '+l.name+' ('+l.business+') within 15 minutes','',Date.now(),l.owner);run.target=l.business;run.detail='Owner: '+user(l.owner).name;break}

@@ -175,7 +175,7 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
           }
 
           // stage: forward only
-          const target = kind === 'funded' ? 'FND' : kind === 'contract' ? 'ACC' : (kind === 'offer' || (status === 'Approved' && lender)) ? 'OFR' : (kind === 'submission_sent' || (kind === 'lender_reply' && lender)) ? 'SUB' : null;
+          const target = kind === 'funded' ? 'FND' : kind === 'contract' ? (pos.has('CRQ') ? 'CRQ' : 'ACC') : (kind === 'offer' || (status === 'Approved' && lender)) ? 'OFR' : (kind === 'submission_sent' || (kind === 'lender_reply' && lender)) ? 'SUB' : null;
           const now = pos.get(deal.stage), next = target ? pos.get(target) : null;
           if (next && now && now.kind === 'open' && next.position > now.position) {
             must(await sb.from('deals').update({ stage: target }).eq('id', deal.id), 'deal stage');
