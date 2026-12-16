@@ -1,4 +1,5 @@
 import { dailyBackup } from '@/lib/backup';
+import { runAutomations } from '@/lib/crm/serverAutomations';
 import { adminClient, connectedWorkspaces, gmailJob, jotformJob, sheetsJob, watchJob } from '@/lib/google/background';
 
 export const maxDuration = 300;
@@ -17,6 +18,8 @@ export async function GET(req: Request) {
     for (const [k, job] of [['watch', watchJob], ['gmail', gmailJob], ['jotform', jotformJob], ['sheets', sheetsJob]] as const) {
       try { r[k] = await job(sb, ws); } catch (e) { r[k] = { error: (e as Error).message }; }
     }
+    // offer alerts + renewals (Funded → Renewals at 50% of the term). Also in the 15-minute job where that timer exists.
+    try { r.automations = await runAutomations(sb, ws); } catch (e) { r.automations = { error: (e as Error).message }; }
     try { r.backup = await dailyBackup(sb, ws); } catch (e) { r.backup = { error: (e as Error).message }; }
     out.push(r);
   }
