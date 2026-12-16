@@ -100,7 +100,8 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
     const fresh = ok.filter((r) => { const p = ledger.get(String(r.row)); if (p && p.row_hash === r.hash) { res.skipped++; return false; } return true; });
     if (fresh.length) {
       const deals = await all(sb, 'deals', ws, 'id,code,business,stage,owner_id,amount,industry,state,city,source,agent_name,contact_name,contact_phone,contact_email,monthly_revenue,fico,tib_months,positions,product,extra');
-      const dealBy = new Map<string, any>(); for (const d of deals) if (d.stage !== 'ARC') for (const name of [d.business, ...(Array.isArray(d.extra?.aliases) ? d.extra.aliases : [])]) { const k = businessKey(name); if (k && !dealBy.has(k)) dealBy.set(k, d); } // aliases: other spellings of a merged duplicate, so the sheet never re-creates it
+      // deal name is the identity: archived deals count too (live ones win when both exist), so a name never gets a second deal
+      const dealBy = new Map<string, any>(); for (const d of [...deals.filter((x: any) => x.stage !== 'ARC'), ...deals.filter((x: any) => x.stage === 'ARC')]) for (const name of [d.business, ...(Array.isArray(d.extra?.aliases) ? d.extra.aliases : [])]) { const k = businessKey(name); if (k && !dealBy.has(k)) dealBy.set(k, d); } // aliases: other spellings of a merged duplicate, so the sheet never re-creates it
       const members = await all(sb, 'members', ws, 'id,name,active');
       const memberBy = new Map<string, string>(members.filter((m: any) => m.active).map((m: any) => [String(m.name).toLowerCase(), m.id]));
       // the sheet's agent ("Patrick", "Deal Originator: Patrick D.") -> team member: full name first, then a unique first-name match
@@ -181,9 +182,10 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
             const row = { status: r.status, note: r.note, sheet_row: r.row, lender_id: lender.id, ...(r.date ? { submitted_at: iso(r.date) } : {}) };
             // a submission belongs to exactly one tab and row: never match another tab's row with the same number
             const subCode = `gs:${src.id.slice(0, 8)}:${r.row}`;
-            const same = existingSubs.find((s) => !claimed.has(s.id) && s.lender_id === lender.id && s.code === subCode)
-              || existingSubs.find((s) => !claimed.has(s.id) && s.lender_id === lender.id && fromThisSheet(s))
-              || existingSubs.find((s) => !claimed.has(s.id) && s.lender_id === lender.id); // e.g. added by hand in the CRM
+            // match by DEAL + LENDER first; the row number is only a tie-break when the same lender is listed more than once on this deal
+            const forLender = existingSubs.filter((s) => !claimed.has(s.id) && s.lender_id === lender.id);
+            const same = forLender.length <= 1 ? forLender[0]
+              : (forLender.find((s) => s.code === subCode) || forLender.find((s) => fromThisSheet(s)) || forLender[0]); // e.g. added by hand in the CRM
             if (same) {
               claimed.add(same.id);
               // newer lender news from Gmail wins: the sheet never moves a status backwards, and Gmail lines stay in the note
