@@ -158,6 +158,10 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
 
         const existingSubs = must(await sb.from('submissions').select('id,code,deal_id,sheet_row,lender_id,submitted_at,extra,status,note').eq('deal_id', deal.id), 'submissions') as any[];
         let subPos = existingSubs.reduce((m, s) => Math.max(m, s.extra?.pos ?? 0), -1) + 1;
+        // each lender line is matched by DEAL + LENDER (not by row number, which shifts when rows are added above);
+        // a line can claim one existing submission only, so the same lender listed twice stays two submissions
+        const claimed = new Set<string>();
+        const fromThisSheet = (s: any) => String(s.code || '').startsWith(`gs:${src.id.slice(0, 8)}:`);
         for (const r of g.rows) {
           if (!r.lender) { record(r.row, 'deal', deal.id, ledger.has(String(r.row)) ? 'updated' : 'imported', r.hash); res[ledger.has(String(r.row)) ? 'updated' : 'created']++; continue; }
           try {
@@ -170,9 +174,11 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
             const row = { status: r.status, note: r.note, sheet_row: r.row, lender_id: lender.id, ...(r.date ? { submitted_at: iso(r.date) } : {}) };
             // a submission belongs to exactly one tab and row: never match another tab's row with the same number
             const subCode = `gs:${src.id.slice(0, 8)}:${r.row}`;
-            const same = existingSubs.find((s) => s.code === subCode)
-              || (await sb.from('submissions').select('id,deal_id,sheet_row,lender_id,submitted_at,status,note').eq('workspace_id', ws).eq('code', subCode).maybeSingle()).data; // same row, earlier linked to another deal
+            const same = existingSubs.find((s) => !claimed.has(s.id) && s.lender_id === lender.id && s.code === subCode)
+              || existingSubs.find((s) => !claimed.has(s.id) && s.lender_id === lender.id && fromThisSheet(s))
+              || existingSubs.find((s) => !claimed.has(s.id) && s.lender_id === lender.id); // e.g. added by hand in the CRM
             if (same) {
+              claimed.add(same.id);
               // newer lender news from Gmail wins: the sheet never moves a status backwards, and Gmail lines stay in the note
               const keepLines = gmailLines(same.note || '').filter((l: string) => !String(row.note || '').includes(l));
               const upd: any = { ...row, deal_id: deal.id, note: [row.note, ...keepLines].filter(Boolean).join('\n') };
@@ -185,8 +191,12 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
               if (changed) must(await sb.from('submissions').update(upd).eq('id', same.id), `row ${r.row}`);
               res.updated++; record(r.row, 'submission', same.id, 'updated', r.hash);
             } else {
-              const ins = must(await sb.from('submissions').insert({ workspace_id: ws, deal_id: deal.id, code: `gs:${src.id.slice(0, 8)}:${r.row}`, extra: { pos: subPos++ }, ...row }).select('id').single(), `row ${r.row}`) as any;
-              existingSubs.push({ id: ins.id, sheet_row: r.row, code: `gs:${src.id.slice(0, 8)}:${r.row}` });
+              // the row's ID may still belong to an older line that moved: then give the new line its own ID
+              const taken = (await sb.from('submissions').select('id').eq('workspace_id', ws).eq('code', subCode).maybeSingle()).data;
+              const code = taken ? `${subCode}:${Date.now().toString(36)}` : subCode;
+              const ins = must(await sb.from('submissions').insert({ workspace_id: ws, deal_id: deal.id, code, extra: { pos: subPos++ }, ...row }).select('id').single(), `row ${r.row}`) as any;
+              existingSubs.push({ id: ins.id, sheet_row: r.row, code, lender_id: lender.id });
+              claimed.add(ins.id);
               res.created++; record(r.row, 'submission', ins.id, 'imported', r.hash);
             }
             // the lender's offer in the APPROVED cell; a revised offer replaces the old one (kept as "Revised")

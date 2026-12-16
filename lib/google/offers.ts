@@ -65,7 +65,9 @@ export function parseOfferText(text: string): ParsedOffer | null {
 export async function saveOffer(sb: SupabaseClient<any, any, any>, ws: string, dealId: string, lenderId: string, o: Omit<ParsedOffer, 'text'> & { text?: string }, code: string, at?: number | null) {
   const { data: ex } = await sb.from('offers').select('id,code,amount,term,frequency,status,offered_at,extra').eq('deal_id', dealId).eq('lender_id', lenderId);
   const list = ex || [];
-  const same = list.find((x: any) => x.code === code)
+  // sheet offers: the same offer text for this deal + lender is the same offer, whatever row it sits on now
+  const tail = code.startsWith('gs:') ? code.split(':').pop() : null;
+  const same = list.find((x: any) => x.code === code || (tail && String(x.code || '').startsWith('gs:') && String(x.code).split(':').pop() === tail))
     || list.find((x: any) => x.status !== 'Revised' && +x.amount === +o.amount && (x.term ?? null) === (o.payments ?? null) && (x.frequency ?? null) === (o.frequency ?? null));
   const when = at ?? (same ? Date.parse(same.offered_at) : null) ?? o.date ?? Date.now();
   // the same offer often arrives twice (sheet + lender email), one copy with fewer details:
