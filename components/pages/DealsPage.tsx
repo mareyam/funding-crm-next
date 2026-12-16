@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { SourceTags } from '@/components/crm/SourceTags';
 import * as C from '@/lib/crm/calc';
 import { useSearchParams } from 'next/navigation';
 import { setMine, useCrm, useMine, type Deal } from '@/lib/crm/store';
@@ -149,7 +150,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
             {rows.length ? rows.map((d, i) => (
               <tr key={d.id} className="lk" data-go={'deal-' + d.id}>
                 <td className="t2">{i + 1}</td>
-                <td><div className="t1">{d.business}{((d as any).tags || []).map((t: string) => <span key={t} style={{ background: 'var(--accent-soft, #e0ecff)', color: 'var(--accent, #2563eb)', padding: '1px 7px', borderRadius: 999, marginLeft: 4, fontSize: 11, fontWeight: 600 }}>{t}</span>)}</div><div className="t2">{d.id} · {d.industry} · {[d.city, d.state].filter(Boolean).join(', ')}</div></td>
+                <td><div className="t1">{d.business}{((d as any).tags || []).map((t: string) => <span key={t} style={{ background: 'var(--accent-soft, #e0ecff)', color: 'var(--accent, #2563eb)', padding: '1px 7px', borderRadius: 999, marginLeft: 4, fontSize: 11, fontWeight: 600 }}>{t}</span>)}<SourceTags d={d} /></div><div className="t2">{d.id} · {d.industry} · {[d.city, d.state].filter(Boolean).join(', ')}</div></td>
                 <td><StageBadge crm={crm} id={d.stage} /></td>
                 <td><PaperBadge crm={crm} d={d} /></td>
                 <td>{d.product}</td>

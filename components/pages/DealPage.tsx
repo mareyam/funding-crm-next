@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { useCrm, type Crm } from '@/lib/crm/store';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, StageBadge, TaskRow } from '@/components/crm/ui';
 import { DealNotes } from '@/components/crm/DealNotes';
+import { SourceTags } from '@/components/crm/SourceTags';
 import { MatchTable } from '@/components/crm/MatchTable';
 import { OfferRow } from '@/components/pages/OffersPage';
 import { TAB_IC } from '@/components/crm/tabIcons';
@@ -319,7 +320,7 @@ export function DealPage({ id }: { id: string }) {
       <div className="crumbs"><Link href="/">Home</Link> / <Link href="/deals">Deals</Link> / {d.id}</div>
       <div className="ph" style={{ marginBottom: 0 }}>
         <div><h1>{d.business} <StageBadge crm={crm} id={d.stage} /> <PaperBadge crm={crm} d={d} />{((d as any).tags || []).map((t: string) => <span key={t} className="pill" style={{ marginLeft: 6, fontSize: 12, background: 'var(--accent-soft, #e0ecff)', color: 'var(--accent, #2563eb)', padding: '2px 8px', borderRadius: 999 }}>{t}</span>)}</h1>
-          <p>{C.amountText(d)} · {d.product} · {d.industry} · {[d.city, d.state].filter(Boolean).join(', ')} · Created {C.fdate(d.created)}</p></div>
+          <p>{C.amountText(d)} · {d.product} · {d.industry} · {[d.city, d.state].filter(Boolean).join(', ')} · Created {C.fdate(d.created)} <SourceTags d={d} /></p></div>
         <div className="row">
           <button className="btn" data-act="holdup" data-id={d.id} style={{ color: 'var(--acc)' }}>✦ What&apos;s holding this up?</button>
           <button className="btn" data-act="tab" data-v="activity">Log activity</button>

@@ -183,7 +183,7 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
   const top = ranked.slice(0, 10).map((x) => ({ lender: x.l.name, code: x.l.code, score: x.f.score, ok: x.f.ok, failed: x.f.checks.filter((c) => !c[0]).map((c) => c[1]) }));
   if (!haveNumbers) res.note = 'waiting for bank statements';
   res.topLenders = top.slice(0, 5).map((t) => `${t.lender} ${t.score}%${t.ok ? ' (eligible)' : ''}`);
-  await sb.from('deals').update({ extra: { ...(deal.extra || {}), ai, matches: { at: Date.now(), top } } }).eq('id', deal.id);
+  await sb.from('deals').update({ extra: { ...(deal.extra || {}), ai, matches: { at: Date.now(), top }, lastIn: { by: 'Jotform', at: new Date().toISOString(), what: 'Jotform application' } } }).eq('id', deal.id);
 
   const money = (n: any) => (num(n) === null ? 'n/a' : '$' + Math.round(n).toLocaleString('en-US'));
   const eligible = top.filter((t) => t.ok).length;

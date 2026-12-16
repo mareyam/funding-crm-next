@@ -8,6 +8,7 @@
 //   - deals are matched by business name (same rule as the original importer), lenders by name;
 //   - a submission row that already exists (same deal and sheet row) is updated, not added again.
 // Deal details typed in the CRM are never overwritten: the sheet only fills fields that are empty.
+import { stampIn } from './stamp.ts';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { parseOfferText, saveOffer } from './offers.ts';
 import { businessKey, gmailLines, isRegression, groupDeals, hash, isTransposedLenders, transposeLenders, parseLenders, parseSubmissions, toRows, type Kind, type Mapping, type RowError } from './mapping.ts';
@@ -119,6 +120,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
 
       for (const g of groupDeals(fresh)) {
         let deal = dealBy.get(g.key);
+        let touched = false; // anything written for this deal in this run → tag it 'Sheet'
         try {
           if (!deal) {
             const owner = memberFor(g.agent) || memberId;
@@ -131,7 +133,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
                 sheetFields: Object.fromEntries(([['amount', g.amount], ['industry', g.industry], ['state', g.state], ['city', g.city], ['source', g.source], ['agent_name', g.agent], ['contact_name', g.contactName], ['contact_phone', g.contactPhone], ['contact_email', g.contactEmail], ['monthly_revenue', g.revenue], ['fico', g.fico], ['tib_months', g.tib], ['positions', g.positions]] as [string, unknown][]).filter(([, v]) => !blank(v))) },
             }).select('*').single(), g.business) as any;
             dealBy.set(g.key, deal);
-            res.dealsCreated++;
+            res.dealsCreated++; touched = true;
             await sb.from('activities').upsert({ workspace_id: ws, code: `gs:${src.id.slice(0, 8)}:${deal.code}:new`, deal_id: deal.id, kind: 'System',
               body: `Deal imported from Google Sheet "${src.spreadsheet_title || src.spreadsheet_id}" (${src.sheet_name})`, extra: { pos: -1, by: '' } },
               { onConflict: 'workspace_id,code', ignoreDuplicates: true });
@@ -167,7 +169,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
               must(await sb.from('deals').update(fill).eq('id', deal.id), g.business);
               if (fill.stage) await sb.from('activities').insert({ workspace_id: ws, deal_id: deal.id, kind: 'Stage',
                 body: `Moved to ${STAGE_NAME[fill.stage] || fill.stage}: the deal is in that section of the submission sheet (${src.sheet_name})`, extra: { by: '' } });
-              Object.assign(deal, fill); res.dealsUpdated++;
+              Object.assign(deal, fill); res.dealsUpdated++; touched = true;
             }
           }
         } catch (e: any) {
@@ -208,7 +210,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
               const t = (v: any) => (v ? Date.parse(v) : null);
               const changed = upd.status !== same.status || (upd.note || '') !== (same.note || '') || upd.sheet_row !== same.sheet_row
                 || upd.lender_id !== same.lender_id || upd.deal_id !== same.deal_id || ('submitted_at' in upd && t(upd.submitted_at) !== t(same.submitted_at));
-              if (changed) must(await sb.from('submissions').update(upd).eq('id', same.id), `row ${r.row}`);
+              if (changed) { must(await sb.from('submissions').update(upd).eq('id', same.id), `row ${r.row}`); touched = true; }
               res.updated++; record(r.row, 'submission', same.id, 'updated', r.hash);
             } else {
               // the row's ID may still belong to an older line that moved: then give the new line its own ID
@@ -217,13 +219,14 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
               const ins = must(await sb.from('submissions').insert({ workspace_id: ws, deal_id: deal.id, code, extra: { pos: subPos++ }, ...row }).select('id').single(), `row ${r.row}`) as any;
               existingSubs.push({ id: ins.id, sheet_row: r.row, code, lender_id: lender.id });
               claimed.add(ins.id);
-              res.created++; record(r.row, 'submission', ins.id, 'imported', r.hash);
+              res.created++; touched = true; record(r.row, 'submission', ins.id, 'imported', r.hash);
             }
             // the lender's offer in the APPROVED cell; a revised offer replaces the old one (kept as "Revised")
             const offer = r.offerText ? parseOfferText(r.offerText) : null;
-            if (offer) await saveOffer(sb, ws, deal.id, lender.id, offer, `gs:${src.id.slice(0, 8)}:${r.row}:${hash(offer.text)}`);
+            if (offer) { const sv: any = await saveOffer(sb, ws, deal.id, lender.id, offer, `gs:${src.id.slice(0, 8)}:${r.row}:${hash(offer.text)}`); if (sv?.added) touched = true; }
           } catch (e: any) { res.errors.push({ row: r.row, error: e.message }); record(r.row, 'submission', null, 'error', null, e.message); }
         }
+        if (touched && deal?.id) await stampIn(sb, deal.id, 'Sheet', `${src.sheet_name} tab`);
       }
     }
   }

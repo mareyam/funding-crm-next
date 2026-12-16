@@ -1,3 +1,4 @@
+import { stampIn } from './stamp';
 import { saveOffer } from './offers';
 import 'server-only';
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -181,6 +182,7 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
             must(await sb.from('deals').update({ stage: target }).eq('id', deal.id), 'deal stage');
             ch.did.push(`stage ${deal.stage} → ${target}`); deal.stage = target;
           }
+          if (ch.did.length) await stampIn(sb, deal.id, 'Gmail', String(m.subject || ''));
 
           const wrote = it.attempts > 1 && !!(await sb.from('activities').select('id').eq('deal_id', deal.id).eq('kind', 'Email').eq('occurred_at', new Date(m.date).toISOString()).like('body', 'Gmail: %').limit(1).maybeSingle()).data;
           if ((ch.did.length || kind !== 'other') && !wrote) {
