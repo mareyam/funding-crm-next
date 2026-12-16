@@ -35,7 +35,7 @@ export const parseDay = (s: string) => { const [y, m, d] = String(s).split('-').
 export const monthStart = (now: number) => { const n = new Date(now); return new Date(n.getFullYear(), n.getMonth(), 1).getTime(); };
 
 // ---------- stages and documents ----------
-const BASE_DOCS = ['app', 'bs1', 'bs2', 'bs3', 'dl', 'vc'];
+const BASE_DOCS = ['app', 'bs1', 'bs2', 'bs3', 'bs4', 'dl', 'vc', 'stips'];
 /** Required documents for a product (custom list in settings wins). */
 export function docsFor(S: Pick<State, 'pdocs'> | null, p: string): string[] {
   if (S && S.pdocs && S.pdocs[p]) return S.pdocs[p];
