@@ -20,7 +20,7 @@ export function HomePage() {
   const now = Date.now(), od = deals.filter(h.open), today = h.startDay(now);
   const pipeDeals = deals.filter(d => ['OFR', 'ACC', 'ONA'].includes(d.stage)); const pipe = pipeDeals.reduce((a, d) => a + offerValue(d), 0); const wComm = od.reduce((a, d) => a + h.estComm(d) * h.stage(d.stage).prob, 0);
   const mStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
-  const fundedM = deals.filter(d => d.funding && d.funding.date >= mStart);
+  const fundedM: any[] = C.fundingRowsOf(deals).filter((d: any) => d.funding.date >= mStart); // one row per funding
   const newToday = deals.filter(d => d.created >= today).length + S.leads.filter((l: any) => l.created >= today).length;
   const offersWaiting = od.filter(d => d.stage === 'OFR');
   const missingDocs = od.filter(d => h.missing(d).length && h.sIdx(d.stage) >= h.sIdx('APP'));
@@ -36,7 +36,7 @@ export function HomePage() {
     missingDocs.length && ['/documents', 'a', `${missingDocs.length} applications blocked on documents (${missingDocs.reduce((a, d) => a + h.missing(d).length, 0)} items outstanding).`],
     stl.length && ['/deals', 'r', `${stl.length} open deal${s(stl.length, ' has', 's have')} had no activity for 3+ days.`],
     overdue.length && ['/tasks', 'r', `${overdue.length} task${s(overdue.length, ' is', 's are')} overdue.`],
-    fundedM.length && ['/commissions', 'g', `${fundedM.length} deal${s(fundedM.length, '', 's')} funded this month for ${h.money(fundedM.reduce((a, d) => a + d.funding.amount, 0))}.`],
+    fundedM.length && ['/commissions', 'g', `${fundedM.length} funding${s(fundedM.length, '', 's')} (${C.merchantCount(fundedM)} merchant${s(C.merchantCount(fundedM), '', 's')}) this month for ${h.money(fundedM.reduce((a, d) => a + d.funding.amount, 0))}.`],
   ].filter(Boolean) as [string, string, string][];
 
   const recent = [...deals].sort((a, b) => b.created - a.created).slice(0, 6);
@@ -46,8 +46,8 @@ export function HomePage() {
   const kpis: [string, string | number, string][] = [
     ['Pipeline value', h.short(pipe), pipeDeals.length + ' approved deals not closed'],
     ['New today', newToday, 'deals and leads'],
-    ['Funded this month', h.short(fundedM.reduce((a, d) => a + d.funding.amount, 0)), h.pl(fundedM.length, 'deal')],
-    ['Commission this month', h.money(fundedM.reduce((a, d) => a + d.funding.commission, 0)), 'from funded deals'],
+    ['Funded this month', h.short(fundedM.reduce((a, d) => a + d.funding.amount, 0)), h.pl(fundedM.length, 'funding') + ', ' + h.pl(C.merchantCount(fundedM), 'merchant')],
+    ['Commission this month', h.money(fundedM.reduce((a, d) => a + d.funding.commission, 0)), 'one figure per funding'],
   ];
 
   return (

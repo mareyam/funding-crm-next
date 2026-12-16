@@ -2,6 +2,7 @@
 import 'server-only';
 import { stipFollowup } from './stips';
 import { createClient } from '@supabase/supabase-js';
+import { fundingBookJob } from '@/lib/google/fundingBook';
 import { google, workspaceToken } from '@/lib/google/server';
 import { processInbox } from '@/lib/google/gmailProcess';
 import { runImport, type Source } from '@/lib/google/importer';
@@ -70,6 +71,8 @@ export async function sheetsJob(sb: any, ws: string, stopAt = deadline(240_000))
       out.push({ sheet: src.sheet_name, created: r.created, updated: r.updated, errors: r.errors.length });
     } catch (e) { out.push({ sheet: src.sheet_name, error: (e as Error).message }); }
   }
+  // Funding Book (read only): one CRM funding per row, matched by business + lender + date; unclear rows go to review
+  if (stopAt - Date.now() > 30_000) { try { const fb: any = await fundingBookJob(sb, ws); if (!fb.skipped) out.push({ fundingBook: { added: fb.added, updated: fb.updated, same: fb.same, review: fb.review?.length } }); } catch (e) { out.push({ fundingBook: { error: (e as Error).message } }); } }
   return out;
 }
 

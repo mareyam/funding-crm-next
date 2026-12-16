@@ -89,11 +89,16 @@ export function DealPage({ id }: { id: string }) {
         {m.length && s.type === 'open' && ci >= 1 ? (
           <div className="alert warn"><div><b>Requires additional information</b><div className="t2">{m.length} document{m.length > 1 ? 's' : ''} outstanding</div></div><button className="btn sm" data-act="tab" data-v="documents">View checklist</button></div>
         ) : null}
-        {d.funding ? (
-          <div className="alert good"><div><b>Funded {C.money(d.funding.amount)} by {lname(d.funding.lender)}</b><div className="t2">{C.fdate(d.funding.date)} · commission {C.money(d.funding.commission)} {d.funding.paid ? 'paid' : 'not paid yet'}
-            {d.funding.termCount ? ` · ${d.funding.termCount} ${d.funding.termUnit}, paid ${d.funding.freq} · ${d.funding.type === 'renewal' ? 'Renewal' : 'New deal'}` : ''}
-            {d.funding.renewalDate ? ` · renewal eligible ${C.fdate(Date.parse(d.funding.renewalDate + 'T12:00:00'))}` : ''}
-            {d.funding.markedBy ? ` · marked by ${crm.h.user(d.funding.markedBy).name}${d.funding.markedAt ? ' on ' + C.fdate(d.funding.markedAt) : ''}` : ''}</div></div></div>
+        {C.fundsOf(d).length ? (
+          <div className="alert good"><div style={{ width: '100%' }}>
+            <b>Funded {C.money(C.fundedTotal(d))}{C.fundsOf(d).length > 1 ? ` in ${C.fundsOf(d).length} fundings` : ` by ${lname(d.funding.lender)}`} · commission {C.money(C.commTotal(d))}</b>
+            {C.fundsOf(d).map((f: any) => (
+              <div key={f.id || f.date} className="t2">{lname(f.lender)}: {C.money(f.amount)} at {f.points}% = {C.money(f.commission)} · {C.fdate(f.date)} · {f.paid ? 'paid' : 'not paid yet'}
+                {f.termCount ? ` · ${f.termCount} ${f.termUnit}, paid ${f.freq} · ${f.type === 'renewal' ? 'Renewal' : 'New deal'}` : ''}
+                {f.renewalDate ? ` · renewal eligible ${C.fdate(Date.parse(f.renewalDate + 'T12:00:00'))}` : ''}
+                {f.rep ? ` · rep ${crm.h.user(f.rep).name}` : f.repName ? ` · rep ${f.repName}` : ''}
+                {f.source === 'sheet' ? ' · from Funding Book' : f.markedBy ? ` · marked by ${crm.h.user(f.markedBy).name}${f.markedAt ? ' on ' + C.fdate(f.markedAt) : ''}` : ''}</div>
+            ))}</div></div>
         ) : null}
         <div className="split">
           <div className="grid">

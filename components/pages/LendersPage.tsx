@@ -105,7 +105,7 @@ export function LendersPage() {
     const rows = S.lenders.map((l: any) => {
       const subs = S.deals.flatMap((d: any) => d.subs.filter((s: any) => s.lender === l.id));
       const ap = subs.filter((s: any) => s.status === 'Approved').length, dec = subs.filter((s: any) => s.status === 'Declined').length;
-      const wait = subs.filter((s: any) => ['Submitted', 'In review'].includes(s.status)).length, fd = S.deals.filter((d: any) => d.funding && d.funding.lender === l.id);
+      const wait = subs.filter((s: any) => ['Submitted', 'In review'].includes(s.status)).length, fd = C.fundingRows(S).filter((d: any) => d.funding.lender === l.id); // every funding from this lender
       return { l, n: subs.length, ap, dec, wait, f: fd.length, v: fd.reduce((a: number, d: any) => a + d.funding.amount, 0), c: fd.reduce((a: number, d: any) => a + d.funding.commission, 0) };
     }).sort((a: any, b: any) => b.v - a.v);
     return (

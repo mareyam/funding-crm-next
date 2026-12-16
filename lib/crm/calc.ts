@@ -7,10 +7,10 @@ export const DAY = 864e5;
 
 export type Fin = { revenue?: number | null; adb?: number | null; deposits?: number | null; nsf?: number | null; fico?: number | null; tib?: number | null; positions?: number | null };
 export type Offer = { lender: string; amount: number; points: number; status: string; [k: string]: any };
-export type Funding = { lender: string; amount: number; date: number; points: number; commission: number; paid?: boolean; clawback?: any };
+export type Funding = { id?: string; lender: string; amount: number; date: number; points: number; commission: number; paid?: boolean; clawback?: any; rep?: string; repName?: string; [k: string]: any };
 export type Deal = {
   id: string; business: string; product: string; amount: number; industry?: string; state?: string; stage: string; owner?: string;
-  created: number; source?: string; fin?: Fin; docs: Record<string, any>; offers: Offer[]; funding?: Funding | null; act: { t: number }[]; [k: string]: any;
+  created: number; source?: string; fin?: Fin; docs: Record<string, any>; offers: Offer[]; funding?: Funding | null; fundings?: Funding[]; act: { t: number }[]; [k: string]: any;
 };
 export type Lender = {
   id: string; name: string; products: string[]; minAmt?: number | null; maxAmt?: number | null; minRev: number; minFico: number; minTib: number;
@@ -22,7 +22,7 @@ export type State = { deals: Deal[]; leads: { created: number }[]; lenders: Lend
   team: { id: string }[]; settings: { defPoints?: number; partnerSplit?: number; clawDays?: number; [k: string]: any }; pdocs?: Record<string, string[]>; [k: string]: any };
 
 // ---------- formatting used inside rule text ----------
-export const money = (n: unknown) => '$' + Math.round(+(n as number) || 0).toLocaleString('en-US');
+export const money = (n: unknown) => { const v = Math.round((+(n as number) || 0) * 100) / 100; return (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
 export const short = (n: unknown) => { const v = +(n as number) || 0; return v >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : v >= 1e4 ? '$' + (v / 1e3).toFixed(1) + 'k' : money(v); };
 export const rng = (l: Lender) => (l.maxAmt ? short(l.minAmt) + ' to ' + short(l.maxAmt) : l.minAmt ? short(l.minAmt) + '+' : 'Any');
 export const lstg = (l: Lender) => l.stage || 99;
@@ -50,10 +50,25 @@ export const need = (S: State, d: Deal) => docsFor(S, d.product);
 export const LATE_DOCS = ['dl', 'vc'];
 const lateStage = (S: State, d: Deal) => { const a = sIdx(S, 'ACC'); return a >= 0 && sIdx(S, d.stage) >= a; };
 export const missing = (S: State, d: Deal) => need(S, d).filter((k) => !d.docs[k] && (!LATE_DOCS.includes(k) || lateStage(S, d)));
+// ---------- fundings: a deal can have several (e.g. two lenders on the same merchant) ----------
+export const fundsOf = (d: Deal): Funding[] => (d.fundings?.length ? d.fundings : d.funding ? [d.funding] : []);
+export const fundedTotal = (d: Deal) => fundsOf(d).reduce((a, f) => a + (+f.amount || 0), 0);
+export const commTotal = (d: Deal) => fundsOf(d).reduce((a, f) => a + (+f.commission || 0), 0);
+/** One row per funding, shaped like its deal so per-deal code keeps working: funding = this funding, owner = its rep. */
+export const fundingRowsOf = (deals: Deal[]): Deal[] => deals.flatMap((d) => fundsOf(d).map((f) => ({ ...d, funding: f, fid: f.id || d.id,
+  owner: f.rep || (f.repName ? 'name:' + f.repName : d.owner) })));
+export const fundingRows = (S: State): Deal[] => fundingRowsOf(S.deals);
+/** Team members plus reps named on fundings who have no CRM login (e.g. from the Funding Book). */
+export const repList = (S: State): { id: string; name: string; [k: string]: any }[] => {
+  const extra = [...new Set(S.deals.flatMap((d) => fundsOf(d)).filter((f) => !f.rep && f.repName).map((f) => f.repName as string))];
+  return [...(S.team as any[]), ...extra.map((n) => ({ id: 'name:' + n, name: n, color: '#888' }))];
+};
+/** Merchants (deals) behind a list of funding rows. */
+export const merchantCount = (rows: Deal[]) => new Set(rows.map((r) => r.id)).size;
 /** Requested amount; when the application/sheet gave none, the funded amount or the best offer (never a made-up number). */
 export const dealAmount = (d: Deal): { v: number; from: '' | 'funded' | 'offer' } => {
   if (d.amount > 0) return { v: d.amount, from: '' };
-  if (d.funding?.amount) return { v: d.funding.amount, from: 'funded' };
+  if (fundedTotal(d)) return { v: fundedTotal(d), from: 'funded' };
   const o = d.offers.find((x) => x.status === 'Accepted') || [...d.offers].filter((x) => x.status === 'Pending').sort((a, b) => b.amount - a.amount)[0];
   return o?.amount ? { v: o.amount, from: 'offer' } : { v: 0, from: '' };
 };
@@ -66,7 +81,7 @@ export const monthLabel = (k: string) => { const [y, m] = k.split('-'); return n
 /** Submission date: the sheet's date for imported deals (first lender line), else the day the deal was created. */
 export const dealDate = (d: Deal) => { const subs = ((d as any).subs || []).map((s: any) => s.date).filter((t: number) => t > 0); return subs.length ? Math.min(...subs) : d.created; };
 /** Every date a deal was worked: submitted, lender lines, offers, stage changes, funding. */
-export const workDates = (d: Deal): number[] => [dealDate(d), ...((d as any).subs || []).map((s: any) => s.date), ...d.offers.map((o: any) => o.date), d.funding?.date || 0,
+export const workDates = (d: Deal): number[] => [dealDate(d), ...((d as any).subs || []).map((s: any) => s.date), ...d.offers.map((o: any) => o.date), ...fundsOf(d).map((f) => f.date || 0),
   ...Object.values(((d as any).stageDates || {}) as Record<string, string>).map((v) => Date.parse(v))].filter((t) => t > 0);
 /** Was the file worked in month k (e.g. "2026-12")? */
 export const inMonth = (d: Deal, k: string) => !k || workDates(d).some((t) => monthKey(t) === k);
@@ -142,7 +157,7 @@ export const bestOffer = (d: Deal) => d.offers.find((o) => o.status === 'Accepte
 export const commission = (amount: number, points: number) => Math.round((amount * points) / 100);
 /** Earned commission if funded; else from the best offer; else the deal amount at the default points (5). */
 export function estComm(S: State, d: Deal) {
-  if (d.funding) return d.funding.commission;
+  if (fundsOf(d).length) return commTotal(d);
   const o = bestOffer(d);
   return o ? commission(o.amount, o.points) : Math.round((d.amount * (S.settings.defPoints || 5)) / 100);
 }
@@ -158,7 +173,7 @@ export function fundingFor(S: State, d: Deal, now = Date.now()): Funding {
 // ---------- dashboard figures ----------
 export function homeFigures(S: State, now = Date.now()) {
   const od = S.deals.filter((d) => isOpen(S, d)), today = startDay(now), ms = monthStart(now);
-  const fundedM = S.deals.filter((d) => d.funding && d.funding.date >= ms);
+  const fundedM = fundingRows(S).filter((d) => d.funding!.date >= ms);
   const offersWaiting = od.filter((d) => d.stage === 'OFR');
   const missingDocs = od.filter((d) => missing(S, d).length && sIdx(S, d.stage) >= sIdx(S, 'APP'));
   return {
@@ -166,7 +181,7 @@ export function homeFigures(S: State, now = Date.now()) {
     pipeline: od.reduce((a, d) => a + d.amount, 0),
     weightedCommission: od.reduce((a, d) => a + weightedComm(S, d), 0),
     newToday: S.deals.filter((d) => d.created >= today).length + S.leads.filter((l) => l.created >= today).length,
-    fundedThisMonth: fundedM.length,
+    fundedThisMonth: fundedM.length, fundedMerchantsThisMonth: merchantCount(fundedM),
     fundedAmountThisMonth: fundedM.reduce((a, d) => a + d.funding!.amount, 0),
     commissionThisMonth: fundedM.reduce((a, d) => a + d.funding!.commission, 0),
     offersWaiting: offersWaiting.length,
@@ -181,7 +196,7 @@ export function homeFigures(S: State, now = Date.now()) {
 
 export function commissionFigures(S: State, now = Date.now()) {
   const n = new Date(now);
-  const fd = S.deals.filter((d) => d.funding).sort((a, b) => b.funding!.date - a.funding!.date);
+  const fd = fundingRows(S).sort((a, b) => b.funding!.date - a.funding!.date);
   const mStart = new Date(n.getFullYear(), n.getMonth(), 1).getTime(), qStart = new Date(n.getFullYear(), Math.floor(n.getMonth() / 3) * 3, 1).getTime(), yStart = new Date(n.getFullYear(), 0, 1).getTime();
   const sum = <T,>(arr: T[], f: (x: T) => number) => arr.reduce((a, d) => a + f(d), 0), cm = (d: Deal) => d.funding!.commission;
   const ps = (S.settings.partnerSplit as number) / 100, part = (d: Deal) => d.source === 'Referral partner';
@@ -206,7 +221,7 @@ export function commissionFigures(S: State, now = Date.now()) {
       const g = estComm(S, d), sp = part(d) ? Math.round(g * ps) : 0;
       return { id: d.id, gross: g, split: sp, net: g - sp };
     }),
-    clawbackWatch: S.deals.filter((d) => d.funding && !d.funding.clawback && now - d.funding.date < (S.settings.clawDays as number) * DAY).length,
+    clawbackWatch: fundingRows(S).filter((d) => !d.funding!.clawback && now - d.funding!.date < (S.settings.clawDays as number) * DAY).length,
   };
 }
 

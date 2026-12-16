@@ -20,9 +20,9 @@ export function MarketingPage() {
   const now = Date.now(), d30 = now - 30 * DAY, spend = S.ads.reduce((a: number, x: any) => a + (+x.spend || 0), 0);
   const L30 = S.leads.filter((l: any) => l.created >= d30).length + S.deals.filter((d: any) => d.created >= d30).length;
   const A30 = S.deals.filter((d: any) => d.created >= d30).length;
-  const F30 = S.deals.filter((d: any) => d.funding && d.funding.date >= d30), C30 = F30.reduce((a: number, d: any) => a + d.funding.commission, 0);
+  const F30 = C.fundingRows(S).filter((d: any) => d.funding.date >= d30), C30 = F30.reduce((a: number, d: any) => a + d.funding.commission, 0);
   const srcRows = SOURCES.map((s) => {
-    const ls = S.leads.filter((l: any) => l.source === s), ds = S.deals.filter((d: any) => d.source === s), sub = ds.filter((d: any) => d.subs.length), fd = ds.filter((d: any) => d.funding);
+    const ls = S.leads.filter((l: any) => l.source === s), ds = S.deals.filter((d: any) => d.source === s), sub = ds.filter((d: any) => d.subs.length), fd = C.fundingRowsOf(ds);
     const sp = S.ads.filter((a: any) => a.source === s).reduce((a: number, x: any) => a + (+x.spend || 0), 0), cm = fd.reduce((a: number, d: any) => a + d.funding.commission, 0);
     return { s, l: ls.length + ds.length, a: ds.length, sub: sub.length, f: fd.length, v: fd.reduce((a: number, d: any) => a + d.funding.amount, 0), cm, sp };
   }).filter((x) => x.l);

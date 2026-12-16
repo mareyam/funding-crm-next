@@ -150,7 +150,9 @@ const bestOffer=d=>d.offers.find(o=>o.status==='Accepted')||[...d.offers].filter
 const estComm=d=>{if(d.funding)return d.funding.commission;const o=bestOffer(d);return o?Math.round(o.amount*o.points/100):Math.round(d.amount*(S.settings.defPoints||5)/100)};
 const audit=text=>{if(!S.audit)S.audit=[];S.audit.unshift({t:Date.now(),by:S.settings.user,text});if(S.audit.length>800)S.audit.length=800};
 const log=(d,type,text)=>{d.act.unshift({t:Date.now(),type,by:S.settings.user,text});d.updated=Date.now();audit(d.id+' '+d.business+': '+text)};
-function setStage(d,id,why){if(!d||d.stage===id)return;const from=stage(d.stage).name;d.stage=id;if(id==='FND'&&!d.funding){if(d._funding)d.funding=d._funding;else{const o=d.offers.find(x=>x.status==='Accepted')||d.offers.filter(x=>x.status==='Pending').sort((x,y)=>y.amount-x.amount)[0];const pts=o?o.points:S.settings.defPoints,amt=o?o.amount:d.amount;if(o)o.status='Accepted';d.funding={lender:o?o.lender:(d.subs[0]||{}).lender||'',amount:amt,date:Date.now(),points:pts,commission:Math.round(amt*pts/100),paid:false}}}else if(id!=='FND'&&d.funding){d._funding=d.funding;d.funding=null}log(d,'Stage','Moved from '+from+' to '+stage(id).name+(why?' ('+why+')':''));if(typeof hook==='function')hook('deal.stage_changed',{d});
+// the funding a button points at (data-f = funding code); a deal can have several
+const fundOf=(d,a)=>(a&&a.dataset&&a.dataset.f&&(d.fundings||[]).find(f=>(f.id||d.id)===a.dataset.f))||d.funding;
+function setStage(d,id,why){if(!d||d.stage===id)return;const from=stage(d.stage).name;d.stage=id;log(d,'Stage','Moved from '+from+' to '+stage(id).name+(why?' ('+why+')':''));if(typeof hook==='function')hook('deal.stage_changed',{d});
   if(typeof fire==='function'){if(id==='DOC')fire('deal.docs_pending',{d});if(id==='RDY')fire('deal.ready',{d});if(id==='FND')fire('deal.funded',{d})}}
 function autoAdvance(d){const i=sIdx(d.stage);if(!missing(d).length&&i<sIdx('RDY'))setStage(d,'RDY','all documents received');else if(i<sIdx('APP')&&d.docs.app)setStage(d,'APP','application received');else if(missing(d).length&&d.stage==='APP'&&need(d).some(k=>d.docs[k]&&k!=='app'))setStage(d,'DOC','documents coming in')}
 
@@ -487,8 +489,9 @@ function fundForm(d){const o=d.offers.find(o=>o.status==='Accepted')||bestOffer(
   async v=>{toast('Saving funding…');let j;try{const r=await fetch('/api/deals/fund',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({deal:d.id,lender:v.lender,amount:+v.amount,date:v.date,points:+v.points,termCount:+v.term,termUnit:v.unit,freq:v.freq,type:v.type})});j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not save the funding.')}catch(e){toast(e.message);return}
     // keep this page in step with what the server saved (so the next save writes the same values)
     if(o)o.status='Accepted';d.offers.forEach(x=>{if(x!==o&&x.status==='Pending')x.status='Declined'});
-    d.funding={...((j.history||[]).length?{history:j.history}:{}),lender:v.lender,amount:+v.amount,date:parseDay(v.date),points:+v.points,commission:Math.round(+v.amount*+v.points/100),paid:false,termCount:+v.term,termUnit:v.unit,freq:v.freq,type:v.type,renewalDate:j.renewal_date,markedBy:S.settings.user,markedAt:Date.now()};
-    d.stage='FND';d.stageLock=true;d.tags=j.tags||d.tags||[];rerender();toast('Funded. Renewal eligible '+j.renewal_date+'. Commission '+money(d.funding.commission))},'Mark Funded')}
+    const nf={id:j.code,lender:v.lender,amount:+v.amount,date:parseDay(v.date),points:+v.points,commission:+j.commission||Math.round(+v.amount*+v.points)/100,paid:false,termCount:+v.term,termUnit:v.unit,freq:v.freq,type:v.type,renewalDate:j.renewal_date,markedBy:S.settings.user,markedAt:Date.now(),rep:d.owner||'',source:'manual'};
+    d.fundings=(d.fundings&&d.fundings.length?d.fundings:d.funding?[d.funding]:[]).filter(f=>(f.id||d.id)!==j.code).concat(nf).sort((x,y)=>x.date-y.date);d.funding=d.fundings[d.fundings.length-1];
+    d.stage='FND';d.stageLock=true;d.tags=j.tags||d.tags||[];rerender();toast('Funding added. Renewal eligible '+j.renewal_date+'. Commission '+money(nf.commission))},'Mark Funded')}
 function taskForm(dealId){modal('New task',F('title','Task',(dealId?'Follow up with '+deal(dealId).contact.name.split(' ')[0]:''),'text','required wide')+FS('deal','Deal',[['','No deal'],...S.deals.filter(open).map(d=>[d.id,d.business+' ('+d.id+')'])],dealId||'')+F('due','Due',localISO(Date.now()+DAY),'date','required')+FS('owner','Owner',teamOpts(),dealId?deal(dealId).owner:S.settings.user),
   v=>{S.tasks.push({id:uid('t'),title:v.title,deal:v.deal,due:v.due,owner:v.owner,done:false,created:Date.now()});rerender();toast('Task added')})}
 function memberForm(u){const isNew=!u;u=u||{color:'#1f4fd1'};modal(isNew?'Add team member':'Edit team member',F('name','Name',u.name||'','text','required')+F('color','Colour',u.color,'color')+(isNew||S.team.length<2?'':`<label class="w"><button type="button" class="btn" data-act="del-member" data-id="${esc(u.id)}" style="align-self:flex-start;color:var(--bad)">Remove member</button></label>`),v=>{u.name=v.name;u.color=v.color;if(isNew){u.id=uid('u');S.team.push(u)}rerender()})}
@@ -1127,9 +1130,9 @@ Object.assign(ACT2,{'hist-f':a=>{histF=a.dataset.v;render()},
   'up-copy':(a,d)=>copy(location.href.split('#')[0]+'#up-'+d.id),
   'len-tab':a=>{lenTab=a.dataset.v;render()},'len-stage':a=>{lenStage=a.dataset.v;rerender()},'cm-tab':a=>{cmTab=a.dataset.v;render()},
   scope:a=>{mine=a.dataset.v==='1';if(!mine&&DF.owner===S.settings.user)DF.owner='';render()},
-  'cb-risk':(a,d)=>{d.funding.risk=!d.funding.risk;log(d,'Commission',d.funding.risk?'Flagged as clawback risk':'Clawback risk flag cleared');rerender()},
-  'cb-claw':(a,d)=>confirmBox('Mark '+d.business+' as clawed back?','This records that the lender took back '+money(d.funding.commission)+' in commission.','Mark clawed back',()=>{d.funding.clawback=true;log(d,'Commission','Commission clawed back: '+money(d.funding.commission));rerender()}),
-  'cb-undo':(a,d)=>{d.funding.clawback=false;log(d,'Commission','Clawback undone');rerender()},
+  'cb-risk':(a,d)=>{const F=fundOf(d,a);F.risk=!F.risk;log(d,'Commission',F.risk?'Flagged as clawback risk':'Clawback risk flag cleared');rerender()},
+  'cb-claw':(a,d)=>{const F=fundOf(d,a);confirmBox('Mark '+d.business+' as clawed back?','This records that the lender took back '+money(F.commission)+' in commission.','Mark clawed back',()=>{F.clawback=true;log(d,'Commission','Commission clawed back: '+money(F.commission));rerender()})},
+  'cb-undo':(a,d)=>{fundOf(d,a).clawback=false;log(d,'Commission','Clawback undone');rerender()},
   'dial-ans':a=>{const j=+a.dataset.v,i=dial.i,ls=dial.q.slice(i,i+j);ls.forEach(c=>S.calls.unshift({id:uid('k'),t:Date.now(),kind:c.kind,id:c.id,name:c.name,phone:c.phone,biz:c.biz,outcome:'No answer',dur:Math.max(5,Math.round((Date.now()-dial.t0)/1e3)),by:S.settings.user,notes:'Parallel line'}));dial.q.splice(i,j);dial.t0=Date.now();rerender();dialTick();toast(j+' line'+(j>1?'s':'')+' logged as No answer')},
   'ds-day':a=>{const v=+a.dataset.v,ds=S.dialSet;ds.days=ds.days.includes(v)?ds.days.filter(x=>x!==v):[...ds.days,v].sort();rerender()},
   'num-add':()=>modal('Add outbound number',F('num','Phone number','','tel','required')+F('label','Label','Main line')+FS('state','State, for local presence',[['','None'],...STATES.map(x=>[x,x])],''),v=>{S.numbers.push({id:uid('n'),num:v.num,label:v.label,state:v.state,def:!S.numbers.length});rerender()}),
@@ -1208,10 +1211,10 @@ function act(a,e){const k=a.dataset.act,id=a.dataset.id,d=id&&deal(id);
   'del-lender':()=>{S.lenders=S.lenders.filter(l=>l.id!==id);closeModal();rerender();toast('Lender removed')},
   'del-member':()=>{S.team=S.team.filter(u=>u.id!==id);if(S.settings.user===id)S.settings.user=S.team[0].id;closeModal();rerender()},
   'lender-active':()=>{const l=S.lenders.find(x=>x.id===id);l.active=l.active===false;rerender()},
-  paid:()=>{d.funding.paid=!d.funding.paid;rerender()},
+  paid:()=>{const F=fundOf(d,a);F.paid=!F.paid;rerender()},
   'fit-open':()=>{fitDeal=id;render();scrollTo(0,0)},'fit-back':()=>{fitDeal='';render()},
   'export-csv':()=>download('funding-crm-deals.csv',csv([['ID','Business','Stage','Product','Amount','Industry','City','State','Contact','Phone','Email','Source','Owner','Created','Missing docs','Est. commission'],...S.deals.map(d=>[d.id,d.business,stage(d.stage).name,d.product,d.amount,d.industry,d.city,d.state,d.contact.name,d.contact.phone,d.contact.email,d.source,user(d.owner).name,localISO(d.created),missing(d).length,estComm(d)])]),'text/csv'),
-  'export-comm':()=>download('funding-crm-commissions.csv',csv([['Deal','Business','Lender','Funded','Amount','Points','Commission','Rep','Paid'],...S.deals.filter(d=>d.funding).map(d=>[d.id,d.business,lender(d.funding.lender).name,localISO(d.funding.date),d.funding.amount,d.funding.points,d.funding.commission,user(d.owner).name,d.funding.paid?'Yes':'No'])]),'text/csv'),
+  'export-comm':()=>download('funding-crm-commissions.csv',csv([['Deal','Business','Lender','Funded','Amount','Points','Commission','Rep','Paid'],...S.deals.flatMap(d=>(d.fundings&&d.fundings.length?d.fundings:d.funding?[d.funding]:[]).map(f=>[d.id,d.business,lender(f.lender).name,localISO(f.date),f.amount,f.points,f.commission,f.rep?user(f.rep).name:(f.repName||user(d.owner).name),f.paid?'Yes':'No']))]),'text/csv'),
   'export-json':()=>{S.lastBackup=Date.now();save();download('funding-crm-backup-'+localISO(Date.now())+'.json',JSON.stringify(S),'application/json')},
   'copy-json':()=>{S.lastBackup=Date.now();save();copy(JSON.stringify(S))},
   'import-json':()=>{filePurpose={import:1};const p=$('#filepick');p.value='';p.click()},

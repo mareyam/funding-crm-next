@@ -49,10 +49,11 @@ export async function runAutomations(sb: Sb, ws: string, now = Date.now()) {
   // The funding itself and its history are never changed here, except the renewal_moved_at mark.
   if (wf('renew')?.active) {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(now));
-    const { data: funds } = await sb.from('fundings').select('id, funded_at, renewal_date, renewal_moved_at, deal_id, deals!inner(id, code, business, owner_id, contact_name, stage)').eq('workspace_id', ws);
+    const { data: funds } = await sb.from('fundings').select('id, funded_at, renewal_date, renewal_moved_at, deal_id, lenders(name), deals!inner(id, code, business, owner_id, contact_name, stage)').eq('workspace_id', ws);
     for (const f of (funds || []) as any[]) {
       const d = f.deals;
       if (!d) continue;
+      f.lname = f.lenders?.name || '';
       if (!f.renewal_date) {
         const due = (Date.parse(f.funded_at) || now) + 120 * DAY;
         if (await made('renew', `wf:renew:${d.id}`, { title: `Renewal check-in with ${first(d.contact_name)} (${d.business})`.slice(0, 300), due_date: day(due) }, d, `Task due ${day(due)}`)) out.renewalTasks++;
@@ -64,10 +65,11 @@ export async function runAutomations(sb: Sb, ws: string, now = Date.now()) {
         if (r.error) throw new Error(`Renewals: ${r.error.message}`);
         await sb.from('activities').insert({ workspace_id: ws, deal_id: d.id, kind: 'Stage', body: `Moved to Renewals: 50% of the funding term reached (${f.renewal_date})`, extra: { by: '' } });
       }
-      const title = `Renewal eligible: call ${first(d.contact_name)} (${d.business})`.slice(0, 300);
-      const { data: open } = await sb.from('tasks').select('id').eq('workspace_id', ws).eq('deal_id', d.id).eq('done', false).like('code', 'wf:renew:%').limit(1);
-      if (open?.length) await sb.from('tasks').update({ title, due_date: today }).eq('id', open[0].id);
-      else if (await made('renew', `wf:renew:${d.id}:${day(Date.parse(f.funded_at) || now)}`, { title, due_date: today }, d, 'Renewal eligible today')) out.renewalTasks++;
+      const title = `Renewal eligible: call ${first(d.contact_name)} (${d.business}${f.lname ? ', ' + f.lname : ''})`.slice(0, 300);
+      // one task per funding; an older open check-in task on the deal (code wf:renew:<deal>) is reused instead of copied
+      const { data: open } = await sb.from('tasks').select('id').eq('workspace_id', ws).eq('deal_id', d.id).eq('done', false).eq('code', `wf:renew:${d.id}`).limit(1);
+      if (open?.length) await sb.from('tasks').update({ title, due_date: today, code: `wf:renew:${d.id}:${f.id}` }).eq('id', open[0].id);
+      else if (await made('renew', `wf:renew:${d.id}:${f.id}`, { title, due_date: today }, d, 'Renewal eligible today')) out.renewalTasks++;
       await sb.from('fundings').update({ renewal_moved_at: new Date(now).toISOString() }).eq('id', f.id);
     }
   }

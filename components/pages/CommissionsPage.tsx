@@ -27,7 +27,10 @@ export function CommissionsPage() {
   const now = Date.now();
   const lname = (id: string) => (S.lenders.find((l: any) => l.id === id) || { name: 'Unknown lender' }).name;
   const dealLink = (d: any) => <Link href={`/deals/${encodeURIComponent(d.id)}`} className="t1">{d.business}</Link>;
-  const clawCount = S.deals.filter((d: any) => d.funding && !d.funding.clawback && now - d.funding.date < S.settings.clawDays * C.DAY).length;
+  // one row per funding (a merchant can have several, e.g. two lenders)
+  const rows: any[] = C.fundingRows(S);
+  const repCell = (id: string) => (String(id || '').startsWith('name:') ? <span className="t2">{id.slice(5)}</span> : <Av crm={crm} id={id} />);
+  const clawCount = rows.filter((d: any) => !d.funding.clawback && now - d.funding.date < S.settings.clawDays * C.DAY).length;
   const tabs = (
     <div className="tabs">
       {([['overview', 'Overview'], ['bydeal', 'By deal'], ['direct', 'Direct vs. marketplace'], ['claw', 'Clawback watch', clawCount]] as [Tab, string, number?][]).map(([k, l, c]) => (
@@ -38,7 +41,7 @@ export function CommissionsPage() {
 
   if (tab === 'overview') {
     const n = new Date(now);
-    const fd = S.deals.filter((d: any) => d.funding).sort((a: any, b: any) => b.funding.date - a.funding.date);
+    const fd = [...rows].sort((a: any, b: any) => b.funding.date - a.funding.date);
     const mStart = new Date(n.getFullYear(), n.getMonth(), 1).getTime(), qStart = new Date(n.getFullYear(), Math.floor(n.getMonth() / 3) * 3, 1).getTime(), yStart = new Date(n.getFullYear(), 0, 1).getTime();
     const sum = (arr: any[], f: (d: any) => number) => arr.reduce((a, d) => a + f(d), 0), cm = (d: any) => d.funding.commission;
     const inOffers = S.deals.filter((d: any) => d.stage === 'OFR').reduce((a: number, d: any) => a + C.estComm(S, d), 0);
@@ -50,7 +53,7 @@ export function CommissionsPage() {
       months.push({ l: s.toLocaleDateString('en-US', { month: 'short' }), c: sum(ds, cm) });
     }
     const mx = Math.max(1, ...months.map((m) => m.c));
-    const reps = S.team.map((u: any) => ({ u, e: sum(fd.filter((d: any) => d.owner === u.id && d.funding.date >= yStart), cm), p: sum(S.deals.filter((d: any) => C.isOpen(S, d) && d.owner === u.id), (d) => C.weightedComm(S, d)) }))
+    const reps = C.repList(S).map((u: any) => ({ u, e: sum(fd.filter((d: any) => d.owner === u.id && d.funding.date >= yStart), cm), p: sum(S.deals.filter((d: any) => C.isOpen(S, d) && d.owner === u.id), (d) => C.weightedComm(S, d)) }))
       .sort((a: any, b: any) => b.e - a.e);
     const lend = S.lenders.map((l: any) => ({ l, v: sum(fd.filter((d: any) => d.funding.lender === l.id), cm) })).filter((x: any) => x.v).sort((a: any, b: any) => b.v - a.v);
     const lmx = Math.max(1, ...lend.map((x: any) => x.v));
@@ -59,12 +62,12 @@ export function CommissionsPage() {
       <main className="view">
         <PageHead crumb="Work" title="Commissions" sub="Every figure is calculated from the deal and offer records." extra={tabs}
           actions={<button className="btn" data-act="export-comm">Export CSV</button>} />
-        <Kpis items={[['Earned this month', C.money(sum(mFd, cm)), mFd.length + ' funded deals'], ['Earned this quarter', C.money(sum(qFd, cm)), C.money(sum(qFd, (d) => d.funding.amount)) + ' funded'],
-          ['Unpaid', C.money(sum(unpaid, cm)), unpaid.length + ' deals waiting on lender payout'], ['In open offers', C.money(inOffers), C.money(pipeEst) + ' probability-weighted pipeline']]} />
+        <Kpis items={[['Earned this month', C.money(sum(mFd, cm)), mFd.length + ' fundings, ' + C.merchantCount(mFd) + ' merchants'], ['Earned this quarter', C.money(sum(qFd, cm)), C.money(sum(qFd, (d) => d.funding.amount)) + ' funded'],
+          ['Unpaid', C.money(sum(unpaid, cm)), unpaid.length + ' fundings waiting on lender payout'], ['In open offers', C.money(inOffers), C.money(pipeEst) + ' probability-weighted pipeline']]} />
         <div className="grid g3" style={{ marginBottom: 14 }}>
           <div className="card"><h2 style={{ marginBottom: 10 }}>By rep, this year</h2>
             <div className="list">{reps.map((r: any) => (
-              <div key={r.u.id}><Av crm={crm} id={r.u.id} /><div style={{ flex: 1 }}><div className="t1">{r.u.name}</div><div className="t2">{C.money(r.p)} weighted in pipeline</div></div><b>{C.money(r.e)}</b></div>
+              <div key={r.u.id}>{repCell(r.u.id)}<div style={{ flex: 1 }}><div className="t1">{r.u.name}</div><div className="t2">{C.money(r.p)} weighted in pipeline</div></div><b>{C.money(r.e)}</b></div>
             ))}</div>
           </div>
           <div className="card"><h2 style={{ marginBottom: 10 }}>By lender</h2>
@@ -81,17 +84,17 @@ export function CommissionsPage() {
             <thead><tr><th>Deal</th><th>Lender</th><th>Funded</th><th className="num">Amount</th><th className="num">Points</th><th className="num">Commission</th><th>Rep</th><th>Paid</th></tr></thead>
             <tbody>
               {fd.length ? fd.map((d: any) => (
-                <tr key={d.id}>
+                <tr key={d.fid}>
                   <td>{dealLink(d)}<div className="t2">{d.id}</div></td>
                   <td>{lname(d.funding.lender)}</td>
                   <td className="t2">{fdate(d.funding.date)}</td>
                   <td className="num">{C.money(d.funding.amount)}</td>
                   <td className="num">{d.funding.points}%</td>
                   <td className="num"><b>{C.money(d.funding.commission)}</b></td>
-                  <td><Av crm={crm} id={d.owner} /></td>
-                  <td><button className={'check' + (d.funding.paid ? ' on' : '')} data-act="paid" data-id={d.id} aria-label="Paid">{d.funding.paid ? '✓' : ''}</button></td>
+                  <td>{repCell(d.owner)}</td>
+                  <td><button className={'check' + (d.funding.paid ? ' on' : '')} data-act="paid" data-id={d.id} data-f={d.fid} aria-label="Paid">{d.funding.paid ? '✓' : ''}</button></td>
                 </tr>
-              )) : <tr><td colSpan={8} className="empty">No funded deals yet.</td></tr>}
+              )) : <tr><td colSpan={8} className="empty">No fundings yet.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -136,7 +139,7 @@ export function CommissionsPage() {
   }
 
   if (tab === 'direct') {
-    const fd = S.deals.filter((d: any) => d.funding && !d.funding.clawback);
+    const fd = rows.filter((d: any) => !d.funding.clawback);
     const grp: [string, string, any[]][] = [['Direct', 'Deals you sourced yourself', fd.filter((d: any) => !part(d))],
       ['Marketplace / partner-sourced', 'Deals from referral partners. Partner split: ' + S.settings.partnerSplit + '%', fd.filter(part)]];
     return (
@@ -165,21 +168,21 @@ export function CommissionsPage() {
     );
   }
 
-  const cd = S.settings.clawDays, ds = S.deals.filter((d: any) => d.funding && now - d.funding.date < cd * C.DAY).sort((a: any, b: any) => a.funding.date - b.funding.date);
+  const cd = S.settings.clawDays, ds = rows.filter((d: any) => now - d.funding.date < cd * C.DAY).sort((a: any, b: any) => a.funding.date - b.funding.date);
   const live = ds.filter((d: any) => !d.funding.clawback), risky = live.filter((d: any) => d.funding.risk);
   return (
     <main className="view">
       {head}
-      <Kpis items={[['Commission inside the window', C.money(live.reduce((a: number, d: any) => a + d.funding.commission, 0)), pl(live.length, 'deal')],
+      <Kpis items={[['Commission inside the window', C.money(live.reduce((a: number, d: any) => a + d.funding.commission, 0)), pl(live.length, 'funding')],
         ['Flagged at risk', risky.length, C.money(risky.reduce((a: number, d: any) => a + d.funding.commission, 0)) + ' exposed'],
-        ['Clawed back', C.money(S.deals.filter((d: any) => d.funding && d.funding.clawback).reduce((a: number, d: any) => a + d.funding.commission, 0)), 'all time'],
+        ['Clawed back', C.money(rows.filter((d: any) => d.funding.clawback).reduce((a: number, d: any) => a + d.funding.commission, 0)), 'all time'],
         ['Clawback window', cd + ' days', 'after funding']]} />
       <div className="tw">
         <table className="stack">
           <thead><tr><th>Deal</th><th>Lender</th><th>Funded</th><th className="num">Days left</th><th className="num">Commission</th><th>Status</th><th></th></tr></thead>
           <tbody>
             {ds.length ? ds.map((d: any) => (
-              <tr key={d.id}>
+              <tr key={d.fid}>
                 <td>{dealLink(d)}</td>
                 <td>{lname(d.funding.lender)}</td>
                 <td className="t2">{fdate(d.funding.date)}</td>
@@ -187,8 +190,8 @@ export function CommissionsPage() {
                 <td className="num">{C.money(d.funding.commission)}</td>
                 <td>{d.funding.clawback ? <span className="badge b-bad">Clawed back</span> : d.funding.risk ? <span className="badge b-warn">At risk</span> : <span className="badge b-good">Performing</span>}</td>
                 <td><div className="row" style={{ flexWrap: 'nowrap' }}>
-                  {d.funding.clawback ? <button className="btn sm" data-act="cb-undo" data-id={d.id}>Undo</button>
-                    : <><button className="btn sm" data-act="cb-risk" data-id={d.id}>{d.funding.risk ? 'Clear flag' : 'Flag at risk'}</button><button className="btn sm" data-act="cb-claw" data-id={d.id} style={{ color: 'var(--bad)' }}>Clawed back</button></>}
+                  {d.funding.clawback ? <button className="btn sm" data-act="cb-undo" data-id={d.id} data-f={d.fid}>Undo</button>
+                    : <><button className="btn sm" data-act="cb-risk" data-id={d.id} data-f={d.fid}>{d.funding.risk ? 'Clear flag' : 'Flag at risk'}</button><button className="btn sm" data-act="cb-claw" data-id={d.id} data-f={d.fid} style={{ color: 'var(--bad)' }}>Clawed back</button></>}
                 </div></td>
               </tr>
             )) : <tr><td colSpan={7} className="empty">No deals inside the clawback window.</td></tr>}

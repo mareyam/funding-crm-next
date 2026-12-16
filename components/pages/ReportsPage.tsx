@@ -17,26 +17,27 @@ export function ReportsPage() {
   // monthly report per rep: files worked, submitted, approvals, offers, fundings in the picked month
   const inM = (t: number) => !!t && (!month || C.monthKey(t) === month);
   const live = S.deals.filter((d: any) => !C.isArchived(d));
-  const reps = [...S.team, { id: '', name: 'No owner' }].map((u: any) => {
+  const fRows = C.fundingRowsOf(live);
+  const reps = [...C.repList(S), { id: '', name: 'No owner' }].map((u: any) => {
     const ds = live.filter((d: any) => (d.owner || '') === u.id);
     const worked = ds.filter((d: any) => C.inMonth(d, month));
     const subs = ds.flatMap((d: any) => (d.subs || []).filter((s: any) => inM(s.date)));
     const appr = ds.flatMap((d: any) => (d.subs || []).filter((s: any) => s.status === 'Approved' && inM(s.date)));
     const offs = ds.flatMap((d: any) => d.offers.filter((o: any) => inM(o.date)));
-    const fund = ds.filter((d: any) => d.funding && inM(d.funding.date));
+    const fund = fRows.filter((d: any) => (d.owner || '') === u.id && inM(d.funding.date)); // each funding counts for its own rep
     return { u, files: worked.length, newFiles: ds.filter((d: any) => inM(C.dealDate(d))).length, subs: subs.length, appr: appr.length, offers: offs.length,
-      funded: fund.length, vol: fund.reduce((a: number, d: any) => a + d.funding.amount, 0), comm: fund.reduce((a: number, d: any) => a + (d.funding.commission || 0), 0) };
+      funded: fund.length, merchants: C.merchantCount(fund), vol: fund.reduce((a: number, d: any) => a + d.funding.amount, 0), comm: fund.reduce((a: number, d: any) => a + (d.funding.commission || 0), 0) };
   }).filter((r: any) => r.files || r.subs || r.funded);
   const csv = () => C.downloadCsv(`rep-report-${month || 'all'}.csv`, [
-    ['Month', 'Rep', 'Files worked', 'New files', 'Lender submissions', 'Approvals', 'Offers', 'Funded deals', 'Funded volume', 'Commission'],
-    ...reps.map((r: any) => [month ? C.monthLabel(month) : 'All', r.u.name, r.files, r.newFiles, r.subs, r.appr, r.offers, r.funded, Math.round(r.vol), Math.round(r.comm)]),
-    ['', 'Files', '', '', '', '', '', '', '', ''],
-    ['Deal', 'Business', 'Owner', 'Stage', 'Submitted', 'Lenders', 'Approvals', 'Best offer', 'Funded', ''],
+    ['Month', 'Rep', 'Files worked', 'New files', 'Lender submissions', 'Approvals', 'Offers', 'Fundings', 'Merchants funded', 'Funded volume', 'Commission'],
+    ...reps.map((r: any) => [month ? C.monthLabel(month) : 'All', r.u.name, r.files, r.newFiles, r.subs, r.appr, r.offers, r.funded, r.merchants, Math.round(r.vol), Math.round(r.comm * 100) / 100]),
+    ['', 'Files', '', '', '', '', '', '', '', '', ''],
+    ['Deal', 'Business', 'Owner', 'Stage', 'Submitted', 'Lenders', 'Approvals', 'Best offer', 'Funded', 'Fundings'],
     ...live.filter((d: any) => C.inMonth(d, month)).map((d: any) => [d.id, d.business, (S.team.find((u: any) => u.id === d.owner) || { name: '' }).name, C.stage(S, d.stage).name,
       C.fdate(C.dealDate(d)), (d.subs || []).length, (d.subs || []).filter((s: any) => s.status === 'Approved').length,
-      Math.max(0, ...d.offers.map((o: any) => o.amount || 0)) || '', d.funding ? Math.round(d.funding.amount) : '', '']),
+      Math.max(0, ...d.offers.map((o: any) => o.amount || 0)) || '', C.fundedTotal(d) || '', C.fundsOf(d).length || '']),
   ]);
-  const fd = S.deals.filter((d: any) => d.funding), now = new Date();
+  const fd = C.fundingRows(S), now = new Date();
   const months: { l: string; v: number; n: number }[] = [];
   for (let i = 5; i >= 0; i--) {
     const s = new Date(now.getFullYear(), now.getMonth() - i, 1), e = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
@@ -49,15 +50,15 @@ export function ReportsPage() {
     return { l, n: subs.length, ap, f: f.length, v: f.reduce((a: number, d: any) => a + d.funding.amount, 0) };
   }).filter((x: any) => x.n).sort((a: any, b: any) => b.v - a.v);
   const src = SOURCES.map((s) => {
-    const ds = S.deals.filter((d: any) => d.source === s), f = ds.filter((d: any) => d.funding);
+    const ds = S.deals.filter((d: any) => d.source === s), f = C.fundingRowsOf(ds);
     return { s, n: ds.length, f: f.length, v: f.reduce((a: number, d: any) => a + d.funding.amount, 0), l: S.leads.filter((l: any) => l.source === s).length };
   }).filter((x) => x.n || x.l).sort((a, b) => b.v - a.v);
   const won = S.deals.filter((d: any) => C.stage(S, d.stage).type === 'won').length, lost = S.deals.filter((d: any) => C.stage(S, d.stage).type === 'lost').length;
   const byProd = crm.c.PRODUCTS.map((p) => { const ds = S.deals.filter((d: any) => C.isOpen(S, d) && d.product === p); return { p, v: ds.reduce((a: number, d: any) => a + d.amount, 0), n: ds.length }; })
     .filter((x) => x.n).sort((a, b) => b.v - a.v);
   const kpis: [string, any, string][] = [
-    ['Funded, last 6 months', C.short(months.reduce((a, m) => a + m.v, 0)), months.reduce((a, m) => a + m.n, 0) + ' deals'],
-    ['Average funded deal', C.money(fd.length ? fd.reduce((a: number, d: any) => a + d.funding.amount, 0) / fd.length : 0), 'across ' + pl(fd.length, 'deal')],
+    ['Funded, last 6 months', C.short(months.reduce((a, m) => a + m.v, 0)), months.reduce((a, m) => a + m.n, 0) + ' fundings, ' + C.merchantCount(fd.filter((d: any) => d.funding.date >= +new Date(now.getFullYear(), now.getMonth() - 5, 1))) + ' merchants'],
+    ['Average funding', C.money(fd.length ? fd.reduce((a: number, d: any) => a + d.funding.amount, 0) / fd.length : 0), 'across ' + pl(fd.length, 'funding') + ', ' + pl(C.merchantCount(fd), 'merchant')],
     ['Close rate', (won + lost ? Math.round((won / (won + lost)) * 100) : 0) + '%', won + ' won, ' + lost + ' lost'],
     ['Avg. days to fund', fd.length ? Math.round(fd.reduce((a: number, d: any) => a + (d.funding.date - d.created) / C.DAY, 0) / fd.length) : 0, 'from application to funding'],
   ];
@@ -76,10 +77,10 @@ export function ReportsPage() {
           </div>
         </div>
         <table className="stack">
-          <thead><tr><th>Rep</th><th className="num">Files worked</th><th className="num">New files</th><th className="num">Submissions</th><th className="num">Approvals</th><th className="num">Offers</th><th className="num">Funded</th><th className="num">Volume</th><th className="num">Commission</th></tr></thead>
+          <thead><tr><th>Rep</th><th className="num">Files worked</th><th className="num">New files</th><th className="num">Submissions</th><th className="num">Approvals</th><th className="num">Offers</th><th className="num">Fundings</th><th className="num">Merchants</th><th className="num">Volume</th><th className="num">Commission</th></tr></thead>
           <tbody>{reps.length ? reps.map((r: any) => (
-            <tr key={r.u.id || 'none'}><td className="t1">{r.u.name}</td><td className="num">{r.files}</td><td className="num">{r.newFiles}</td><td className="num">{r.subs}</td><td className="num">{r.appr}</td><td className="num">{r.offers}</td><td className="num">{r.funded}</td><td className="num">{C.short(r.vol)}</td><td className="num">{C.money(r.comm)}</td></tr>
-          )) : <tr><td colSpan={9} className="empty">Nothing in this month.</td></tr>}</tbody>
+            <tr key={r.u.id || 'none'}><td className="t1">{r.u.name}</td><td className="num">{r.files}</td><td className="num">{r.newFiles}</td><td className="num">{r.subs}</td><td className="num">{r.appr}</td><td className="num">{r.offers}</td><td className="num">{r.funded}</td><td className="num">{r.merchants}</td><td className="num">{C.short(r.vol)}</td><td className="num">{C.money(r.comm)}</td></tr>
+          )) : <tr><td colSpan={10} className="empty">Nothing in this month.</td></tr>}</tbody>
         </table>
       </div>
       <div className="grid g4" style={{ marginBottom: 14 }}>
