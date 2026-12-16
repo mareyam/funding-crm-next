@@ -43,5 +43,5 @@ export function labelFor(segments: string[] = []): string {
   if (segments[0] === 'deals' && segments[1]) return 'Deal';
   // The original titles its link pages (merchant upload, lender decision, document review) as Home.
   if (/^(up|lend|doc)-/.test(decodeURIComponent(segments[0]))) return 'Home';
-  return CRM_ROUTES.find(r => r.slug === segments[0])?.label ?? 'Funding CRM';
+  return CRM_ROUTES.find(r => r.slug === segments[0])?.label ?? 'Allstate Fund Pros CRM';
 }

@@ -1,6 +1,6 @@
 import { ReportsPage } from '@/components/pages/ReportsPage';
 
-export const metadata = { title: 'Reports · Funding CRM' };
+export const metadata = { title: 'Reports · Allstate Fund Pros CRM' };
 export default function Page() {
   return <ReportsPage />;
 }

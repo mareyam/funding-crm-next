@@ -305,7 +305,7 @@ function workspaceRow(S: Obj) {
   const st = S.settings || {};
   const other: Obj = {}; for (const k in S) if (!KNOWN_TOP.includes(k)) other[k] = S[k];
   return {
-    name: str(st.company) || 'Funding CRM', default_points: num(st.defPoints) ?? 5, partner_split: num(st.partnerSplit) ?? 30, clawback_days: int(st.clawDays) ?? 90,
+    name: str(st.company) || 'Allstate Fund Pros CRM', default_points: num(st.defPoints) ?? 5, partner_split: num(st.partnerSplit) ?? 30, clawback_days: int(st.clawDays) ?? 90,
     dial_settings: S.dialSet || {}, setup_flags: S.setupFlags || {},
     legacy_state: { v: S.v ?? 1, settingsRest: rest(st, ['company', 'user', 'defPoints', 'partnerSplit', 'clawDays', 'theme']), notifRead: S.notifRead ?? [],
       extraProducts: S.extraProducts ?? [], prodSet: S.prodSet ?? {}, imported: S.imported ?? [], voicemails: S.voicemails ?? [], ...(S.pdocs ? { pdocs: S.pdocs } : {}), other },

@@ -1,6 +1,6 @@
-# Funding CRM (Next.js)
+# Allstate Fund Pros CRM (Next.js)
 
-Rebuild of the single-file Funding CRM as a Next.js App Router app. **Phase 1: UI only, no database.**
+Rebuild of the single-file Allstate Fund Pros CRM as a Next.js App Router app. **Phase 1: UI only, no database.**
 
 ## Run
 

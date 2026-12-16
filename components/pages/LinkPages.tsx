@@ -29,7 +29,7 @@ export function UploadLinkPage({ id }: { id: string }) {
   const need0 = C.need(S, d), got = need0.filter((k) => d.docs[k]).length, DOCS = crm.c.DOCS;
   return (
     <main className="view">
-      <div className="alert acc"><div><b>Merchant view.</b> This is the page your merchant would use. Because Funding CRM runs from a file on your computer, the link works on this computer only; a hosted version is needed to send it to merchants. <Link href={dealHref(d.id)}>Back to the deal</Link></div></div>
+      <div className="alert acc"><div><b>Merchant view.</b> This is the page your merchant would use. Because Allstate Fund Pros CRM runs from a file on your computer, the link works on this computer only; a hosted version is needed to send it to merchants. <Link href={dealHref(d.id)}>Back to the deal</Link></div></div>
       <div className="pub"><div className="card">
         <div className="brand" style={{ padding: '0 0 12px' }}><div className="logo">{S.settings.company[0] || 'F'}</div><div><b>{S.settings.company}</b><small>Secure document upload</small></div></div>
         <h1 style={{ marginBottom: 6 }}>Hi {crm.h.first(d.contact.name)}, upload your documents</h1>
@@ -56,7 +56,7 @@ export function LenderLinkPage({ arg }: { arg: string }) {
   const l = crm.h.lender(s.lender), f = d.fin, money = crm.h.money, DOCS = crm.c.DOCS, mca = d.product === 'MCA';
   return (
     <main className="view">
-      <div className="alert acc"><div><b>Lender view.</b> This is what {l.name} would see. It only works on this computer until Funding CRM is hosted online. <Link href={dealHref(d.id)}>Back to the deal</Link></div></div>
+      <div className="alert acc"><div><b>Lender view.</b> This is what {l.name} would see. It only works on this computer until Allstate Fund Pros CRM is hosted online. <Link href={dealHref(d.id)}>Back to the deal</Link></div></div>
       <div className="pub">
         <div className="card" style={{ marginBottom: 14 }}>
           <div className="t2">Submission from {S.settings.company} · {C.fdate(s.date)}</div>

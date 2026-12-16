@@ -10,7 +10,7 @@ export function SetupPage() {
   const S = crm.S as any;
   const isSample = (d: any) => { const n = +String(d.id).split('-')[1]; return n >= 1015 && n <= 1050; };
   const steps: [string, string, boolean, string, string][] = [
-    ['Name your workspace', 'Put your company name on the CRM.', S.settings.company !== 'Funding CRM', 'settings', 'workspace'],
+    ['Name your workspace', 'Put your company name on the CRM.', S.settings.company !== 'Allstate Fund Pros CRM', 'settings', 'workspace'],
     ['Add your team', 'Add the people who work deals, and remove the sample names.', !!(S.setupFlags.team || S.team.some((u: any) => !/^u[1-4]$/.test(u.id))), 'settings', 'workspace'],
     ['Add your lenders', 'Enter the lenders you actually submit to, with their guidelines.', S.lenders.some((l: any) => !/^LN\d+$/.test(l.id)), 'lenders', ''],
     ['Set your products and checklists', 'Choose which documents each product needs.', !!S.setupFlags.products, 'settings', 'products'],
@@ -23,7 +23,7 @@ export function SetupPage() {
   const done = steps.filter((s) => s[2]).length;
   return (
     <main className="view">
-      <PageHead crumb="Workspace" title="Setup guide" sub="Get Funding CRM ready for real work." />
+      <PageHead crumb="Workspace" title="Setup guide" sub="Get Allstate Fund Pros CRM ready for real work." />
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}><b>{done} of {steps.length} done</b><span className="t2">{Math.round(done / steps.length * 100)}%</span></div>
         <div className="prog"><i style={{ width: done / steps.length * 100 + '%' }} /></div>

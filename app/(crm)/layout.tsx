@@ -7,7 +7,7 @@ import { DEV_MEMBER, devNoAuth } from '@/lib/devNoAuth';
 // Every CRM page shares the sidebar, top bar and phone menu, and needs a signed-in workspace member.
 export default async function CrmLayout({ children }: { children: React.ReactNode }) {
   if (devNoAuth()) { // TEMPORARY: login switched off locally; data stays in this browser
-    const dev: Session = { userId: DEV_MEMBER, email: 'local@dev', memberId: DEV_MEMBER, workspaceId: DEV_MEMBER, name: 'Local (no login)', role: 'owner', color: '#888', workspace: 'Funding CRM' };
+    const dev: Session = { userId: DEV_MEMBER, email: 'local@dev', memberId: DEV_MEMBER, workspaceId: DEV_MEMBER, name: 'Local (no login)', role: 'owner', color: '#888', workspace: 'Allstate Fund Pros CRM' };
     return <CrmShell session={dev}>{children}</CrmShell>;
   }
   const sb = await createClient();
@@ -21,7 +21,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
 
   const session: Session = {
     userId: user.id, email: user.email ?? '', memberId: m.id, workspaceId: m.workspace_id, name: m.name, role: m.role as Session['role'],
-    color: m.color, workspace: (m.workspaces as { name: string } | null)?.name ?? 'Funding CRM',
+    color: m.color, workspace: (m.workspaces as { name: string } | null)?.name ?? 'Allstate Fund Pros CRM',
   };
   return <CrmShell session={session}>{children}</CrmShell>;
 }

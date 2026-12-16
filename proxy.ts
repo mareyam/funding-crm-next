@@ -21,7 +21,7 @@ export async function proxy(req: NextRequest) {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
     // Settings missing on this server: keep public pages up and say plainly what is wrong.
     if (url.pathname === '/privacy' || url.pathname === '/terms') return NextResponse.next({ request: req });
-    return new NextResponse('Funding CRM is not set up on this server yet: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are missing. Add them in the hosting settings and redeploy.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    return new NextResponse('Allstate Fund Pros CRM is not set up on this server yet: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are missing. Add them in the hosting settings and redeploy.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });
   }
   let res = NextResponse.next({ request: req });
   const sb = createServerClient(

@@ -1,16 +1,16 @@
 import { COMPANY, Contact, LegalPage } from '@/components/legal/LegalPage';
 import Link from 'next/link';
 
-export const metadata = { title: 'Terms of Service · Funding CRM' };
+export const metadata = { title: 'Terms of Service · Allstate Fund Pros CRM' };
 
 export default function Page() {
   return (
     <LegalPage title="Terms of Service">
-      <p>These terms cover use of Funding CRM, a private business tool run by {COMPANY} (&quot;we&quot;, &quot;us&quot;). By
+      <p>These terms cover use of Allstate Fund Pros CRM, a private business tool run by {COMPANY} (&quot;we&quot;, &quot;us&quot;). By
         signing in or using an upload link, you agree to them.</p>
 
       <h2>Who may use it</h2>
-      <p>Funding CRM is for invited team members of {COMPANY} and for business owners using an upload link we send them.
+      <p>Allstate Fund Pros CRM is for invited team members of {COMPANY} and for business owners using an upload link we send them.
         Do not share your login. You are responsible for activity on your account.</p>
 
       <h2>Acceptable use</h2>

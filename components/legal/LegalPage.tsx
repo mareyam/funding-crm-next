@@ -15,7 +15,7 @@ export function Contact() {
 export function LegalPage({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main style={{ maxWidth: 760, margin: '0 auto', padding: '40px 20px 60px', lineHeight: 1.6 }}>
-      <div className="brand" style={{ marginBottom: 24 }}><div className="logo">F</div><span>Funding CRM</span></div>
+      <div className="brand" style={{ marginBottom: 24 }}><div className="logo">F</div><span>Allstate Fund Pros CRM</span></div>
       <h1 style={{ margin: '0 0 4px' }}>{title}</h1>
       <p className="t2" style={{ margin: '0 0 24px' }}>Last updated {UPDATED}</p>
       <div className="card legal" style={{ padding: '8px 24px 24px' }}>{children}</div>

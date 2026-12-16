@@ -1,6 +1,6 @@
 import { DealsPage } from '@/components/pages/DealsPage';
 
-export const metadata = { title: 'Deals · Funding CRM' };
+export const metadata = { title: 'Deals · Allstate Fund Pros CRM' };
 type Props = { searchParams: Promise<{ mode?: string; product?: string }> };
 
 // /deals?product=MCA&mode=board is what the sidebar Spaces open.

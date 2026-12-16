@@ -54,13 +54,13 @@ export function Sidebar() {
       <div className="brand">
         <div className="logo">F</div>
         <div>
-          <b>Funding CRM</b>
+          <b>Allstate Fund Pros CRM</b>
           <small>Broker pipeline</small>
         </div>
       </div>
       <div className="ws">
         <small>Workspace</small>
-        <b id="wsName">{crm ? crm.S.settings.company : 'Funding CRM'}</b>
+        <b id="wsName">{crm ? crm.S.settings.company : 'Allstate Fund Pros CRM'}</b>
       </div>
       <nav className="nav" id="nav">
         {crm && (

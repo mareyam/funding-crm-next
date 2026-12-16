@@ -17,7 +17,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  return { title: `${labelFor(slug)} · Funding CRM` };
+  return { title: `${labelFor(slug)} · Allstate Fund Pros CRM` };
 }
 
 export default async function CrmPage({ params }: Props) {

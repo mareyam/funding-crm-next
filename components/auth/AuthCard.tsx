@@ -20,7 +20,7 @@ export function AuthFrame({ title, sub, children, foot }: { title: string; sub: 
       <div style={{ width: '100%', maxWidth: 400 }}>
         <div className="brand" style={{ justifyContent: 'center', marginBottom: 18 }}>
           <div className="logo">F</div>
-          <div><b>Funding CRM</b><small>Broker pipeline</small></div>
+          <div><b>Allstate Fund Pros CRM</b><small>Broker pipeline</small></div>
         </div>
         <div className="card" style={{ padding: 24 }}>
           <h1 style={{ margin: '0 0 4px', fontSize: 22 }}>{title}</h1>

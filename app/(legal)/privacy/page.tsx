@@ -1,11 +1,11 @@
 import { COMPANY, Contact, LegalPage } from '@/components/legal/LegalPage';
 
-export const metadata = { title: 'Privacy Policy · Funding CRM' };
+export const metadata = { title: 'Privacy Policy · Allstate Fund Pros CRM' };
 
 export default function Page() {
   return (
     <LegalPage title="Privacy Policy">
-      <p>Funding CRM is a private business tool run by {COMPANY} (&quot;we&quot;, &quot;us&quot;). Our staff use it to manage
+      <p>Allstate Fund Pros CRM is a private business tool run by {COMPANY} (&quot;we&quot;, &quot;us&quot;). Our staff use it to manage
         business funding applications, lenders and offers. This policy explains what information the app handles and how.</p>
 
       <h2>Who uses the app</h2>
@@ -31,7 +31,7 @@ export default function Page() {
       </ul>
       <p>The app never sends, deletes or changes emails or sheets. Google access tokens are stored encrypted. You can
         disconnect at any time in the app or in your Google account settings.</p>
-      <p>Funding CRM&apos;s use and transfer of information received from Google APIs will adhere to the{' '}
+      <p>Allstate Fund Pros CRM&apos;s use and transfer of information received from Google APIs will adhere to the{' '}
         <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer">Google API Services User Data Policy</a>,
         including the Limited Use requirements. We do not sell Google data, use it for advertising, or let people read it
         except as needed to run the app, for security, or as required by law.</p>

@@ -28,7 +28,7 @@ export function PageHead({ crumb, title, sub, actions, extra }: { crumb?: ReactN
 export function Loading() {
   return (
     <main className="view">
-      <p className="mute">Loading Funding CRM…</p>
+      <p className="mute">Loading Allstate Fund Pros CRM…</p>
     </main>
   );
 }

@@ -17,7 +17,7 @@ export function AutomationsPage() {
   const builder = (
     <div className="card" style={{ marginBottom: 14 }}>
       <h2 style={{ marginBottom: 6 }}>✦ Describe it in plain language</h2>
-      <p className="t2" style={{ margin: '0 0 10px' }}>Write what should happen. Funding CRM turns it into a workflow you can review before it goes live.</p>
+      <p className="t2" style={{ margin: '0 0 10px' }}>Write what should happen. Allstate Fund Pros CRM turns it into a workflow you can review before it goes live.</p>
       <form id="wfdesc" className="row">
         <input name="text" className="inp" style={{ flex: 1, minWidth: 240 }} placeholder="When a deal funds, create a thank-you call task in 2 days" aria-label="Describe a workflow" required />
         <button className="btn pri">Build workflow</button>
