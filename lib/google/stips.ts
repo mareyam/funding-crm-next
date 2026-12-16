@@ -33,7 +33,8 @@ export async function recordStip(sb: Sb, ws: string, deal: any, lender: any, ite
   const { data: d } = await sb.from('deals').select('id, code, business, owner_id').eq('id', deal.id).single();
   const lname = lender?.name || 'Lender';
   const title = `Send ${lname}: ${list.join(', ')}`;
-  const task = must(await sb.from('tasks').insert({ workspace_id: ws, title: `${title} (${(d as any).business})`.slice(0, 300), deal_id: deal.id, due_date: nyDay(), owner_id: (d as any).owner_id, created_by_workflow: 'stip' }).select('id').single(), 'task') as any;
+  // code: a stable tag (one per lender email), so the CRM page can recognise this task and never saves a copy of it
+  const task = must(await sb.from('tasks').insert({ workspace_id: ws, code: `stip:${m.id}`, extra: { deal: (d as any).code }, title: `${title} (${(d as any).business})`.slice(0, 300), deal_id: deal.id, due_date: nyDay(), owner_id: (d as any).owner_id, created_by_workflow: 'stip' }).select('id').single(), 'task') as any;
   const ins = await sb.from('stip_requests').insert({ workspace_id: ws, deal_id: deal.id, lender_id: lender?.id ?? null, task_id: task.id, items: list, question: question.slice(0, 1000),
     gmail_message_id: m.id, gmail_thread_id: m.threadId ?? null, message_id_header: m.messageId ?? null, from_addr: m.from.slice(0, 300), subject: m.subject.slice(0, 300), asked_at: new Date(m.date).toISOString() });
   if (ins.error) { await sb.from('tasks').delete().eq('id', task.id); if (/duplicate/i.test(ins.error.message)) return null; throw new Error('stip: ' + ins.error.message); }

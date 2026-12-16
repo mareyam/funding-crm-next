@@ -166,7 +166,7 @@ export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: 
     leads: leads.sort(byPos).map((l) => ({ ...ex(l), id: l.code, name: l.name, business: l.business, phone: l.phone, email: l.email, city: l.city, state: l.state,
       source: l.source, amount: num(l.amount), status: l.status, owner: l.extra?.owner ?? mk(l.owner_id), created: ms(l.created_at), notes: l.notes,
       ...(l.product !== null ? { product: l.product } : {}), ...(l.industry ? { industry: l.industry } : {}), ...(l.use_of_funds ? { use: l.use_of_funds } : {}) })),
-    tasks: tasks.sort(byPos).map((t) => ({ ...ex(t), id: t.code, title: t.title, due: t.due_date ?? (t.extra?.due ?? ''), owner: t.extra?.owner ?? mk(t.owner_id), done: t.done, created: ms(t.created_at), ...(t.created_by_workflow ? { auto: t.created_by_workflow } : {}) })),
+    tasks: tasks.sort(byPos).map((t) => ({ ...ex(t), ...(t.deal_id && !t.extra?.deal ? { deal: maps.dealCode.get(t.deal_id) } : {}), id: t.code, title: t.title, due: t.due_date ?? (t.extra?.due ?? ''), owner: t.extra?.owner ?? mk(t.owner_id), done: t.done, created: ms(t.created_at), ...(t.created_by_workflow ? { auto: t.created_by_workflow } : {}) })),
     intake: intake.sort(byPos).map((i) => ({ ...ex(i), id: i.code, from: i.from_name, email: i.from_email, subject: i.subject, kind: i.kind, files: i.file_names, docKey: i.doc_key ?? '', status: i.status, received: ms(i.received_at), body: i.body })),
     convos: convos.sort(byPos).map((c) => ({ ...ex(c), id: c.code, name: c.name, phone: c.phone })),
     calls: calls.sort(newest('called_at')).map((c) => ({ ...ex(c), t: ms(c.called_at), name: c.name, phone: c.phone, outcome: c.outcome, dur: c.duration_sec, by: c.extra?.by ?? mk(c.by_member), notes: c.notes })),
@@ -316,12 +316,15 @@ export function createSync(ctx: SyncCtx, maps: Maps, onStatus: (s: SyncStatus) =
   let pending: Obj | null = null, running = false, timer: ReturnType<typeof setTimeout> | null = null;
 
   const rowKey = (spec: Spec, r: Obj) => String(r[spec.key]);
+  // A row with no key (e.g. a record made by the server without a code) can never be matched to its database row:
+  // saving it would insert a new copy every time (this turned 6 tasks into 216,000). Such rows are never saved from here.
+  const keyed = (spec: Spec, r: Obj) => r[spec.key] !== null && r[spec.key] !== undefined && r[spec.key] !== '';
 
   // Remember what the database already holds, so the first save only writes real changes.
   function prime(S: Obj) {
     for (const spec of SPECS) {
       const m = new Map<string, string>();
-      for (const r of spec.rows(S, maps, ctx)) m.set(rowKey(spec, r), JSON.stringify(r));
+      for (const r of spec.rows(S, maps, ctx)) if (keyed(spec, r)) m.set(rowKey(spec, r), JSON.stringify(r));
       snap.set(spec.table, m);
     }
     wsSnap = JSON.stringify(workspaceRow(S));
@@ -343,7 +346,7 @@ export function createSync(ctx: SyncCtx, maps: Maps, onStatus: (s: SyncStatus) =
     const deletes: [Spec, string[]][] = [];
     for (const spec of SPECS) {
       if (spec.ownerOnly && !owner) continue;
-      const desired = spec.rows(S, maps, ctx);
+      const desired = spec.rows(S, maps, ctx).filter((r) => keyed(spec, r));
       const prev = snap.get(spec.table) || new Map<string, string>();
       const next = new Map<string, string>();
       const changed: Obj[] = [];
