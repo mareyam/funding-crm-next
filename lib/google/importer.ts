@@ -149,7 +149,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
             }
             // a deal that fell back to the owner because the agent's name did not match goes to the right person
             const agentMember = memberFor(g.agent);
-            if (agentMember && agentMember !== deal.owner_id && (deal.owner_id === memberId || deal.owner_id === byFirst.get(first(String(g.agent || ''))))) fill.owner_id = agentMember; // also fixes a first-name-only match (Patrick) for "Patrick + Vanessa"
+            if (agentMember && agentMember !== deal.owner_id && (deal.owner_id === memberId || first(String(members.find((m: any) => m.id === deal.owner_id)?.name || '')) === first(String(g.agent || '')))) fill.owner_id = agentMember; // also fixes a first-name-only match (Patrick) for "Patrick + Vanessa"
             if (Object.keys(fill).length) {
               if (fill.agent_name) fill.extra = { ...(deal.extra || {}), agent: fill.agent_name };
               must(await sb.from('deals').update(fill).eq('id', deal.id), g.business);
