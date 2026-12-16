@@ -216,6 +216,8 @@ export type SubRow = {
   positions: number | null; product: string | null;
   /** Which part of the sheet the deal sits in: active, or one of the closed sections at the bottom. */
   section?: Section; offerText?: string;
+  /** Block layout: the deal's free-text columns (STATUS, FUNDED, …) and every value in its block, for the deal page and ownership checks. */
+  sheetNotes?: string; blockValues?: string[];
 };
 export type Section = 'ACTIVE' | 'KIF' | 'ONA' | 'NAP';
 /** Closed sections of the submission sheet (a row with only this heading) and the CRM stage each one means. */
@@ -253,23 +255,45 @@ export function blockStatus(ap: string, de: string): SubRow['status'] {
   if (/awaiting|pending|processing|review|portal required|in progress/i.test(t)) return 'In review';
   return 'Submitted';
 }
+/** "~$47.2K", "$47,200", "1.2M" → a number. */
+export function money(text: string): number | null {
+  const m = String(text || '').replace(/,/g, '').match(/\$?\s*(\d+(?:\.\d+)?)\s*([kKmM])?\b/); if (!m) return null;
+  const v = parseFloat(m[1]) * (/k/i.test(m[2] || '') ? 1e3 : /m/i.test(m[2] || '') ? 1e6 : 1);
+  return v > 0 && v < 1e9 ? Math.round(v) : null;
+}
+const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+/** "since Aug 2022 (4 years)", "3 years", "18 months" → months in business. */
+export function tibFrom(text: string, at: number | null): number | null {
+  const t = String(text || ''); if (!t) return null;
+  const since = t.match(/since\s+([A-Za-z]{3,9})\.?\s+(\d{4})/i) || t.match(/since\s+(\d{4})/i);
+  if (since) { const y = +since[since.length - 1], mi = since.length > 2 ? MON.indexOf(since[1].slice(0, 3).toLowerCase()) : 0; const ref = new Date(at || Date.now());
+    const months = (ref.getFullYear() - y) * 12 + (ref.getMonth() - Math.max(0, mi)); return months >= 0 && months < 1200 ? months : null; }
+  const n = t.match(/(\d+(?:\.\d+)?)\s*(years?|yrs?|months?|mos?)\b/i);
+  if (n) { const v = parseFloat(n[1]); const m = /^m/i.test(n[2]) ? v : v * 12; return m >= 0 && m < 1200 ? Math.round(m) : null; }
+  return null;
+}
 export function parseBlockSubmissions(rows: SheetRow[]): { ok: SubRow[]; errors: RowError[] } {
   const ok: SubRow[] = [], errors: RowError[] = [];
   const col = (r: SheetRow, name: RegExp) => { const k = Object.keys(r.cells).find((x) => name.test(x)); return k ? r.cells[k] ?? '' : ''; };
   let section: Section = 'ACTIVE';
-  let cur: { start: number; business: string; date: number | null; offset: number; text: string; agent: string; contactName: string; email: string; phone: string; source: string; subs: { row: number; lender: string; status: SubRow['status']; note: string; offerText: string }[]; section: Section } | null = null;
+  let cur: { start: number; business: string; date: number | null; offset: number; text: string; agent: string; contactName: string; email: string; phone: string; source: string; sources: string[]; cols: Record<string, string[]>; values: string[]; subs: { row: number; lender: string; status: SubRow['status']; note: string; offerText: string }[]; section: Section } | null = null;
   const flush = () => {
     if (!cur) return;
     const t = cur.text;
     const st = (field(t, /State/) || field(t, /Located in/)).toUpperCase().slice(0, 2);
     const tibTxt = field(t, /Time in Business/);
-    const tibYears = num((tibTxt.match(/\d+(\.\d+)?/) || [''])[0]);
+    const tibMonths = tibFrom(tibTxt, cur.date);
+    // the lead source is the line that reads like one (Web Leads, Referral, …); other names are contacts, kept in the sheet notes
+    const SRC = /lead|referr|\bweb\b|website|\bads?\b|facebook|google|instagram|tiktok|\biso\b|broker|organic|ucc|cold call|campaign|mailer|direct mail|\bsms\b|text blast|repeat|renewal|inbound|outbound/i;
+    if (!cur.source) cur.source = cur.sources.find((x) => SRC.test(x)) || cur.sources[0] || '';
+    const others = cur.sources.filter((x) => x !== cur!.source);
+    const sheetNotes = [others.length ? 'Other contacts: ' + others.join('; ') : '', ...Object.entries(cur.cols).map(([k, v]) => `${/^Column /.test(k) ? '' : k + ':\n'}${v.join('\n')}`)].filter(Boolean).join('\n\n').slice(0, 8000);
     const base = {
       business: cur.business, key: businessKey(cur.business), date: cur.date, amount: num(field(t, /Amount Needed/)), agent: cur.agent, source: cur.source,
       industry: field(t, /Type of Business/), state: US_STATES.has(st) ? st : '', city: '',
       contact: { name: cur.contactName, phone: cur.phone, email: cur.email.toLowerCase() },
-      revenue: num(field(t, /Average Monthly Revenue/)), fico: int((field(t, /Credit Score/).match(/\d{3}/) || [''])[0]),
-      tib: tibYears === null ? null : Math.round(/month/i.test(tibTxt) ? tibYears : tibYears * 12), positions: null, product: null as string | null,
+      revenue: money(field(t, /Average Monthly Revenue/) || field(t, /Avg\.? monthly revenue/) || field(t, /Monthly revenue/) || field(t, /Average/)), fico: int((field(t, /Credit Score/).match(/\d{3}/) || [''])[0]),
+      tib: tibMonths, positions: null, product: null as string | null, sheetNotes, blockValues: [...new Set(cur.values)],
     };
     if (base.fico !== null && (base.fico < 300 || base.fico > 900)) base.fico = null;
     if (base.tib !== null && (base.tib < 0 || base.tib > 1200)) base.tib = null;
@@ -285,7 +309,7 @@ export function parseBlockSubmissions(rows: SheetRow[]): { ok: SubRow[]; errors:
     const sec = sectionOf(r);
     if (sec) { flush(); section = sec; continue; }
     const d = date(col(r, /^DATE$/i)), deal = col(r, /^DEAL/i).trim();
-    if (d !== null && deal) { flush(); cur = { start: r.row, business: deal, date: d, offset: 0, text: '', agent: '', contactName: '', email: '', phone: '', source: '', subs: [], section }; }
+    if (d !== null && deal) { flush(); cur = { start: r.row, business: deal, date: d, offset: 0, text: '', agent: '', contactName: '', email: '', phone: '', source: '', sources: [], cols: {}, values: [], subs: [], section }; }
     else if (!cur) { errors.push({ row: r.row, error: 'Row is outside a deal block (no date and business name above it)' }); continue; }
     else cur.offset++;
     const a = col(r, /^DATE$/i).trim();
@@ -296,15 +320,19 @@ export function parseBlockSubmissions(rows: SheetRow[]): { ok: SubRow[]; errors:
     else if (cur.offset > 0 && deal) {
       if (/@/.test(deal) && !cur.email) cur.email = (deal.match(/[^\s,;]+@[^\s,;]+/) || [deal])[0];
       else if (/\d{3}\D*\d{3}\D*\d{4}/.test(deal) && !cur.phone) cur.phone = deal.split(/\n/)[0].trim();
-      else if (!cur.source && !/:/.test(deal)) cur.source = deal;
+      else if (!/:/.test(deal)) cur.sources.push(deal.split(/\n/)[0].trim());
     }
+    for (const v of Object.values(r.cells)) if (String(v || '').trim()) cur.values.push(String(v).trim());
+    { const ks = Object.keys(r.cells), dk = ks.findIndex((x) => /^DEAL/i.test(x));
+      ks.forEach((k, i) => { const v = String(r.cells[k] || '').trim(); if (v && i > dk + 1 && !/^(DATE|DEAL|LENDER|APPROVED|DECLINED)/i.test(k)) (cur!.cols[k] ||= []).push(v); }); }
     cur.text += '\n' + Object.entries(r.cells).filter(([k], i) => !/^(DATE|DEAL|LENDER|APPROVED|DECLINED)/i.test(k) && i !== Object.keys(r.cells).findIndex((x) => /^DEAL/i.test(x)) + 1).map(([, v]) => v).join('\n');
     const keys = Object.keys(r.cells), di = keys.findIndex((k) => /^DEAL/i.test(k));
     const lender = (col(r, /^LENDER$/i) || (/^Column /.test(keys[di + 1] || '') ? r.cells[keys[di + 1]] : '')).trim();
     if (lender) {
       const ap = col(r, /^APPROVED$/i).trim(), de = col(r, /^DECLINED$/i).trim();
       const status = blockStatus(ap, de);
-      cur.subs.push({ row: r.row, lender, status, note: (status === 'Declined' && de ? de : ap || de).replace(/\s+/g, ' ').slice(0, 500), offerText: status === 'Approved' ? ap : '' });
+      const both = [ap, de].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(' — ');
+      cur.subs.push({ row: r.row, lender, status, note: both.replace(/\s+/g, ' ').slice(0, 1200), offerText: status === 'Approved' ? ap : '' });
     }
   }
   flush();
@@ -354,6 +382,7 @@ export function groupDeals(rows: SubRow[]) {
       contactName: firstVal((r) => r.contact.name), contactPhone: firstVal((r) => r.contact.phone), contactEmail: firstVal((r) => r.contact.email),
       revenue: firstVal((r) => r.revenue), fico: firstVal((r) => r.fico), tib: firstVal((r) => r.tib), positions: firstVal((r) => r.positions),
       product: firstVal((r) => r.product), created: firstVal((r) => r.date),
+      sheetNotes: firstVal((r) => r.sheetNotes ?? null), blockValues: rs[0].blockValues || [],
     };
   });
 }

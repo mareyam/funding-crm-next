@@ -99,7 +99,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
     res.errors.push(...errors);
     const fresh = ok.filter((r) => { const p = ledger.get(String(r.row)); if (p && p.row_hash === r.hash) { res.skipped++; return false; } return true; });
     if (fresh.length) {
-      const deals = await all(sb, 'deals', ws, 'id,code,business,stage,owner_id,amount,industry,state,city,source,agent_name,contact_name,contact_phone,contact_email,monthly_revenue,fico,tib_months,positions,product,extra');
+      const deals = await all(sb, 'deals', ws, 'id,code,business,stage,owner_id,amount,industry,state,city,source,agent_name,contact_name,contact_phone,contact_email,monthly_revenue,fico,tib_months,positions,product,external_ref,extra');
       // deal name is the identity: archived deals count too (live ones win when both exist), so a name never gets a second deal
       const dealBy = new Map<string, any>(); for (const d of [...deals.filter((x: any) => x.stage !== 'ARC'), ...deals.filter((x: any) => x.stage === 'ARC')]) for (const name of [d.business, ...(Array.isArray(d.extra?.aliases) ? d.extra.aliases : [])]) { const k = businessKey(name); if (k && !dealBy.has(k)) dealBy.set(k, d); } // aliases: other spellings of a merged duplicate, so the sheet never re-creates it
       const members = await all(sb, 'members', ws, 'id,name,active');
@@ -127,7 +127,8 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
               amount: g.amount ?? 0, industry: g.industry ?? '', state: g.state ?? '', city: g.city ?? '', source: g.source ?? '', source_raw: g.source ?? '',
               product: g.product ?? 'MCA', contact_name: g.contactName ?? '', contact_phone: g.contactPhone ?? '', contact_email: g.contactEmail ?? '',
               monthly_revenue: g.revenue, fico: g.fico, tib_months: g.tib, positions: g.positions, external_ref: `GS-${g.rows[0].row}`,
-              created_at: iso(g.created), extra: { pos: dealPos++, ...(g.agent ? { agent: g.agent } : {}) },
+              created_at: iso(g.created), extra: { pos: dealPos++, ...(g.agent ? { agent: g.agent } : {}), ...(g.sheetNotes ? { sheetNotes: g.sheetNotes } : {}),
+                sheetFields: Object.fromEntries(([['amount', g.amount], ['industry', g.industry], ['state', g.state], ['city', g.city], ['source', g.source], ['agent_name', g.agent], ['contact_name', g.contactName], ['contact_phone', g.contactPhone], ['contact_email', g.contactEmail], ['monthly_revenue', g.revenue], ['fico', g.fico], ['tib_months', g.tib], ['positions', g.positions]] as [string, unknown][]).filter(([, v]) => !blank(v))) },
             }).select('*').single(), g.business) as any;
             dealBy.set(g.key, deal);
             res.dealsCreated++;
@@ -135,12 +136,22 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
               body: `Deal imported from Google Sheet "${src.spreadsheet_title || src.spreadsheet_id}" (${src.sheet_name})`, extra: { pos: -1, by: '' } },
               { onConflict: 'workspace_id,code', ignoreDuplicates: true });
           } else {
-            // fill only what is empty in the CRM; never overwrite what someone typed there
+            // fill what is empty in the CRM, and keep updating what the sheet itself set earlier; never overwrite what someone typed there
             const fill: any = {};
+            const fromSheet: Record<string, unknown> = { ...(deal.extra?.sheetFields || {}) };
+            const legacy = !deal.extra?.sheetFields && String(deal.external_ref || '').startsWith('GS-');
+            const same = (a: unknown, b: unknown) => String(a ?? '').trim() === String(b ?? '').trim();
+            const sheetOwned = (col: string) => blank(deal[col]) || (col in fromSheet ? same(deal[col], fromSheet[col]) : legacy && (g.blockValues || []).some((v: string) => same(v, deal[col])));
             const want: [string, unknown][] = [['amount', g.amount], ['industry', g.industry], ['state', g.state], ['city', g.city], ['source', g.source], ['agent_name', g.agent],
               ['contact_name', g.contactName], ['contact_phone', g.contactPhone], ['contact_email', g.contactEmail], ['monthly_revenue', g.revenue], ['fico', g.fico],
               ['tib_months', g.tib], ['positions', g.positions]];
-            for (const [col, v] of want) if (!blank(v) && blank(deal[col])) fill[col] = v;
+            for (const [col, v] of want) {
+              if (blank(v)) continue;
+              if (!same(v, deal[col]) && sheetOwned(col)) fill[col] = v;
+              if (fill[col] !== undefined || same(v, deal[col])) fromSheet[col] = v;
+            }
+            const extraNext: any = { ...(deal.extra || {}), sheetFields: fromSheet, ...(g.sheetNotes ? { sheetNotes: g.sheetNotes } : {}) };
+            if (JSON.stringify(extraNext.sheetFields) !== JSON.stringify(deal.extra?.sheetFields || null) || (g.sheetNotes && g.sheetNotes !== deal.extra?.sheetNotes)) fill.extra = extraNext;
             // the sheet's closed sections move a deal out of the active stages (never out of Funded)
             if (g.closed && deal.stage !== g.closed && deal.stage !== 'FND' && deal.stage !== 'ARC' && !deal.extra?.stageLock) { // a stage set by hand after an audit (stageLock) or an archived deal stays put
               // an older month's tab must not close a deal that has newer lender lines in another month's tab
@@ -152,7 +163,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
             const agentMember = memberFor(g.agent);
             if (agentMember && agentMember !== deal.owner_id && (deal.owner_id === memberId || first(String(members.find((m: any) => m.id === deal.owner_id)?.name || '')) === first(String(g.agent || '')))) fill.owner_id = agentMember; // also fixes a first-name-only match (Patrick) for "Patrick + Vanessa"
             if (Object.keys(fill).length) {
-              if (fill.agent_name) fill.extra = { ...(deal.extra || {}), agent: fill.agent_name };
+              if (fill.agent_name) fill.extra = { ...(fill.extra || deal.extra || {}), agent: fill.agent_name };
               must(await sb.from('deals').update(fill).eq('id', deal.id), g.business);
               if (fill.stage) await sb.from('activities').insert({ workspace_id: ws, deal_id: deal.id, kind: 'Stage',
                 body: `Moved to ${STAGE_NAME[fill.stage] || fill.stage}: the deal is in that section of the submission sheet (${src.sheet_name})`, extra: { by: '' } });

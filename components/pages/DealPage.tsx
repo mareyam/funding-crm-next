@@ -115,6 +115,10 @@ export function DealPage({ id }: { id: string }) {
               <div className="fin">{fin.map(([a, b]) => <div key={b}><b>{a}</b><small>{b}</small></div>)}</div>
               <p className="note">{f.confirmed ? 'Confirmed from bank statements.' : 'From the application. Not confirmed yet.'}</p>
             </div>
+            {(d as any).sheetNotes ? <div className="card"><div className="hd"><h2>From the sheet</h2></div>
+              <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.45 }}>{String((d as any).sheetNotes)}</div>
+              <p className="note">STATUS and FUNDED columns of the submission sheet. Updated on every sheet sync.</p>
+            </div> : null}
             <div className="card"><div className="hd"><h2>Recent activity</h2><button className="btn sm" data-act="tab" data-v="activity">All activity</button></div>
               <div className="tl">{d.act.slice(0, 4).map((a: any, i: number) => <ActRow key={i} crm={crm} a={a} />)}</div>
             </div>
