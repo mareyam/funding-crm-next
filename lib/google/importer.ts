@@ -107,7 +107,10 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
       const first = (n: string) => String(n || '').toLowerCase().trim().split(/[\s,/(]+/)[0];
       const byFirst = new Map<string, string | null>();
       for (const m of members.filter((x: any) => x.active)) { const f = first(m.name); if (f) byFirst.set(f, byFirst.has(f) ? null : m.id); }
-      const memberFor = (agent: unknown) => { const a = String(agent || '').trim(); if (!a) return null; return memberBy.get(a.toLowerCase()) ?? byFirst.get(first(a)) ?? null; };
+      // "PATRICK +VANESSA", "Patrick & Vanessa" → the "Patrick + Vanessa" member (spacing and joiner don't matter)
+      const norm = (x: string) => x.toLowerCase().replace(/\s*(\+|&|\band\b|\/)\s*/g, ' + ').replace(/\s+/g, ' ').trim();
+      const memberByNorm = new Map<string, string>(members.filter((m: any) => m.active).map((m: any) => [norm(String(m.name)), m.id]));
+      const memberFor = (agent: unknown) => { const a = String(agent || '').trim(); if (!a) return null; return memberBy.get(a.toLowerCase()) ?? memberByNorm.get(norm(a)) ?? byFirst.get(first(a)) ?? null; };
       const STAGE_NAME: Record<string, string> = { KIF: 'Killed in Finals', ONA: 'Offer Not Accepted', NAP: 'Not Approved' };
       const floor = (must(await sb.rpc('crm_code_floor', { ws }), 'deal numbers') as any)?.['D-'] || 1000;
       let next = Math.max(1000, floor) + 1;
@@ -146,7 +149,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
             }
             // a deal that fell back to the owner because the agent's name did not match goes to the right person
             const agentMember = memberFor(g.agent);
-            if (agentMember && deal.owner_id === memberId && agentMember !== memberId) fill.owner_id = agentMember;
+            if (agentMember && agentMember !== deal.owner_id && (deal.owner_id === memberId || deal.owner_id === byFirst.get(first(String(g.agent || ''))))) fill.owner_id = agentMember; // also fixes a first-name-only match (Patrick) for "Patrick + Vanessa"
             if (Object.keys(fill).length) {
               if (fill.agent_name) fill.extra = { ...(deal.extra || {}), agent: fill.agent_name };
               must(await sb.from('deals').update(fill).eq('id', deal.id), g.business);
