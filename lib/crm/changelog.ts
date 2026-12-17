@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-18', title: 'Tables and board fit the screen height',
     before: 'The Deals board and tables were taller than the space left under the filters, so their sideways scrollbar was below the screen until you scrolled the page.',
     what: ['Each table and the Deals board now ends at the bottom of the screen, so its sideways scrollbar is visible straight away', 'Re-measured when the window is resized or filters change; phones unchanged'],
-    commits: [],
+    commits: ['fac3c95'],
   },
   {
     date: '2026-12-18', title: 'Renewal tracking, application document check and Slack alerts',
