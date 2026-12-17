@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-18', title: 'Stopped CRM writes to the Temp inbox sheet',
+    before: 'The CRM rewrote Sheet1 of "Temp sheets for claude" with the latest 100 inbox emails on every new email and hourly.',
+    what: ['The CRM no longer writes that sheet (or any inbox sheet)', 'The scheduler "WEBOOK: update submission sheet with gmails" updates it instead', 'Gmail tracking of submission statuses inside the CRM keeps working'],
+    commits: [],
+  },
+  {
     date: '2026-12-18', title: 'Emails: BCC Christine too',
     before: 'CRM emails had only maryam@allstatefundpros.com in BCC.',
     what: ['Every CRM email (lender submissions, stip replies, nurture) now BCCs maryam@ and christine@allstatefundpros.com', 'Test emails still go to Maryam only'],

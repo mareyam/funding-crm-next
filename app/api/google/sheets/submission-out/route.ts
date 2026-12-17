@@ -1,18 +1,5 @@
-import { fail, ownerContext } from '@/lib/google/server';
-import { adminClient } from '@/lib/google/background';
-import { writeSubmissionSheet } from '@/lib/google/submissionSheet';
-import { writeInboxSheet } from '@/lib/google/inboxSheet';
-
-export const maxDuration = 300;
-// Owner only: preview (dryRun) or write now the "temp sheet for claude" tab from the CRM's lender lines.
-export async function POST(req: Request) {
-  try {
-    const ctx = await ownerContext();
-    const b = await req.json().catch(() => ({}));
-    const admin = adminClient();
-    if (!admin) throw new Error('Server key missing.');
-    // source 'inbox' (default): the newest 50 emails; 'crm': this month's lender lines from the CRM
-    if (b.source === 'crm') return Response.json(await writeSubmissionSheet(admin, ctx.ws, { dryRun: !!b.dryRun, force: !!b.force }));
-    return Response.json(await writeInboxSheet(admin, ctx.ws, { dryRun: !!b.dryRun, force: !!b.force }));
-  } catch (e) { return fail(e); }
+// Turned off (user, 12/18): the CRM never writes Google Sheets. The user's own scheduler
+// ("WEBOOK: update submission sheet with gmails") updates the inbox sheet.
+export async function POST() {
+  return Response.json({ error: 'The CRM no longer writes Google Sheets. The scheduler updates that sheet.' }, { status: 410 });
 }
