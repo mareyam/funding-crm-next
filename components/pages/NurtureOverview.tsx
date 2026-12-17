@@ -8,6 +8,7 @@ import { PageHead } from '@/components/crm/ui';
 const ITEMS = [
   { href: '/nurture/offer', seq: 'offer', title: 'Offer follow-up (14 days)', sub: 'Merchants who had an offer but did not fund · 6 emails' },
   { href: '/nurture/statements', seq: 'statements', title: 'Get bank statements (4 weeks)', sub: '8 groups · 8 emails, max 2 a week, weekdays' },
+  { href: '/nurture/renewal', seq: 'renewal', title: 'Renewal follow-up (14 days)', sub: 'Funded merchants at their renewal date (50% of the term) · 5 emails · added by themselves' },
 ];
 
 export function NurtureOverview() {

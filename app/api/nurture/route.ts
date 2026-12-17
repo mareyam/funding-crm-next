@@ -4,6 +4,7 @@ import { approve, sendDue, control, generate, importMerchants, makeDrafts, tick 
 import { NURTURE_SHEET } from '@/lib/nurture/sheet';
 import { importStatements, SEGMENTS } from '@/lib/nurture/statements';
 import { canDraft } from '@/lib/google/drafts';
+import { enrollRenewals } from '@/lib/crm/renewalSequence';
 
 export const maxDuration = 300;
 
@@ -44,7 +45,8 @@ export async function GET() {
       positive: merchants.filter((m) => m.last_reply_at && POSITIVE.has(m.reply_category)).length,
       negative: merchants.filter((m) => m.last_reply_at && NEGATIVE.has(m.reply_category)).length, ready: merchants.filter((m) => m.status === 'ready').length,
     }; };
-    const stats = { offer: statsOf(merchants.filter((m) => m.sequence !== 'statements')), statements: statsOf(merchants.filter((m) => m.sequence === 'statements')) };
+    const stats = { offer: statsOf(merchants.filter((m) => !['statements', 'renewal'].includes(m.sequence))), statements: statsOf(merchants.filter((m) => m.sequence === 'statements')),
+      renewal: statsOf(merchants.filter((m) => m.sequence === 'renewal')) };
     return Response.json({ sheet: NURTURE_SHEET, segments: SEGMENTS, settings: st.data || { send_enabled: false }, stats, merchants });
   } catch (e) { return fail(e); }
 }
@@ -57,7 +59,8 @@ export async function POST(req: Request) {
     const ids: string[] = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 500);
     const ws = ctx.ws, sb = ctx.sb as any;
     switch (body.action) {
-      case 'import': if (body.sequence === 'statements') {
+      case 'import': if (body.sequence === 'renewal') return Response.json(await enrollRenewals(sb, ws, { dryRun: !!body.dryRun }));
+      if (body.sequence === 'statements') {
         const { token } = await accessToken(ctx); const r = await importStatements(sb, ws, token);
         await sb.from('nurture_settings').upsert({ workspace_id: ws, statements_imported_at: new Date().toISOString() }); return Response.json(r);
       } else { const { token } = await accessToken(ctx); const r = await importMerchants(sb, ws, token); await sb.from('nurture_settings').upsert({ workspace_id: ws, sheet_imported_at: new Date().toISOString() }); return Response.json(r); }

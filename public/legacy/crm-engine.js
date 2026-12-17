@@ -483,15 +483,39 @@ function fundForm(d){const o=d.offers.find(o=>o.status==='Accepted')||bestOffer(
   const oo=o||{lender:(d.subs[0]||S.lenders[0]||{}).lender||(S.lenders[0]||{}).id,amount:d.amount,points:S.settings.defPoints};
   const lids=[...new Set([oo.lender,...S.lenders.filter(l=>l.active!==false).map(l=>l.id)].filter(Boolean))];
   // Saved by the server (mark_funded): it checks who may fund, moves the deal to Funded, locks the stage and works out the renewal date.
-  modal('Mark Funded · '+d.business,FS('lender','Lender',lids.map(i=>[i,lender(i).name]),oo.lender)+F('amount','Funded amount ($)',oo.amount||'','number','required min="1"')+F('date','Funded date',localISO(Date.now()),'date','required')+F('points','Points (%)',oo.points??'','number','step="0.25" min="0" max="100" required')
+  modal('Mark Funded · '+d.business,FS('lender','Funder / lender',lids.map(i=>[i,lender(i).name]),oo.lender)+F('amount','Funded amount ($)',oo.amount||'','number','required min="1"')+F('date','Funded date',localISO(Date.now()),'date','required')+F('points','Points (%)',oo.points??'','number','step="0.25" min="0" max="100" required')
     +F('term','Term',f0.termCount||'','number','required min="1"')+FS('unit','Term unit',[['days','Days (payments)'],['weeks','Weeks'],['months','Months']],f0.termUnit||'days')
-    +FS('freq','Payment frequency',[['daily','Daily'],['weekly','Weekly']],f0.freq||'daily')+FS('type','Funding type',[['new','New deal'],['renewal','Renewal']],d.funding?'renewal':'new'),
-  async v=>{toast('Saving funding…');let j;try{const r=await fetch('/api/deals/fund',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({deal:d.id,lender:v.lender,amount:+v.amount,date:v.date,points:+v.points,termCount:+v.term,termUnit:v.unit,freq:v.freq,type:v.type})});j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not save the funding.')}catch(e){toast(e.message);return}
+    +FS('freq','Payment frequency',[['daily','Daily'],['weekly','Weekly']],f0.freq||'daily')+FS('type','Funding type',[['new','New deal'],['renewal','Renewal']],d.funding?'renewal':'new')
+    +FS('rep','Rep (assigned to the deal)',repOpts(),repVal(null,d))+F('repNew','Or type a name (no login)','','text','maxlength="80"'),
+  async v=>{toast('Saving funding…');let j;try{const r=await fetch('/api/deals/fund',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({deal:d.id,lender:v.lender,amount:+v.amount,date:v.date,points:+v.points,termCount:+v.term,termUnit:v.unit,freq:v.freq,type:v.type,rep:repPick(v)})});j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not save the funding.')}catch(e){toast(e.message);return}
     // keep this page in step with what the server saved (so the next save writes the same values)
     if(o)o.status='Accepted';d.offers.forEach(x=>{if(x!==o&&x.status==='Pending')x.status='Declined'});
-    const nf={id:j.code,lender:v.lender,amount:+v.amount,date:parseDay(v.date),points:+v.points,commission:+j.commission||Math.round(+v.amount*+v.points)/100,paid:false,termCount:+v.term,termUnit:v.unit,freq:v.freq,type:v.type,renewalDate:j.renewal_date,markedBy:S.settings.user,markedAt:Date.now(),rep:d.owner||'',source:'manual'};
+    const nf={id:j.code,lender:v.lender,amount:+v.amount,date:parseDay(v.date),points:+v.points,commission:+j.commission||Math.round(+v.amount*+v.points)/100,paid:false,termCount:+v.term,termUnit:v.unit,freq:v.freq,type:v.type,renewalDate:j.renewal_date,markedBy:S.settings.user,markedAt:Date.now(),rep:'',repName:'',source:'manual'};repSet(nf,j.rep_name);
     d.fundings=(d.fundings&&d.fundings.length?d.fundings:d.funding?[d.funding]:[]).filter(f=>(f.id||d.id)!==j.code).concat(nf).sort((x,y)=>x.date-y.date);d.funding=d.fundings[d.fundings.length-1];
     d.stage='FND';d.stageLock=true;d.tags=j.tags||d.tags||[];rerender();toast('Funding added. Renewal eligible '+j.renewal_date+'. Commission '+money(nf.commission))},'Mark Funded')}
+// The rep assigned to the deal: a team member, or a name without a login (Jean, Jasmine...). Sent as "name:<Name>".
+function repOpts(){const t=S.team.map(u=>['name:'+u.name,u.name]),seen=new Set(S.team.map(u=>String(u.name).toLowerCase()));
+  S.deals.forEach(x=>(x.fundings||[]).forEach(f=>{const n=String(f.repName||'').trim();if(!f.rep&&n&&!seen.has(n.toLowerCase())){seen.add(n.toLowerCase());t.push(['name:'+n,n])}}));return t}
+function repVal(f,d){const u=f&&f.rep?S.team.find(x=>x.id===f.rep):null;if(u)return 'name:'+u.name;if(f&&f.repName)return 'name:'+f.repName;const o=S.team.find(x=>x.id===d.owner);return o?'name:'+o.name:''}
+function repPick(v){const n=String(v.repNew||'').trim();return n?'name:'+n:(v.rep||null)}
+function repSet(f,name){const u=S.team.find(x=>String(x.name).toLowerCase()===String(name||'').toLowerCase());f.rep=u?u.id:'';f.repName=name||''}
+// Owners only (the database checks it): change a funding by hand. Only changed fields are sent; the change is logged on the deal.
+function editFundForm(d,f){const lids=[...new Set([f.lender,...S.lenders.filter(l=>l.active!==false).map(l=>l.id)].filter(Boolean))];
+  const day=localISO(f.date||Date.now());
+  modal('Edit funding · '+(f.id||d.id),FS('lender','Funder / lender',lids.map(i=>[i,lender(i).name]),f.lender)+F('amount','Funded amount ($)',f.amount||'','number','required min="1" step="0.01"')+F('date','Funded date',day,'date','required')+F('points','Points (%)',f.points??'','number','step="0.01" min="0" max="100" required')
+    +F('term','Term',f.termCount||'','number','min="1"')+FS('unit','Term unit',[['days','Days (payments)'],['weeks','Weeks'],['months','Months']],f.termUnit||'days')
+    +FS('freq','Payment frequency',[['daily','Daily'],['weekly','Weekly']],f.freq||'daily')+FS('type','Funding type',[['new','New deal'],['renewal','Renewal']],f.type||'new')
+    +FS('rep','Rep (assigned to the deal)',repOpts(),repVal(f,d))+F('repNew','Or type a name (no login)','','text','maxlength="80"')+FS('paid','Commission paid',[['no','Not paid yet'],['yes','Paid']],f.paid?'yes':'no'),
+  async v=>{const p={};if(v.lender!==f.lender)p.lender=v.lender;if(+v.amount!==+f.amount)p.amount=+v.amount;if(v.date!==day)p.date=v.date;if(+v.points!==+f.points)p.points=+v.points;
+    if(v.term&&+v.term!==+f.termCount)p.term_count=+v.term;if(v.term&&v.unit!==(f.termUnit||'days'))p.term_unit=v.unit;if(v.freq!==(f.freq||'daily'))p.freq=v.freq;if(v.type!==(f.type||'new'))p.type=v.type;
+    const rp=repPick(v);if(rp&&rp!==repVal(f,d))p.rep=rp;if((v.paid==='yes')!==!!f.paid)p.paid=v.paid==='yes';
+    if(!Object.keys(p).length){toast('Nothing changed');return}
+    toast('Saving funding…');let j;try{const r=await fetch('/api/fundings/edit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:f.id||d.id,changes:p})});j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not save the funding.')}catch(e){toast(e.message);return}
+    // keep this page in step with what the server saved (so the next save writes the same values)
+    if(p.lender)f.lender=p.lender;if(p.amount)f.amount=p.amount;if(p.date)f.date=parseDay(p.date);if('points' in p)f.points=p.points;if(p.term_count)f.termCount=p.term_count;if(p.term_unit)f.termUnit=p.term_unit;
+    if(p.freq)f.freq=p.freq;if(p.type)f.type=p.type;if('paid' in p)f.paid=p.paid;if(p.rep)repSet(f,j.rep_name);f.commission=+j.commission;f.renewalDate=j.renewal_date||f.renewalDate;f.source='manual';
+    if(d.fundings&&d.fundings.length){d.fundings.sort((x,y)=>x.date-y.date);d.funding=d.fundings[d.fundings.length-1]}
+    rerender();toast(j.changed?'Funding saved: '+(j.changes||[]).join('; '):'Nothing changed')},'Save funding')}
 function taskForm(dealId){modal('New task',F('title','Task',(dealId?'Follow up with '+deal(dealId).contact.name.split(' ')[0]:''),'text','required wide')+FS('deal','Deal',[['','No deal'],...S.deals.filter(open).map(d=>[d.id,d.business+' ('+d.id+')'])],dealId||'')+F('due','Due',localISO(Date.now()+DAY),'date','required')+FS('owner','Owner',teamOpts(),dealId?deal(dealId).owner:S.settings.user),
   v=>{S.tasks.push({id:uid('t'),title:v.title,deal:v.deal,due:v.due,owner:v.owner,done:false,created:Date.now()});rerender();toast('Task added')})}
 function memberForm(u){const isNew=!u;u=u||{color:'#1f4fd1'};modal(isNew?'Add team member':'Edit team member',F('name','Name',u.name||'','text','required')+F('color','Colour',u.color,'color')+(isNew||S.team.length<2?'':`<label class="w"><button type="button" class="btn" data-act="del-member" data-id="${esc(u.id)}" style="align-self:flex-start;color:var(--bad)">Remove member</button></label>`),v=>{u.name=v.name;u.color=v.color;if(isNew){u.id=uid('u');S.team.push(u)}rerender()})}
@@ -1204,6 +1228,7 @@ function act(a,e){const k=a.dataset.act,id=a.dataset.id,d=id&&deal(id);
   accept:()=>{const o=d.offers.find(x=>x.id===a.dataset.o);d.offers.forEach(x=>{if(x.status==='Accepted')x.status='Pending'});o.status='Accepted';log(d,'Offer','Accepted offer from '+lender(o.lender).name+' for '+money(o.amount));setStage(d,'ACC');rerender();toast('Offer accepted')},
   decline:()=>{const o=d.offers.find(x=>x.id===a.dataset.o);o.status='Declined';log(d,'Offer','Declined offer from '+lender(o.lender).name);rerender()},
   fund:()=>fundForm(d),
+  'edit-fund':()=>editFundForm(d,fundOf(d,a)),
   next:()=>{const v=a.dataset.v;if(v.startsWith('tab:')){dealTab=v.slice(4);render();scrollTo(0,0)}else if(v==='call'){log(d,'Call','Qualifying call with '+d.contact.name);setStage(d,'CON');rerender()}else if(v==='app'){d.docs.app=true;log(d,'Document','Signed application received');setStage(d,'APP');autoAdvance(d);rerender()}else if(v==='fund')fundForm(d);else if(v==='renewal'){S.tasks.push({id:uid('t'),title:'Renewal check-in with '+d.contact.name.split(' ')[0],deal:d.id,due:localISO(d.funding.date+120*DAY),owner:d.owner,done:false,created:Date.now()});rerender();toast('Renewal task added')}else if(v==='reopen'){setStage(d,'CON','reopened');rerender()}},
   'task-done':()=>{const t=S.tasks.find(x=>x.id===id);t.done=!t.done;if(t.done&&t.deal&&deal(t.deal))log(deal(t.deal),'Task','Completed: '+t.title);rerender()},
   'del-task':()=>{S.tasks=S.tasks.filter(x=>x.id!==id);rerender()},

@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { enrollRenewals } from './renewalSequence';
+
 type Sb = SupabaseClient<any, any, any>;
 const DAY = 864e5;
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -13,7 +15,7 @@ const first = (n: string | null | undefined) => String(n || '').trim().split(/\s
  * task is made once and never copied, however often this runs.
  */
 export async function runAutomations(sb: Sb, ws: string, now = Date.now()) {
-  const out = { offerTasks: 0, renewalTasks: 0 };
+  const out: Record<string, any> = { offerTasks: 0, renewalTasks: 0, renewalAlerts: 0 };
   const { data: wfs } = await sb.from('workflows').select('key, active, run_count').eq('workspace_id', ws).in('key', ['offer', 'renew']);
   const wf = (k: string) => (wfs || []).find((w: any) => w.key === k);
   const { data: stages } = await sb.from('pipeline_stages').select('key, kind').eq('workspace_id', ws);
@@ -49,7 +51,11 @@ export async function runAutomations(sb: Sb, ws: string, now = Date.now()) {
   // The funding itself and its history are never changed here, except the renewal_moved_at mark.
   if (wf('renew')?.active) {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(now));
-    const { data: funds } = await sb.from('fundings').select('id, funded_at, renewal_date, renewal_moved_at, deal_id, lenders(name), deals!inner(id, code, business, owner_id, contact_name, stage)').eq('workspace_id', ws);
+    const { data: funds } = await sb.from('fundings').select('id, code, amount, funded_at, renewal_date, renewal_moved_at, deal_id, rep_id, lenders(name), deals!inner(id, code, business, owner_id, contact_name, stage)').eq('workspace_id', ws);
+    // who hears about a deal that qualifies: its owner, the rep who funded it, and every owner (people with a login only)
+    const { data: mem } = await sb.from('members').select('id, user_id, role, active').eq('workspace_id', ws);
+    const login = (id: string | null) => (mem || []).find((m: any) => m.id === id && m.active && m.user_id)?.user_id as string | undefined;
+    const owners = (mem || []).filter((m: any) => m.role === 'owner' && m.active && m.user_id).map((m: any) => m.user_id as string);
     for (const f of (funds || []) as any[]) {
       const d = f.deals;
       if (!d) continue;
@@ -70,9 +76,22 @@ export async function runAutomations(sb: Sb, ws: string, now = Date.now()) {
       const { data: open } = await sb.from('tasks').select('id').eq('workspace_id', ws).eq('deal_id', d.id).eq('done', false).eq('code', `wf:renew:${d.id}`).limit(1);
       if (open?.length) await sb.from('tasks').update({ title, due_date: today, code: `wf:renew:${d.id}:${f.id}` }).eq('id', open[0].id);
       else if (await made('renew', `wf:renew:${d.id}:${f.id}`, { title, due_date: today }, d, 'Renewal eligible today')) out.renewalTasks++;
+      // bell notification, once per funding (renewal_moved_at below stops a second one; the check stops a copy)
+      const link = `/deals/${d.code}`, ntitle = `Renewal eligible: ${d.business}`.slice(0, 200);
+      const nbody = `${f.lname ? f.lname + ' ' : ''}$${Number(f.amount || 0).toLocaleString('en-US')} funding (${f.code || d.code}) reached 50% of its term on ${f.renewal_date}. Call ${first(d.contact_name)} about a renewal. Renewal emails are ready to write in Nurture → Renewal follow-up (nothing is sent until approved).`;
+      const renewed = (funds || []).some((x: any) => x.deal_id === f.deal_id && Date.parse(x.funded_at) > Date.parse(f.funded_at)); // a newer funding: already renewed
+      for (const uid of renewed ? [] : [...new Set([login(d.owner_id), login(f.rep_id), ...owners].filter(Boolean) as string[])]) {
+        const { data: has } = await sb.from('notifications').select('id').eq('workspace_id', ws).eq('user_id', uid).eq('link', link).eq('title', ntitle).gte('created_at', new Date(now - 30 * DAY).toISOString()).limit(1);
+        if (has?.length) continue;
+        const r = await sb.from('notifications').insert({ workspace_id: ws, user_id: uid, title: ntitle, body: nbody, link });
+        if (!r.error) out.renewalAlerts++;
+      }
       await sb.from('fundings').update({ renewal_moved_at: new Date(now).toISOString() }).eq('id', f.id);
     }
   }
+
+  // Renewal follow-up emails: renewal-eligible merchants join the sequence (nothing is sent until someone approves)
+  try { out.renewalSequence = (await enrollRenewals(sb, ws, { now })).added; } catch (e) { out.renewalSequence = (e as Error).message; }
 
   for (const [key, n] of [['offer', out.offerTasks], ['renew', out.renewalTasks]] as const) {
     if (!n) continue;

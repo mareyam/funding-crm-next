@@ -86,6 +86,8 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
     </>
   );
 
+  // who funded the deal = the funder / lender of each funding (a lender saved only by name shows that name)
+  const fundedBy = (d: any) => [...new Set(C.fundsOf(d).map((f: any) => (S.lenders.find((l: any) => l.id === f.lender) || { name: f.lender }).name).filter(Boolean))].join(', ');
   if (mode === 'board') {
     const cols = S.stages.filter((s: any) => s.type !== 'lost' || ['ONA', 'NAP', 'KIF'].includes(s.id));
     return (
@@ -102,6 +104,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
                     <div className="t1">{d.business}{((d as any).tags || []).map((t: string) => <span key={t} style={{ background: 'var(--accent-soft, #e0ecff)', color: 'var(--accent, #2563eb)', padding: '1px 7px', borderRadius: 999, marginLeft: 4, fontSize: 11, fontWeight: 600 }}>{t}</span>)}</div>
                     <div className="t2">{d.id} · {d.product}</div>
                     <div className="row"><b>{C.amountText(d)}</b><Av crm={crm} id={d.owner} /></div>
+                    {fundedBy(d) ? <div className="t2">Funder: {fundedBy(d)}</div> : null}
                     {h.open(d) && h.missing(d).length && h.sIdx(d.stage) >= 2 ? <div className="t2" style={{ color: 'var(--warn)' }}>{h.missing(d).length} docs missing</div> : null}
                   </div>
                 ))}
@@ -157,7 +160,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
                 <td className="num"><b>{C.amountText(d)}</b><div className="t2">{Math.round(h.stage(d.stage).prob * 100)}%</div></td>
                 <td><DocBar crm={crm} d={d} /></td>
                 <td className="num">{h.money(h.estComm(d))}<div className="t2">{d.funding ? 'earned' : 'estimate'}</div></td>
-                <td><span className="row" style={{ flexWrap: 'nowrap' }}><Av crm={crm} id={d.owner} /><span className="t2">{h.user(d.owner).name.split(' ')[0]}</span></span></td>
+                <td><span className="row" style={{ flexWrap: 'nowrap' }}><Av crm={crm} id={d.owner} /><span className="t2">{h.user(d.owner).name.split(' ')[0]}</span></span>{fundedBy(d) ? <div className="t2">funder: {fundedBy(d)}</div> : null}</td>
                 <td className="t2">{h.ago(h.last(d))}</td>
               </tr>
             )) : <tr><td colSpan={10} className="empty">No deals match these filters.</td></tr>}

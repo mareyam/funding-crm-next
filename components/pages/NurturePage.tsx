@@ -34,7 +34,7 @@ async function call(action: string, extra: any = {}) {
   return j;
 }
 
-export function NurturePage({ seq }: { seq: 'offer' | 'statements' }) {
+export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' }) {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
@@ -42,8 +42,8 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' }) {
   const f = 'all';
   const [grp, setGrp] = useState('');
   const [app, setApp] = useState<string | null>(null);
-  const ST = seq === 'statements';
-  const inSeq = useCallback((m: any) => (m.sequence === 'statements') === ST && (!ST || !grp || m.segment === grp), [ST, grp]);
+  const ST = seq === 'statements', RN = seq === 'renewal';
+  const inSeq = useCallback((m: any) => (m.sequence || 'offer') === seq && (!ST || !grp || m.segment === grp), [seq, ST, grp]);
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string>('');
@@ -83,15 +83,24 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' }) {
 
   const s = data?.stats?.[seq];
   const notStarted = (data?.merchants || []).filter(inSeq).filter((m: any) => m.status === 'not_started').map((m: any) => m.id);
-  const nEmails = ST ? 8 : 6;
+  const nEmails = ST ? 8 : RN ? 5 : 6;
   const segCount = (g: string) => (data?.merchants || []).filter((m: any) => m.sequence === 'statements' && m.segment === g && m.status !== 'excluded').length;
   const B = (label: string, onClick: () => void, pri = false) => <button className={'btn sm' + (pri ? ' pri' : '')} disabled={!!busy || !sel.size} onClick={onClick}>{label}</button>;
 
   return (
     <main className="view" style={{ maxWidth: 'none' }}>
-      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / {ST ? 'Get bank statements' : 'Offer follow-up'}</>} title={ST ? 'Get bank statements (4 weeks)' : 'Offer follow-up (14 days)'}
-        sub={ST ? 'Get bank statements: 8 emails over 4 weeks (max 2 a week, weekdays) for 8 groups. Stops on reply, statements or opt-out.' : '14-day email follow-up for merchants who had an offer but did not fund. Gmail replies are read automatically.'}
-        actions={<button className="btn sm" disabled={!!busy} onClick={() => run('Reading the sheet…', async () => {
+      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / {ST ? 'Get bank statements' : RN ? 'Renewal follow-up' : 'Offer follow-up'}</>} title={ST ? 'Get bank statements (4 weeks)' : RN ? 'Renewal follow-up (14 days)' : 'Offer follow-up (14 days)'}
+        sub={ST ? 'Get bank statements: 8 emails over 4 weeks (max 2 a week, weekdays) for 8 groups. Stops on reply, statements or opt-out.'
+          : RN ? 'Funded merchants who reached their renewal date (50% of the term) are added here by themselves. 5 emails over 14 days. Nothing is sent until you press Approve. Stops on reply, renewal or opt-out.'
+          : '14-day email follow-up for merchants who had an offer but did not fund. Gmail replies are read automatically.'}
+        actions={RN ? <button className="btn sm" disabled={!!busy} onClick={() => run('Checking renewals…', async () => {
+          const p = await call('import', { sequence: 'renewal', dryRun: true });
+          const skip = p.list.filter((x: any) => x.status === 'skip');
+          const info = `${p.eligible} to add, ${p.already} already here, ${skip.length} skipped${skip.length ? ': ' + skip.slice(0, 5).map((x: any) => `${x.business} (${x.why})`).join('; ') : ''}.`;
+          if (!p.eligible) return 'Renewals checked: ' + info;
+          if (!confirm(`Add ${p.eligible} renewal-eligible merchant${p.eligible === 1 ? '' : 's'}? Nothing is sent.\n\n${info}`)) return 'Nothing added. ' + info;
+          const r = await call('import', { sequence: 'renewal' }); return `Added ${r.added}. ${info}`;
+        })}>Check for renewals</button> : <button className="btn sm" disabled={!!busy} onClick={() => run('Reading the sheet…', async () => {
           if (ST) { const r = await call('import', { sequence: 'statements' }); return `Lists read: ${r.people} people (${r.added} new, ${r.updated} updated, ${r.excluded} excluded, ${r.alreadyInOfferSequence} already in the offer sequence).`; }
           const r = await call('import'); return `Sheet read: ${r.people} people (${r.added} new, ${r.updated} updated).`;
         })}>{ST ? 'Load the 8 groups' : 'Load from Sheets'}</button>} />
@@ -140,7 +149,7 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' }) {
           <table className="stack" style={{ width: '100%' }}>
             <thead><tr>
               <th><input type="checkbox" aria-label="Select all" checked={!!list.length && list.every((m) => sel.has(m.id))} onChange={(e) => setSel(e.target.checked ? new Set(list.map((m) => m.id)) : new Set())} /></th>
-              <th>Business</th><th>Contact / Email</th>{ST ? <><th>Group</th><th>From</th></> : <><th>Previous lender</th><th className="num">Previous offer</th></>}<th>Deal ID</th><th>Status</th><th>Next action</th>
+              <th>Business</th><th>Contact / Email</th>{ST ? <><th>Group</th><th>From</th></> : <><th>{RN ? 'Lender' : 'Previous lender'}</th><th className="num">{RN ? 'Funded' : 'Previous offer'}</th></>}<th>Deal ID</th><th>Status</th><th>Next action</th>
             </tr></thead>
             <tbody>
               {list.slice(0, 400).map((m) => (
@@ -187,8 +196,8 @@ function Detail({ id, onClose, onChange }: { id: string; onClose: () => void; on
   const a = m?.extra?.analysis;
   const sent = (d?.emails || []).filter((e: any) => e.status === 'sent');
   const nextE = (d?.emails || []).find((e: any) => e.status === 'approved');
-  const STm = m?.sequence === 'statements';
-  const total = STm ? 8 : 6;
+  const STm = m?.sequence === 'statements', RNm = m?.sequence === 'renewal';
+  const total = STm ? 8 : RNm ? 5 : 6;
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgb(0 0 0/.35)', display: 'flex', justifyContent: 'flex-end' }} onClick={onClose}>
@@ -211,7 +220,7 @@ function Detail({ id, onClose, onChange }: { id: string; onClose: () => void; on
           </div>
 
           <div className="grid g2" style={{ marginTop: 12 }}>
-            <div className="card"><h3 style={{ marginTop: 0 }}>{STm ? `Group: ${m.segment}` : 'Previous offer'}</h3>
+            <div className="card"><h3 style={{ marginTop: 0 }}>{STm ? `Group: ${m.segment}` : RNm ? `Funding ${m.extra?.fundingCode || ''} · renewal eligible ${m.extra?.renewalDate || ''}` : 'Previous offer'}</h3>
               <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: '120px minmax(0,1fr)', gap: '6px 10px', fontSize: 14 }}>
                 <dt className="mute">Deal</dt><dd>{d.deal ? <Link href={`/deals/${d.deal.code}`}>{d.deal.code}</Link> : 'Not in the CRM'}{d.deal ? ` · ${d.deal.stage}` : ''}</dd>
                 <dt className="mute">Previous lender</dt><dd>{m.lender || '—'}</dd>
@@ -243,7 +252,7 @@ function Detail({ id, onClose, onChange }: { id: string; onClose: () => void; on
           </div>
 
           <div className="card" style={{ marginTop: 12 }}>
-            <div className="hd"><h3 style={{ margin: 0 }}>{STm ? 'Email sequence (8 emails, 4 weeks, weekdays)' : 'Email sequence (6 emails, 14 days)'}</h3>
+            <div className="hd"><h3 style={{ margin: 0 }}>{STm ? 'Email sequence (8 emails, 4 weeks, weekdays)' : RNm ? 'Email sequence (5 emails, 14 days)' : 'Email sequence (6 emails, 14 days)'}</h3>
               <span className="row" style={{ gap: 6 }}>
                 {(d.emails || []).some((e: any) => e.status === 'draft') ? <Btn k="approve" w={w} doing="Approving and sending…" className="btn sm pri" onClick={() => { if (confirm(`Approve and SEND to ${m?.email}? ${STm ? 'Email 1 goes out now (or next weekday), the rest twice a week' : 'Day 1 is emailed now, the rest on their days'} unless they reply.`)) act(async () => { const r = await call('approve', { ids: [id] }); if (r.errors?.length) throw new Error(r.errors[0]); }, 'Approved. Day 1 was sent; the other emails go out on their days unless the merchant replies.', 'approve'); }}>Approve sequence</Btn> : null}
                 <Btn k="drafts" w={w} doing="Making Gmail draft…" className="btn sm" onClick={() => act(() => call('drafts', { ids: [id] }).then((r) => { if (!r.results[0]?.ok) throw new Error(r.results[0]?.error || 'not made'); }), 'Gmail drafts made for every unsent email. Find them in Gmail → Drafts.', 'drafts')}>Make Gmail draft</Btn>

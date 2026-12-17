@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     const { data, error } = await (sb as any).rpc('mark_funded', {
       p_deal: String(b.deal || ''), p_lender: String(b.lender || ''), p_amount: Number(b.amount), p_funded: date,
       p_points: Number(b.points), p_term_count: Math.round(Number(b.termCount)), p_term_unit: String(b.termUnit || ''),
-      p_freq: String(b.freq || ''), p_type: String(b.type || ''),
+      p_freq: String(b.freq || ''), p_type: String(b.type || ''), p_rep: b.rep ? String(b.rep).slice(0, 90) : null,
     });
     if (error) return Response.json({ error: error.message }, { status: error.code === '42501' ? 403 : 400 });
     return Response.json(data);

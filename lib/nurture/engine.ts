@@ -7,6 +7,8 @@ import { readNurtureSheet, type SheetMerchant } from './sheet';
 import { STMT_STEPS, hasApplication, importStatements, statementsArrived, writeStatements } from './statements';
 import { isWeekend, statementSchedule } from './schedule';
 import { gmailFinders, recoverSending } from '@/lib/jobs/recover';
+import { RENEW_STEPS, renewalStop } from '@/lib/crm/renewalSequence';
+import { writeRenewal } from './renewal';
 
 // Nurture Sequence engine. Every step is safe to run again:
 //  - merchants are keyed by email address (one sequence per person, never enrolled twice)
@@ -40,7 +42,8 @@ const STATUS_FOR: Record<string, string> = {
 };
 const SIGN = 'Thanks,\nAlex\nAllStateFundPros';
 /** Sequence 1 (offer follow-up, 6 emails / 14 days) or Sequence 2 (get bank statements, 8 emails / 4 weeks). */
-export const stepsOf = (m: any) => (m?.sequence === 'statements' ? STMT_STEPS : STEPS);
+export const stepsOf = (m: any) => (m?.sequence === 'statements' ? STMT_STEPS : m?.sequence === 'renewal' ? RENEW_STEPS : STEPS);
+const LABEL: Record<string, string> = { statements: 'Statements', renewal: 'Renewal' };
 const digits = (s: string) => String(s || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
 const must = <T,>(r: { data: T; error: any }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
 const key = (x: string) => String(x || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(llc|l l c|inc|incorporated|corp|corporation|co|company|ltd|pc|pllc|the|dba)\b|[^a-z0-9]/g, '');
@@ -124,7 +127,7 @@ export async function generate(sb: Sb, ws: string, ids: string[]) {
       try {
         const g = m.sequence === 'statements'
           ? await writeStatements(m, await hasApplication(sb, m), String((await sb.from('nurture_settings').select('application_url').eq('workspace_id', ws).maybeSingle()).data?.application_url || ''), SIGN)
-          : await writeSequence(m);
+          : m.sequence === 'renewal' ? await writeRenewal(m, SIGN) : await writeSequence(m);
         const done = new Set((must(await sb.from('nurture_emails').select('step, status').eq('merchant_id', m.id), 'emails') as any[]).filter((e) => e.status !== 'draft').map((e) => e.step));
         const rows = g.emails.filter((e: any) => !done.has(+e.step)).map((e: any) => {
           const s = stepsOf(m).find((x) => x.step === +e.step)!;
@@ -268,6 +271,14 @@ export async function sendDue(sb: Sb, ws: string, token: string, from: string, s
         const { data: d } = await sb.from('deals').select('stage').eq('id', m.deal_id).maybeSingle();
         if (d && (d as any).stage !== (m.extra?.stageAtStart ?? (d as any).stage)) { await stop(`Deal moved to ${(d as any).stage}: a person handles it now`); continue; }
       }
+    } else if (m.sequence === 'renewal') {
+      // latest state before every send: renewed, deal moved on, or Do Not Call → stop
+      const why = await renewalStop(sb, ws, m);
+      if (why) {
+        await sb.from('nurture_merchants').update({ status: why === 'On Do Not Call' ? 'opted_out' : 'completed', next_action: why }).eq('id', m.id);
+        await sb.from('nurture_emails').update({ status: 'skipped', error: why }).eq('merchant_id', m.id).in('status', ['draft', 'approved']);
+        res.skipped++; continue;
+      }
     } else if (m.deal_id) {
     // latest deal state before every send (sequence 1)
       const { data: d } = await sb.from('deals').select('stage').eq('id', m.deal_id).maybeSingle();
@@ -300,7 +311,7 @@ export async function sendDue(sb: Sb, ws: string, token: string, from: string, s
     if (e.gmail_draft_id) await gmail(token, 'DELETE', `drafts/${e.gmail_draft_id}`).catch(() => {});
     await sb.from('nurture_events').upsert({ workspace_id: ws, merchant_id: m.id, gmail_message_id: sent.id, gmail_thread_id: sent.threadId, direction: 'out', from_addr: from, subject: e.subject, body: e.body, occurred_at: at }, { onConflict: 'workspace_id,gmail_message_id', ignoreDuplicates: true });
     await sb.from('nurture_merchants').update({ last_contact_at: at, next_action: e.step === stepsOf(m).length ? 'Last email sent: wait 3 days for a reply' : 'Sequence running: wait for a reply' }).eq('id', m.id);
-    await dealNote(sb, ws, m.deal_id, `${m.sequence === 'statements' ? 'Statements' : 'Nurture'} email ${e.step}/${stepsOf(m).length} sent: ${e.subject}`, at);
+    await dealNote(sb, ws, m.deal_id, `${LABEL[m.sequence] || 'Nurture'} email ${e.step}/${stepsOf(m).length} sent: ${e.subject}`, at);
     res.sent++;
   }
   return res;
@@ -327,7 +338,8 @@ export async function checkReplies(sb: Sb, ws: string, token: string, since: Dat
   // only people we have emailed
   const ms = must(await sb.from('nurture_merchants').select('*').eq('workspace_id', ws).not('last_contact_at', 'is', null), 'merchants') as any[];
   if (!ms.length) return res;
-  const byAddr = new Map(ms.map((m) => [m.email.toLowerCase(), m]));
+  // one address can have an older finished row and a newer one: the most recently emailed row wins
+  const byAddr = new Map([...ms].sort((a, b) => Date.parse(a.last_contact_at) - Date.parse(b.last_contact_at)).map((m) => [m.email.toLowerCase(), m]));
   const ids = await listIds(token, `-from:me -in:chats after:${Math.floor(since.getTime() / 1000) - 600}`, 300);
   res.checked = ids.length;
   if (!ids.length) return res;

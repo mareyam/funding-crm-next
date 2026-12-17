@@ -10,6 +10,7 @@ import { MatchTable } from '@/components/crm/MatchTable';
 import { OfferRow } from '@/components/pages/OffersPage';
 import { TAB_IC } from '@/components/crm/tabIcons';
 import * as C from '@/lib/crm/calc';
+import { useSession } from '@/components/auth/SessionProvider';
 
 // Deal page (original dealView()). The open tab and the History filter belong to the original code, so its own
 // jumps (to Offers after adding an offer, to Underwriting after Claude reads files) still work. Every button,
@@ -47,6 +48,8 @@ const TabBtn = ({ k, cur, l, c }: { k: string; cur: string; l: string; c?: numbe
 
 export function DealPage({ id }: { id: string }) {
   const crm = useCrm();
+  const session = useSession();
+  const owner = session?.role === 'owner'; // owners may edit a funding by hand (the database checks it too)
   // Same tab title as the original: the business name.
   const title = crm ? (crm.S.deals.find((x: any) => x.id === id)?.business || 'Deal') + ' · ' + crm.S.settings.company : '';
   useEffect(() => {
@@ -91,13 +94,14 @@ export function DealPage({ id }: { id: string }) {
         ) : null}
         {C.fundsOf(d).length ? (
           <div className="alert good"><div style={{ width: '100%' }}>
-            <b>Funded {C.money(C.fundedTotal(d))}{C.fundsOf(d).length > 1 ? ` in ${C.fundsOf(d).length} fundings` : ` by ${lname(d.funding.lender)}`} · commission {C.money(C.commTotal(d))}</b>
+            <b>Funded {C.money(C.fundedTotal(d))}{C.fundsOf(d).length > 1 ? ` in ${C.fundsOf(d).length} fundings` : ` · funder ${lname(d.funding.lender)}`} · commission {C.money(C.commTotal(d))}</b>
             {C.fundsOf(d).map((f: any) => (
-              <div key={f.id || f.date} className="t2">{lname(f.lender)}: {C.money(f.amount)} at {f.points}% = {C.money(f.commission)} · {C.fdate(f.date)} · {f.paid ? 'paid' : 'not paid yet'}
+              <div key={f.id || f.date} className="t2">Funder <b>{lname(f.lender)}</b>: {C.money(f.amount)} at {f.points}% = {C.money(f.commission)} · {C.fdate(f.date)} · {f.paid ? 'paid' : 'not paid yet'}
                 {f.termCount ? ` · ${f.termCount} ${f.termUnit}, paid ${f.freq} · ${f.type === 'renewal' ? 'Renewal' : 'New deal'}` : ''}
                 {f.renewalDate ? ` · renewal eligible ${C.fdate(Date.parse(f.renewalDate + 'T12:00:00'))}` : ''}
-                {f.rep ? ` · rep ${crm.h.user(f.rep).name}` : f.repName ? ` · rep ${f.repName}` : ''}
-                {f.source === 'sheet' ? ' · from Funding Book' : f.markedBy ? ` · marked by ${crm.h.user(f.markedBy).name}${f.markedAt ? ' on ' + C.fdate(f.markedAt) : ''}` : ''}</div>
+                {f.rep ? <> · rep <b>{crm.h.user(f.rep).name}</b></> : f.repName ? <> · rep <b>{f.repName}</b></> : ''}
+                {f.source === 'sheet' ? ' · from Funding Book' : f.markedBy ? ` · marked by ${crm.h.user(f.markedBy).name}${f.markedAt ? ' on ' + C.fdate(f.markedAt) : ''}` : ''}
+                {owner ? <> <button className="btn sm" data-act="edit-fund" data-id={d.id} data-f={f.id || d.id} style={{ marginLeft: 6 }}>Edit funding</button></> : null}</div>
             ))}</div></div>
         ) : null}
         <div className="split">
