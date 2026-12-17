@@ -9,7 +9,7 @@ import { runImport, type Source } from '@/lib/google/importer';
 import { claudeConfigured } from '@/lib/claude/server';
 import { processNew } from '@/lib/jotform/auto';
 import { deadline } from '@/lib/jobs/queue';
-import { writeSubmissionSheet } from '@/lib/google/submissionSheet';
+import { writeInboxSheet } from '@/lib/google/inboxSheet';
 
 // Jobs that run with no browser open (webhooks and the daily timer). They use the service-role key,
 // so they act for the workspace owner without a signed-in session.
@@ -51,8 +51,8 @@ export async function gmailJob(sb: any, ws: string, stopAt = deadline(240_000)) 
   let stips: unknown = null;
   if (stopAt - Date.now() > 30_000) { try { stips = await stipFollowup(sb, ws, token); } catch (e) { g.errors.push('stips: ' + (e as Error).message); } }
   const total = { checked: g.checked, processed: g.processed, changes: g.changes.length, errors: g.errors.length, waiting: g.remaining, queue: g.queue, stips };
-  // copy where every lender line stands into the "temp sheet for claude" tab (only that tab; only when something changed)
-  try { (total as any).sheetOut = await writeSubmissionSheet(sb, ws); } catch (e) { (total as any).sheetOut = { error: (e as Error).message }; }
+  // "temp sheet for claude" tab = the newest 50 inbox emails in the December layout (only that tab; only when a new email came in)
+  try { (total as any).sheetOut = await writeInboxSheet(sb, ws); } catch (e) { (total as any).sheetOut = { error: (e as Error).message }; }
   await mark(sb, ws, 'gmail', total);
   return total;
 }

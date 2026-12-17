@@ -84,11 +84,18 @@ export async function writeSubmissionSheet(sb: any, ws: string, opts: { force?: 
   let h = 0; for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
   const { data: st } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', 'sub_sheet_out').maybeSingle();
   if (!opts.force && (st?.config as any)?.hash === h) return { skipped: 'no change', deals: deals.length };
+  await writeTabRows(sb, ws, rows, deals);
+  await sb.from('integrations').upsert({ workspace_id: ws, key: 'sub_sheet_out', connected: true, config: { hash: h, at: new Date().toISOString(), rows: rows.length, deals: deals.length } }, { onConflict: 'workspace_id,key' });
+  return { written: rows.length, deals: deals.length, month };
+}
+
+/** Clear the "temp sheet for claude" tab and write these rows in the December-tab look. Only that tab is touched. */
+export async function writeTabRows(sb: any, ws: string, rows: string[][], deals: { row: number }[]) {
   const { token } = await workspaceToken(sb, ws);
   const base = `https://sheets.googleapis.com/v4/spreadsheets/${SUB_SHEET.id}`;
   const meta = await call(token, `${base}?fields=sheets.properties(sheetId,title)`, 'GET');
   const tab = (meta.sheets || []).map((s: any) => s.properties).find((p: any) => p.sheetId === SUB_SHEET.gid);
-  if (!tab) return { error: `The "${SUB_SHEET.title}" tab is missing; nothing written.` };
+  if (!tab) throw new Error(`The "${SUB_SHEET.title}" tab is missing; nothing written.`);
   const range = encodeURIComponent(`'${String(tab.title).replace(/'/g, "''")}'`);
   await call(token, `${base}/values/${range}:clear`, 'POST', {});
   await call(token, `${base}/values/${range}?valueInputOption=RAW`, 'PUT', { values: rows });
@@ -106,6 +113,4 @@ export async function writeSubmissionSheet(sb: any, ws: string, opts: { force?: 
     { updateSheetProperties: { properties: { sheetId: sid, gridProperties: { frozenRowCount: 2 } }, fields: 'gridProperties.frozenRowCount' } },
   ];
   await call(token, `${base}:batchUpdate`, 'POST', { requests: reqs });
-  await sb.from('integrations').upsert({ workspace_id: ws, key: 'sub_sheet_out', connected: true, config: { hash: h, at: new Date().toISOString(), rows: rows.length, deals: deals.length } }, { onConflict: 'workspace_id,key' });
-  return { written: rows.length, deals: deals.length, month };
 }

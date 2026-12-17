@@ -5,6 +5,16 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-17', title: '"temp sheet for claude" now built from the last 50 emails in Christine\'s inbox',
+    before: 'The tab was built from the CRM\'s December lender lines.',
+    what: [
+      'Reads the newest 50 inbox emails (read only); Claude picks out business, lender, where it stands (D) and the lender\'s answer / decline reason (E)',
+      'Tab is cleared and rewritten in the December 2026 layout: one yellow row per deal, one row per lender; rep, contact and stage from the CRM when the deal is there',
+      'Refreshes after every Gmail check, only when a new email arrived; CRM data is not changed',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-17', title: 'Submissions show where each lender stands + Gmail updates the "temp sheet for claude" tab',
     before: 'Submissions showed one long note; nothing was written back to the submission sheet.',
     what: [
