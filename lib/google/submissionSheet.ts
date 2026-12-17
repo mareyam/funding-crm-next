@@ -21,23 +21,36 @@ async function call(token: string, url: string, method: string, body?: unknown) 
   return j;
 }
 
+async function inChunks(ids: string[], q: (ids: string[]) => any) {
+  const out: any[] = [];
+  for (let i = 0; i < ids.length; i += 150) { const { data, error } = await q(ids.slice(i, i + 150)); if (error) throw new Error(error.message); out.push(...(data || [])); }
+  return { data: out };
+}
+
 export async function buildSubmissionRows(sb: any, ws: string, now = Date.now()) {
   const month = NY(now, { year: 'numeric', month: '2-digit' }); // "12/2026"
   const [mm, yyyy] = month.split('/');
   const from = new Date(`${yyyy}-${mm}-01T00:00:00-05:00`).toISOString();
-  const { data: subs } = await sb.from('submissions').select('deal_id, lender_id, status, note, submitted_at, extra').eq('workspace_id', ws).gte('submitted_at', from).limit(5000);
-  const dealIds = [...new Set((subs || []).map((s: any) => s.deal_id))];
+  // read in pages: the database returns at most 1000 rows per call
+  const subs: any[] = [];
+  for (let at = 0; ; at += 1000) {
+    const { data, error } = await sb.from('submissions').select('id, deal_id, lender_id, status, note, submitted_at, extra').eq('workspace_id', ws).gte('submitted_at', from).order('id').range(at, at + 999);
+    if (error) throw new Error('submissions: ' + error.message);
+    subs.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  const dealIds = [...new Set(subs.map((s: any) => s.deal_id))];
   if (!dealIds.length) return { month: `${mm}/${yyyy}`, rows: [] as string[][], deals: [] as { row: number }[] };
   const [{ data: deals }, { data: lenders }, { data: stages }, { data: members }, { data: funds }] = await Promise.all([
-    sb.from('deals').select('id, code, business, stage, owner_id, source, contact_name, contact_phone, contact_email').in('id', dealIds),
+    inChunks(dealIds, (ids) => sb.from('deals').select('id, code, business, stage, owner_id, source, contact_name, contact_phone, contact_email').in('id', ids)),
     sb.from('lenders').select('id, name').eq('workspace_id', ws),
     sb.from('pipeline_stages').select('key, name').eq('workspace_id', ws),
     sb.from('members').select('id, name').eq('workspace_id', ws),
-    sb.from('fundings').select('deal_id, amount, lender_id, funded_at').in('deal_id', dealIds),
+    inChunks(dealIds, (ids) => sb.from('fundings').select('deal_id, amount, lender_id, funded_at').in('deal_id', ids)),
   ]);
   const L = new Map((lenders || []).map((l: any) => [l.id, l.name])), ST = new Map((stages || []).map((s: any) => [s.key, s.name])), M = new Map((members || []).map((m: any) => [m.id, m.name]));
   const byDeal = new Map<string, any[]>();
-  for (const s of subs || []) byDeal.set(s.deal_id, [...(byDeal.get(s.deal_id) || []), s]);
+  for (const s of subs) byDeal.set(s.deal_id, [...(byDeal.get(s.deal_id) || []), s]);
   const first = (d: any) => Math.min(...(byDeal.get(d.id) || []).map((s: any) => Date.parse(s.submitted_at)));
   const order = (deals || []).sort((a: any, b: any) => first(b) - first(a) || String(a.business).localeCompare(b.business));
   const rows: string[][] = [
