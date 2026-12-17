@@ -78,7 +78,8 @@ export function gmailFinders(token: string) {
     },
     findDraft: async (threadId: string, afterMs: number): Promise<Found> => {
       const j = await get(`threads/${threadId}?format=minimal`);
-      const d = ((j.messages || []) as any[]).find((x) => (x.labelIds || []).includes('DRAFT') && +x.internalDate >= afterMs);
+      // the stip reply used to be a draft and is now sent: either one in the thread after the claim counts
+      const d = ((j.messages || []) as any[]).find((x) => ((x.labelIds || []).includes('DRAFT') || (x.labelIds || []).includes('SENT')) && +x.internalDate >= afterMs);
       return d ? { id: d.id, threadId } : null;
     },
   };

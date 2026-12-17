@@ -3,8 +3,8 @@ import { canDraft, makeDrafts } from '@/lib/google/drafts';
 
 export const maxDuration = 300;
 
-// POST {deal: 'D-1044', lenders: ['LN...']}: one Gmail draft per lender with the deal's documents attached.
-// Drafts only; nothing is sent.
+// POST {deal: 'D-1044', lenders: ['LN...']}: one email per lender with the deal's documents attached, sent right
+// away from info@ with Maryam in BCC; a lender with no email address gets a draft instead.
 export async function POST(req: Request) {
   try {
     const ctx = await ownerContext();

@@ -1,4 +1,5 @@
 import 'server-only';
+import { OUT_HEADERS, directOn, draftMime, sendMime } from './outbox';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { gmailFinders, recoverDrafting } from '@/lib/jobs/recover';
@@ -49,7 +50,7 @@ const b64url = (s: string) => b64(s).replace(/\+/g, '-').replace(/\//g, '_').rep
 const addr = (h: string) => (String(h || '').match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || [''])[0];
 function mime(to: string, subject: string, body: string, inReplyTo: string | null, files: { name: string; mime: string; data: Buffer }[]) {
   const bnd = 'crm' + Math.random().toString(36).slice(2);
-  const head = [`To: ${to}`, `Subject: =?UTF-8?B?${b64(/^re:/i.test(subject) ? subject : 'Re: ' + subject)}?=`, 'MIME-Version: 1.0',
+  const head = [...OUT_HEADERS.trim().split('\r\n'), `To: ${to}`, `Subject: =?UTF-8?B?${b64(/^re:/i.test(subject) ? subject : 'Re: ' + subject)}?=`, 'MIME-Version: 1.0',
     ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${inReplyTo}`] : []), `Content-Type: multipart/mixed; boundary="${bnd}"`].join('\r\n');
   const parts = [`--${bnd}\r\nContent-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body).replace(/.{76}/g, '$&\r\n')}`,
     ...files.map((f) => `--${bnd}\r\nContent-Type: ${f.mime || 'application/octet-stream'}; name="${f.name.replace(/"/g, '')}"\r\nContent-Disposition: attachment; filename="${f.name.replace(/"/g, '')}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(f.data).replace(/.{76}/g, '$&\r\n')}`)];
@@ -84,15 +85,20 @@ export async function stipFollowup(sb: Sb, ws: string, token: string | null) {
         }
         const body = `Hi,\n\nPlease find attached the ${s.items.join(', ')} for ${(d as any).business}.\n\nLet me know if you need anything else.\n\nThanks,\nAllStateFundPros`;
         const raw = b64url(mime(addr(s.from_addr), s.subject, body, s.message_id_header, files));
-        const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/drafts', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ message: { raw, ...(s.gmail_thread_id ? { threadId: s.gmail_thread_id } : {}) } }), signal: AbortSignal.timeout(60_000) });
-        const j = await r.json().catch(() => ({}));
-        // Gmail refused: no draft was made, so it goes back to open and is tried again next run
-        if (!r.ok) { await sb.from('stip_requests').update({ status: 'open', drafting_at: null }).eq('id', s.id); throw new Error(`Gmail draft: ${j?.error?.message || r.statusText}`); }
+        // in the lender's thread, from info@ with Maryam in BCC: sent when the 'mail_direct' switch is on, else a draft
+        const direct = await directOn(sb, ws);
+        let j: { id: string };
+        try { j = direct ? await sendMime(token, raw, s.gmail_thread_id) : await draftMime(token, raw, s.gmail_thread_id); }
+        catch (e: any) {
+          // Gmail answered with an error: nothing went out, so it goes back to open. No answer at all: it may have gone
+          // out, so it stays 'drafting' and the next run checks the thread before trying again (never two copies)
+          if (e.status) await sb.from('stip_requests').update({ status: 'open', drafting_at: null }).eq('id', s.id);
+          throw new Error(`Gmail ${direct ? 'send' : 'draft'}: ${e.message}`);
+        }
         await sb.from('stip_requests').update({ status: 'replied', draft_id: j.id, closed_at: new Date().toISOString() }).eq('id', s.id);
         if (s.task_id) await sb.from('tasks').update({ done: true, done_at: new Date().toISOString() }).eq('id', s.task_id);
-        await sb.from('activities').insert({ workspace_id: ws, deal_id: s.deal_id, kind: 'Email', body: `Documents uploaded (${fresh.map((x) => x.file_name || x.doc_key).join(', ')}). Reply to ${lname} saved as a Gmail draft in the same thread, files attached. Task closed.` });
-        await alert(sb, ws, await people(sb, ws, (d as any).owner_id), `✅ Reply to ${lname} ready in Gmail Drafts: ${(d as any).business}`, `Files attached: ${files.map((f) => f.name).join(', ') || 'none'}. Review and send.`, `/deals/${(d as any).code}`);
+        await sb.from('activities').insert({ workspace_id: ws, deal_id: s.deal_id, kind: 'Email', body: `Documents uploaded (${fresh.map((x) => x.file_name || x.doc_key).join(', ')}). ${direct ? `Reply sent to ${lname}` : `Reply to ${lname} saved as a Gmail draft`} in the same thread (BCC Maryam), files attached. Task closed.` });
+        await alert(sb, ws, await people(sb, ws, (d as any).owner_id), direct ? `✅ Reply sent to ${lname}: ${(d as any).business}` : `✅ Reply to ${lname} ready in Gmail Drafts: ${(d as any).business}`, `Files attached: ${files.map((f) => f.name).join(', ') || 'none'}.${direct ? '' : ' Review and send.'}`, `/deals/${(d as any).code}`);
         out.drafted++; continue;
       }
       if ((t as any)?.done) { await sb.from('stip_requests').update({ status: 'closed', closed_at: new Date().toISOString() }).eq('id', s.id); out.closedByHand++; continue; }

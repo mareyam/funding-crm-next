@@ -599,15 +599,17 @@ function hook(ev,ctx){if(!HOOK_EV.includes(ev)||!window.__crmHook)return;const d
   if(l&&ev==='submission.created')data.lender={id:l.id,name:l.name};else if(l)Object.assign(data,{id:l.id,business:l.business,name:l.name,phone:l.phone,email:l.email,source:l.source,status:l.status});
   const hooks=(S.webhooks||[]).filter(w=>w.active!==false&&(w.events||[]).includes(ev));
   window.__crmHook(ev,data,hooks.map(w=>w.url)).then(res=>{(res||[]).forEach(r=>{const w=(S.webhooks||[]).find(x=>x.url===r.url);if(w)w.last={t:Date.now(),ev,ok:r.ok,status:r.status,error:r.error||''}});if(res&&res.length){if(res.some(r=>!r.ok))toast('Webhook not delivered: '+(res.find(r=>!r.ok).error||('status '+res.find(r=>!r.ok).status)));save()}}).catch(()=>{})}
-/* Gmail drafts for lender submissions (added): the server makes one draft per lender with the deal's
-   documents attached. Nothing is sent; open Gmail and press Send. */
-function gmDraft(d,ls,again){if(!window.__crmDraft||!ls.length)return;toast('Making '+ls.length+' Gmail draft'+(ls.length>1?'s':'')+'...');
-  window.__crmDraft(d.id,ls.map(l=>l.id)).then(r=>{const ok=(r.drafts||[]).filter(x=>x.ok);
-    ok.forEach(x=>{const s=d.subs.filter(y=>y.lender===x.lender).pop();if(s&&(again||!/Gmail draft/.test(s.note)))s.note=(s.note?s.note+'\n':'')+'Gmail draft made '+fdate(Date.now())+(x.to?' to '+x.to:' (no lender email, add it in Gmail)')});
-    if(ok.length)log(d,'Submission','Gmail draft'+(ok.length>1?'s':'')+' made for '+ok.map(x=>x.name).join(', ')+((r.files||[]).length?' with '+r.files.length+' file'+(r.files.length>1?'s':''):' (no stored files to attach)'));
+/* Lender submission emails: the server sends one email per lender with the deal's documents attached (from info@,
+   BCC Maryam) when direct sending is on; otherwise, or with no lender email, it makes a Gmail draft. */
+function gmDraft(d,ls,again){if(!window.__crmDraft||!ls.length)return;toast('Emailing '+ls.length+' lender'+(ls.length>1?'s':'')+'...');
+  window.__crmDraft(d.id,ls.map(l=>l.id)).then(r=>{const ok=(r.drafts||[]).filter(x=>x.ok),sent=ok.filter(x=>x.sent),dr=ok.filter(x=>!x.sent);
+    ok.forEach(x=>{const s=d.subs.filter(y=>y.lender===x.lender).pop();if(s&&(again||!/Gmail draft|Email sent/.test(s.note)))s.note=(s.note?s.note+'\n':'')+(x.sent?'Email sent '+fdate(Date.now())+' to '+x.to+' (BCC Maryam)':'Gmail draft made '+fdate(Date.now())+(x.to?' to '+x.to:' (no lender email, add it in Gmail)'))});
+    const files=(r.files||[]).length?' with '+r.files.length+' file'+(r.files.length>1?'s':''):' (no stored files to attach)';
+    if(sent.length)log(d,'Submission','Email sent to '+sent.map(x=>x.name).join(', ')+files);
+    if(dr.length)log(d,'Submission','Gmail draft'+(dr.length>1?'s':'')+' made for '+dr.map(x=>x.name).join(', ')+files);
     const bad=(r.drafts||[]).filter(x=>!x.ok);rerender();
-    toast(ok.length+' draft'+(ok.length===1?' is':'s are')+' in Gmail Drafts. Open Gmail and press Send.'+(bad.length?' '+bad.length+' failed: '+bad[0].error:''))})
-  .catch(e=>toast('Gmail draft not made: '+e.message))}
+    toast((sent.length?sent.length+' email'+(sent.length===1?'':'s')+' sent. ':'')+(dr.length?dr.length+' draft'+(dr.length===1?' is':'s are')+' in Gmail Drafts: open Gmail and press Send. ':'')+(bad.length?bad.length+' failed: '+bad[0].error:''))})
+  .catch(e=>toast('Lender email not sent: '+e.message))}
 function fire(trigger,ctx){hook(trigger,ctx);if(!S.workflows)return;S.workflows.forEach(w=>{const def=wfDef(w.id);if(def&&w.active&&def.trigger===trigger)runWf(w,ctx)})}
 
 /* ---------- eligibility rules ---------- */

@@ -1,4 +1,5 @@
 import 'server-only';
+import { OUT_HEADERS } from '@/lib/google/outbox';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { askJson } from '@/lib/claude/server';
@@ -146,7 +147,7 @@ export async function generate(sb: Sb, ws: string, ids: string[]) {
 const b64 = (s: string) => Buffer.from(s).toString('base64');
 const b64url = (s: string) => b64(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 function rfc822(to: string, subject: string, body: string) {
-  return `To: ${to}\r\nSubject: =?UTF-8?B?${b64(subject)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body).replace(/.{76}/g, '$&\r\n')}`;
+  return `${OUT_HEADERS}To: ${to}\r\nSubject: =?UTF-8?B?${b64(subject)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body).replace(/.{76}/g, '$&\r\n')}`;
 }
 async function gmail(token: string, method: string, path: string, body?: any) {
   const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, {
