@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-17', title: 'Submissions: coloured Stage now and Status filter chips',
     before: 'All filter chips were the same grey.',
     what: ['Each stage and status has its own colour and dot (blue submitted, amber in review, green approved/funded, red declined/not approved, purple offers, orange offer not accepted, teal offer accepted, pink killed)', 'Picked chips fill with their colour'],
-    commits: [],
+    commits: ['8561a36'],
   },
   {
     date: '2026-12-17', title: 'Submissions: Stage now + Status filters (pick several), date filters, roomier Sent column',
