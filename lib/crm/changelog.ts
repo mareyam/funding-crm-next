@@ -5,6 +5,17 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-17', title: 'Lender sheet auto-sync, Funding Book stats, all-time Reports, full history',
+    before: 'Lenders were imported once by hand; Reports opened on this month and the last 6 months; no Funding Book source/lead stats; this page only had hand-written entries.',
+    what: [
+      'Lender criteria sheet: dry run shows every change first; once on, an edit to the sheet updates CRM lenders (Google Drive alert + hourly check). Read only, nothing deleted',
+      'Reports: "From the Funding Book" — funded by source (new / renewal / returning) and where the leads came from, with a period picker (all time by default)',
+      'Reports open on all time: KPIs, rep table and the monthly chart cover every month',
+      'Version control: full GitHub history since the first commit, grouped by day',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-17', title: 'Pages of 50, date filters on Deals, Funded by source',
     before: 'Long lists showed every row at once (Nurture stopped at 400); Deals had only a Month filter; no funded-by-source view.',
     what: [

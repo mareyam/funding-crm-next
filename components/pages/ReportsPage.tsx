@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
 import { Loading, PageHead } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
+import { SheetStats } from './SheetStats';
 
 // Reports (original reports()): funded volume, close rate, pipeline by product, lender performance, lead sources.
 export const SOURCES = ['Website form', 'Google Ads', 'Referral partner', 'Facebook Ads', 'Direct mail', 'Renewal', 'Cold call', 'Returning client', 'Fundly', 'Kick Deals', 'FL Leads', 'Shulman Leads', 'CRM Goldmine', 'GHL', 'Sendilio', 'Jotform'];
@@ -11,7 +12,7 @@ const pl = (n: number, w: string) => n + ' ' + w + (n === 1 ? '' : 's');
 
 export function ReportsPage() {
   const crm = useCrm();
-  const [month, setMonth] = useState(C.monthKey(Date.now()));
+  const [month, setMonth] = useState('');
   if (!crm) return <Loading />;
   const S = crm.S as any;
   // monthly report per rep: files worked, submitted, approvals, offers, fundings in the picked month
@@ -39,10 +40,13 @@ export function ReportsPage() {
   ]);
   const fd = C.fundingRows(S), now = new Date();
   const months: { l: string; v: number; n: number }[] = [];
-  for (let i = 5; i >= 0; i--) {
+  // all time: every month from the first funding to now (at least 6 months shown)
+  const first = fd.length ? new Date(Math.min(...fd.map((d: any) => d.funding.date))) : now;
+  const span = Math.max(5, (now.getFullYear() - first.getFullYear()) * 12 + now.getMonth() - first.getMonth());
+  for (let i = span; i >= 0; i--) {
     const s = new Date(now.getFullYear(), now.getMonth() - i, 1), e = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
     const ds = fd.filter((d: any) => d.funding.date >= +s && d.funding.date < +e);
-    months.push({ l: s.toLocaleDateString('en-US', { month: 'short' }), v: ds.reduce((a: number, d: any) => a + d.funding.amount, 0), n: ds.length });
+    months.push({ l: s.toLocaleDateString('en-US', { month: 'short' }) + (span > 11 ? ' ' + String(s.getFullYear()).slice(2) : ''), v: ds.reduce((a: number, d: any) => a + d.funding.amount, 0), n: ds.length });
   }
   const mx = Math.max(1, ...months.map((m) => m.v));
   const lp = S.lenders.map((l: any) => {
@@ -63,7 +67,7 @@ export function ReportsPage() {
   const byProd = crm.c.PRODUCTS.map((p) => { const ds = S.deals.filter((d: any) => C.isOpen(S, d) && d.product === p); return { p, v: ds.reduce((a: number, d: any) => a + d.amount, 0), n: ds.length }; })
     .filter((x) => x.n).sort((a, b) => b.v - a.v);
   const kpis: [string, any, string][] = [
-    ['Funded, last 6 months', C.short(months.reduce((a, m) => a + m.v, 0)), months.reduce((a, m) => a + m.n, 0) + ' fundings, ' + C.merchantCount(fd.filter((d: any) => d.funding.date >= +new Date(now.getFullYear(), now.getMonth() - 5, 1))) + ' merchants'],
+    ['Funded, all time', C.short(fd.reduce((a: number, d: any) => a + d.funding.amount, 0)), pl(fd.length, 'funding') + ', ' + pl(C.merchantCount(fd), 'merchant')],
     ['Average funding', C.money(fd.length ? fd.reduce((a: number, d: any) => a + d.funding.amount, 0) / fd.length : 0), 'across ' + pl(fd.length, 'funding') + ', ' + pl(C.merchantCount(fd), 'merchant')],
     ['Close rate', (won + lost ? Math.round((won / (won + lost)) * 100) : 0) + '%', won + ' won, ' + lost + ' lost'],
     ['Avg. days to fund', fd.length ? Math.round(fd.reduce((a: number, d: any) => a + (d.funding.date - d.created) / C.DAY, 0) / fd.length) : 0, 'from application to funding'],
@@ -92,8 +96,9 @@ export function ReportsPage() {
       <div className="grid g4" style={{ marginBottom: 14 }}>
         {kpis.map(([a, b, c]) => <div key={a} className="card kpi"><small>{a}</small><b>{b}</b><span>{c}</span></div>)}
       </div>
+      <SheetStats />
       <div className="grid g2" style={{ marginBottom: 14 }}>
-        <div className="card"><h2>Funded volume by month</h2>
+        <div className="card"><h2>Funded volume by month (all time)</h2>
           <div className="vbars">{months.map((m) => <div key={m.l}><b>{C.short(m.v)}</b><i style={{ height: (m.v / mx) * 100 + '%' }} />{m.l}</div>)}</div>
         </div>
         <div className="card"><h2 style={{ marginBottom: 10 }}>Open pipeline by product</h2>

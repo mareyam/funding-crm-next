@@ -15,7 +15,9 @@ import { businessKey, gmailLines, isRegression, groupDeals, hash, isTransposedLe
 
 type Sb = SupabaseClient<any, any, any>;
 export type Source = { id: string; spreadsheet_id: string; spreadsheet_title: string; sheet_name: string; kind: Kind; header_row: number; mapping: Mapping };
-export type ImportResult = { rows: number; created: number; updated: number; skipped: number; errors: RowError[]; dealsCreated: number; dealsUpdated: number; lendersCreated: number; lendersUpdated: number; at: string };
+export type ImportResult = { rows: number; created: number; updated: number; skipped: number; errors: RowError[]; dealsCreated: number; dealsUpdated: number; lendersCreated: number; lendersUpdated: number; at: string;
+  /** dry run only: what each lender row would do, field by field (old → new). Nothing is written. */
+  plan?: { row: number; name: string; action: 'add' | 'update' | 'same'; crm?: string; changes: { field: string; from: any; to: any }[] }[] };
 
 async function all(sb: Sb, table: string, ws: string, cols: string) {
   const out: any[] = [];
@@ -43,7 +45,8 @@ export function matchLender(code: string, lenders: any[]): any | null {
 
 const blank = (v: unknown) => v === null || v === undefined || v === '' || v === 0;
 
-export async function runImport(sb: Sb, ws: string, memberId: string, src: Source, values: string[][]): Promise<ImportResult> {
+export async function runImport(sb: Sb, ws: string, memberId: string, src: Source, values: string[][], opts: { dryRun?: boolean } = {}): Promise<ImportResult> {
+  const dry = !!opts.dryRun;
   const lenderGrid = src.kind === 'lenders' && isTransposedLenders(values);
   const { rows } = toRows(lenderGrid ? transposeLenders(values) : values, lenderGrid ? 1 : src.header_row);
   const res: ImportResult = { rows: rows.length, created: 0, updated: 0, skipped: 0, errors: [], dealsCreated: 0, dealsUpdated: 0, lendersCreated: 0, lendersUpdated: 0, at: new Date().toISOString() };
@@ -56,7 +59,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
   const record = (row: number, entity: string, entity_id: string | null, status: string, row_hash: string | null, error: string | null = null) =>
     log.push({ workspace_id: ws, spreadsheet_id: src.spreadsheet_id, sheet_name: src.sheet_name, row_key: String(row), entity, entity_id, status, row_hash, error, imported_at: new Date().toISOString() });
 
-  const lenders = await all(sb, 'lenders', ws, 'id,code,name,sheet_name,extra');
+  const lenders = await all(sb, 'lenders', ws, dry ? '*' : 'id,code,name,sheet_name,extra');
   const lenderBy = new Map<string, any>();
   for (const l of lenders) {
     lenderBy.set(String(l.name).toLowerCase(), l); if (l.sheet_name) lenderBy.set(String(l.sheet_name).toLowerCase(), l);
@@ -70,9 +73,10 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
     res.errors.push(...errors);
     const maxPos = lenders.reduce((m, l) => Math.max(m, l.extra?.pos ?? 0), -1);
     let pos = maxPos + 1;
+    if (dry) res.plan = [];
     for (const r of ok) {
       const prev = ledger.get(String(r.row));
-      if (prev && prev.row_hash === r.hash) { res.skipped++; continue; }
+      if (!dry && prev && prev.row_hash === r.hash) { res.skipped++; continue; }
       const f = r.fields as any;
       const cols: any = {
         ...(f.products ? { products: f.products } : {}), ...(f.minAmt !== undefined ? { min_amount: f.minAmt } : {}), ...(f.maxAmt !== undefined ? { max_amount: f.maxAmt } : {}),
@@ -83,6 +87,14 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
         ...(f.contact !== undefined ? { contact: f.contact } : {}), ...(f.email !== undefined ? { email: f.email } : {}), ...(f.phone !== undefined ? { phone: f.phone } : {}),
         ...(f.portal !== undefined ? { portal: f.portal } : {}), ...(f.notes !== undefined ? { notes: f.notes } : {}), ...(f.active !== undefined ? { active: f.active } : {}),
       };
+      if (dry) {
+        const existing = lenderBy.get(r.name.toLowerCase()) ?? matchLender(r.name, lenders);
+        const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null) || (a != null && b != null && String(a).trim() === String(b).trim()) || (a != null && b != null && !isNaN(+a) && +a === +b);
+        const changes = existing ? Object.entries(cols).filter(([k, v]) => !same(existing[k], v)).map(([k, v]) => ({ field: k, from: existing[k], to: v })) : Object.entries(cols).map(([k, v]) => ({ field: k, from: null, to: v }));
+        res.plan!.push({ row: r.row, name: r.name, action: !existing ? 'add' : changes.length ? 'update' : 'same', crm: existing?.name, changes });
+        if (!existing) { res.created++; res.lendersCreated++; } else if (changes.length) { res.updated++; res.lendersUpdated++; } else res.skipped++;
+        continue;
+      }
       try {
         const existing = lenderBy.get(r.name.toLowerCase()) ?? matchLender(r.name, lenders);
         if (existing) {
@@ -96,6 +108,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
       } catch (e: any) { res.errors.push({ row: r.row, error: e.message }); record(r.row, 'lender', null, 'error', null, e.message); }
     }
   } else {
+    if (dry) throw new Error('Dry run is only for lender sheets.');
     const { ok, errors } = parseSubmissions(rows, src.mapping);
     res.errors.push(...errors);
     const fresh = ok.filter((r) => { const p = ledger.get(String(r.row)); if (p && p.row_hash === r.hash) { res.skipped++; return false; } return true; });

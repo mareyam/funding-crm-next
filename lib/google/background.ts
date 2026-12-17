@@ -58,7 +58,8 @@ export async function gmailJob(sb: any, ws: string, stopAt = deadline(240_000)) 
 export async function sheetsJob(sb: any, ws: string, stopAt = deadline(240_000)) {
   const { token, row } = await workspaceToken(sb, ws);
   const me = await owner(sb, ws, row.user_id);
-  const { data: srcs } = await sb.from('sheet_sources').select('*').eq('workspace_id', ws).eq('kind', 'submissions');
+  // submission sheets and the lender criteria sheet (read only; lenders are matched by name and never deleted)
+  const { data: srcs } = await sb.from('sheet_sources').select('*').eq('workspace_id', ws).in('kind', ['submissions', 'lenders']);
   const out: any[] = [];
   for (const src of srcs || []) {
     if ((src as any).mapping?.paused === true) { out.push({ sheet: src.sheet_name, skipped: 'paused' }); continue; } // e.g. November: paused, only December syncs
@@ -104,7 +105,7 @@ export async function watchJob(sb: any, ws: string) {
  *  Drive alerts last at most a day: the hourly timer renews any that end within 3 hours. */
 export async function sheetWatchJob(sb: any, ws: string, base = process.env.APP_URL || 'https://funding-crm-next.vercel.app') {
   const { token } = await workspaceToken(sb, ws);
-  const { data: srcs } = await sb.from('sheet_sources').select('spreadsheet_id').eq('workspace_id', ws).eq('kind', 'submissions');
+  const { data: srcs } = await sb.from('sheet_sources').select('spreadsheet_id').eq('workspace_id', ws).in('kind', ['submissions', 'lenders']);
   const ids = [...new Set((srcs || []).map((x: any) => x.spreadsheet_id))] as string[];
   const { data: st } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', 'sheet_watch').maybeSingle();
   const old: any[] = (st?.config as any)?.channels || [];
