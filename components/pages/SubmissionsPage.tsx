@@ -19,6 +19,24 @@ const lastDay = (txt: string, sent: number) => {
   return ds.length ? ds[ds.length - 1] : dayNY(sent);
 };
 const inRange = (k: string, from: string, to: string) => (!from || (!!k && k >= from)) && (!to || (!!k && k <= to));
+// one colour per stage / status, by name (readable on the dark theme)
+const COLOR: [RegExp, string][] = [
+  [/killed|dead|lost/i, '#ec4899'],
+  [/not approved|declin/i, '#ef4444'],
+  [/not accepted/i, '#f97316'],
+  [/offer accepted|contract/i, '#14b8a6'],
+  [/offer/i, '#a855f7'],
+  [/fund/i, '#22c55e'],
+  [/approved/i, '#22c55e'],
+  [/review|underwrit/i, '#f59e0b'],
+  [/submit|sent|new|lead/i, '#3b82f6'],
+];
+const colorOf = (name: string) => (COLOR.find(([re]) => re.test(name)) || [null, '#94a3b8'])[1];
+const chipStyle = (name: string, on: boolean) => {
+  const c = colorOf(name);
+  return on ? { background: c + '33', borderColor: c, color: '#fff' } : { borderColor: c + '88', color: c };
+};
+const Dot = ({ name }: { name: string }) => <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 8, background: colorOf(name), marginRight: 6, verticalAlign: 'middle' }} />;
 const toggle = (set: string[], v: string) => (set.includes(v) ? set.filter((x) => x !== v) : [...set, v]);
 
 export function SubmissionsPage() {
@@ -55,14 +73,14 @@ export function SubmissionsPage() {
         <span style={lab}>Stage now</span>
         <button className={'chip' + (!stF.length ? ' on' : '')} onClick={() => setStF([])}>All</button>
         {stagesHere.map((k) => (
-          <button key={k} className={'chip' + (stF.includes(k) ? ' on' : '')} onClick={() => setStF(toggle(stF, k))}>{C.stage(S, k).name} · {dated.filter((r: any) => r.d.stage === k && byStatus(r)).length}</button>
+          <button key={k} className={'chip' + (stF.includes(k) ? ' on' : '')} style={chipStyle(C.stage(S, k).name, stF.includes(k))} onClick={() => setStF(toggle(stF, k))}><Dot name={C.stage(S, k).name} />{C.stage(S, k).name} · {dated.filter((r: any) => r.d.stage === k && byStatus(r)).length}</button>
         ))}
       </div>
       <div className="filters" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
         <span style={lab}>Status</span>
         <button className={'chip' + (!subF.length ? ' on' : '')} onClick={() => setSubF([])}>All</button>
         {SUB_ST.map((k) => (
-          <button key={k} className={'chip' + (subF.includes(k) ? ' on' : '')} onClick={() => setSubF(toggle(subF, k))}>{k} · {dated.filter((r: any) => r.s.status === k && byStage(r)).length}</button>
+          <button key={k} className={'chip' + (subF.includes(k) ? ' on' : '')} style={chipStyle(k, subF.includes(k))} onClick={() => setSubF(toggle(subF, k))}><Dot name={k} />{k} · {dated.filter((r: any) => r.s.status === k && byStage(r)).length}</button>
         ))}
       </div>
       <div className="filters" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 18 }}>
