@@ -91,6 +91,7 @@ export function Sidebar() {
             {it('workflows', 'Automations', 'workflows')}
             {it('runs', 'Run log', 'runs')}
             {it('dlq', 'Dead letters', 'dlq', b.dlq)}
+            {it('changes', 'Version control', 'runs')}
             <div className="grp">Spaces</div>
             {crm.c.PRODUCTS.map((p, i) => {
               const n = crm.S.deals.filter((d: any) => crm.h.open(d) && (d.product || 'MCA') === p).length;

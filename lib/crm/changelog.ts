@@ -1,0 +1,48 @@
+// Version control: every change to the CRM, newest first. Add an entry with every change (what changed, in short,
+// and the GitHub commit). Shown on the Version control page in the sidebar.
+export type Change = { date: string; title: string; what: string[]; before?: string; commits: string[] };
+export const REPO = 'https://github.com/mareyam/funding-crm-next';
+
+export const CHANGES: Change[] = [
+  {
+    date: '2026-12-17', title: 'Funding box easier to read + Version control page',
+    before: 'Funding details were one long line of small grey text on green.',
+    what: [
+      'Deal page: funding shown as a clear table (funder, amount, points, commission, dates, rep, paid)',
+      'Totals at the top: funded, number of fundings, commission',
+      'New sidebar item "Version control" (this page): every change, in short, with its GitHub link',
+    ],
+    commits: [],
+  },
+  {
+    date: '2026-12-17', title: 'Edit fundings, funder + rep, Renewal follow-up, renewal alerts',
+    before: 'Fundings could not be changed after saving; the rep was always the deal owner; 2 nurture automations; no renewal alerts.',
+    what: [
+      'Owners: "Edit" on each funding (every change is written to the deal history)',
+      'Mark Funded: "Funder / lender" and "Rep (assigned to the deal)", incl. Jean and Jasmine',
+      'Board and list show the funder',
+      'Nurture: 3rd automation "Renewal follow-up" (5 emails, 14 days, drafts until Approve)',
+      'Bell alert to deal owner, rep and owners when a deal qualifies for renewal',
+    ],
+    commits: ['bfe5b81', '8ea7c04'],
+  },
+  {
+    date: '2026-12-17', title: 'Several fundings per deal',
+    before: 'One funding per deal; a second funding replaced the first.',
+    what: [
+      'Each funding keeps its own lender, points, commission (to the cent) and rep',
+      'Home, Commissions and Reports count every funding',
+      'Restored Glamour by Arony: Wide Merchant $5,000',
+    ],
+    commits: ['9026954'],
+  },
+  { date: '2026-12-17', title: '15-minute background sync', what: ['Sheet, Gmail, Jotform and renewals checked every 15 minutes'], commits: ['7f9e651'] },
+  { date: '2026-12-17', title: 'Mark Funded + Renewals', what: ['Mark Funded button on every deal', 'Renewals column and tag', 'Deal moves to Renewals at 50% of the term'], commits: ['029d30d', 'cb5202c'] },
+  { date: '2026-12-17', title: 'Source tags on deals', what: ['Each deal shows where it came from (Sheet, Gmail, Jotform)'], commits: ['43932dc'] },
+  { date: '2026-12-17', title: 'Sheet sync: notes, revenue and lead source', what: ['Deal notes, lender notes, revenue, time in business and lead source come in from the sheet'], commits: ['32c331d', 'beee9c1'] },
+  { date: '2026-12-16', title: 'Documents: bank statement month 4 + stipulations', what: ['Two new document rows on every product'], commits: ['9444d24'] },
+  { date: '2026-12-16', title: 'Home: pipeline value', what: ['Pipeline = approved deals not yet closed, best live offer each'], commits: ['1850ef5'] },
+  { date: '2026-12-16', title: 'Renamed to Allstate Fund Pros CRM', what: ['New name across the app'], commits: ['64b401c'] },
+  { date: '2026-12-15', title: 'Nurture: Get bank statements', what: ['2nd automation: 8 emails over 4 weeks, stops on reply or statements'], commits: ['07fbcbb', 'f81698a'] },
+  { date: '2026-12-15', title: 'Everyone sees all deals', what: ['Only the deal owner or an owner can change a deal'], commits: ['1e3d40e'] },
+];

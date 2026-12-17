@@ -93,16 +93,42 @@ export function DealPage({ id }: { id: string }) {
           <div className="alert warn"><div><b>Requires additional information</b><div className="t2">{m.length} document{m.length > 1 ? 's' : ''} outstanding</div></div><button className="btn sm" data-act="tab" data-v="documents">View checklist</button></div>
         ) : null}
         {C.fundsOf(d).length ? (
-          <div className="alert good"><div style={{ width: '100%' }}>
-            <b>Funded {C.money(C.fundedTotal(d))}{C.fundsOf(d).length > 1 ? ` in ${C.fundsOf(d).length} fundings` : ` · funder ${lname(d.funding.lender)}`} · commission {C.money(C.commTotal(d))}</b>
-            {C.fundsOf(d).map((f: any) => (
-              <div key={f.id || f.date} className="t2">Funder <b>{lname(f.lender)}</b>: {C.money(f.amount)} at {f.points}% = {C.money(f.commission)} · {C.fdate(f.date)} · {f.paid ? 'paid' : 'not paid yet'}
-                {f.termCount ? ` · ${f.termCount} ${f.termUnit}, paid ${f.freq} · ${f.type === 'renewal' ? 'Renewal' : 'New deal'}` : ''}
-                {f.renewalDate ? ` · renewal eligible ${C.fdate(Date.parse(f.renewalDate + 'T12:00:00'))}` : ''}
-                {f.rep ? <> · rep <b>{crm.h.user(f.rep).name}</b></> : f.repName ? <> · rep <b>{f.repName}</b></> : ''}
-                {f.source === 'sheet' ? ' · from Funding Book' : f.markedBy ? ` · marked by ${crm.h.user(f.markedBy).name}${f.markedAt ? ' on ' + C.fdate(f.markedAt) : ''}` : ''}
-                {owner ? <> <button className="btn sm" data-act="edit-fund" data-id={d.id} data-f={f.id || d.id} style={{ marginLeft: 6 }}>Edit funding</button></> : null}</div>
-            ))}</div></div>
+          <div className="card" style={{ borderLeft: '4px solid var(--good)', padding: '14px 16px' }}>
+            <div className="hd" style={{ marginBottom: 8 }}>
+              <h2 style={{ margin: 0 }}>Funding</h2>
+              <span className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
+                <span><span className="mute">Funded </span><b style={{ fontSize: 17 }}>{C.money(C.fundedTotal(d))}</b></span>
+                <span><span className="mute">Fundings </span><b style={{ fontSize: 17 }}>{C.fundsOf(d).length}</b></span>
+                <span><span className="mute">Commission </span><b style={{ fontSize: 17, color: 'var(--good)' }}>{C.money(C.commTotal(d))}</b></span>
+              </span>
+            </div>
+            <div className="tw">
+              <table className="stack" style={{ width: '100%', fontSize: 14 }}>
+                <thead><tr>
+                  <th>Funder / lender</th><th className="num">Amount</th><th className="num">Points</th><th className="num">Commission</th><th>Funded</th>
+                  <th>Term</th><th>Type</th><th>Renewal eligible</th><th>Rep</th><th>Commission</th><th>Recorded</th>{owner ? <th></th> : null}
+                </tr></thead>
+                <tbody>
+                  {C.fundsOf(d).map((f: any) => (
+                    <tr key={f.id || f.date}>
+                      <td><b>{lname(f.lender) === 'Unknown lender' && f.lender ? f.lender : lname(f.lender)}</b><div className="t2">{f.id || d.id}</div></td>
+                      <td className="num"><b>{C.money(f.amount)}</b></td>
+                      <td className="num">{f.points}%</td>
+                      <td className="num">{C.money(f.commission)}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{C.fdate(f.date)}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{f.termCount ? `${f.termCount} ${f.termUnit}` : '—'}{f.freq ? <div className="t2">paid {f.freq}</div> : null}</td>
+                      <td><span className="badge">{f.type === 'renewal' ? 'Renewal' : 'New deal'}</span></td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{f.renewalDate ? C.fdate(Date.parse(f.renewalDate + 'T12:00:00')) : '—'}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}><b>{f.rep ? crm.h.user(f.rep).name : f.repName || '—'}</b></td>
+                      <td><span className={'badge ' + (f.paid ? 'b-good' : '')}>{f.paid ? 'Paid' : 'Not paid yet'}</span></td>
+                      <td className="t2" style={{ whiteSpace: 'nowrap' }}>{f.source === 'sheet' ? 'Funding Book' : f.markedBy ? <>{crm.h.user(f.markedBy).name}{f.markedAt ? <div>{C.fdate(f.markedAt)}</div> : null}</> : '—'}</td>
+                      {owner ? <td><button className="btn sm" data-act="edit-fund" data-id={d.id} data-f={f.id || d.id}>Edit</button></td> : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         ) : null}
         <div className="split">
           <div className="grid">
