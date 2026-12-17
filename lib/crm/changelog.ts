@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-17', title: 'Submissions: tidy filter panel',
     before: 'Filter chips were large, wrapped onto a stray second line, and labels did not line up.',
     what: ['Filters sit in one bordered panel with aligned labels (Stage now / Status / Dates)', 'Smaller, same-height pills with a colour dot and count', 'Dates on one line: Sent and Last update, with the shown count and Clear filters on the right'],
-    commits: [],
+    commits: ['b7e440c'],
   },
   {
     date: '2026-12-17', title: 'Submissions: coloured Stage now and Status filter chips',
