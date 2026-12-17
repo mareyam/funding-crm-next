@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-18', title: 'Emails: BCC Christine too',
     before: 'CRM emails had only maryam@allstatefundpros.com in BCC.',
     what: ['Every CRM email (lender submissions, stip replies, nurture) now BCCs maryam@ and christine@allstatefundpros.com', 'Test emails still go to Maryam only'],
-    commits: [],
+    commits: ['4f996c0'],
   },
   {
     date: '2026-12-17', title: 'Emails: send directly from info@, BCC Maryam',
