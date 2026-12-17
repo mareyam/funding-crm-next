@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
 import { Loading, PageHead } from '@/components/crm/ui';
+import { DocTag } from '@/components/crm/DocStatus';
 
 const TYPES = ['', 'Merchant', 'Lead', 'Lender', 'Referral partner', 'Accountant', 'Attorney', 'Vendor', 'Other'];
 
@@ -41,7 +42,7 @@ export function ContactsPage() {
       </div>
       <div className="tw">
         <table className="stack">
-          <thead><tr><th>Name</th><th>Company</th><th>Type</th><th>Phone</th><th>Email</th><th>Last touch</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Company</th><th>Type</th><th>Phone</th><th>Email</th><th>Documents</th><th>Last touch</th><th></th></tr></thead>
           <tbody>
             {rows.length ? pager(pg, rows).items.map((r: any, i: number) => (
               <tr key={(r.id || r.h || r.name) + i}>
@@ -50,6 +51,7 @@ export function ContactsPage() {
                 <td><span className="badge">{r.type}</span></td>
                 <td style={{ whiteSpace: 'nowrap' }}>{r.phone}</td>
                 <td className="t2">{r.email}</td>
+                <td>{(() => { const m = String(r.h || '').match(/^deal-(.+)$/); const dd = m && crm.S.deals.find((x: any) => x.id === m[1]); return dd ? <Link href={`/deals/${encodeURIComponent(dd.id)}`} style={{ textDecoration: 'none' }}><DocTag d={dd} small /></Link> : <span className="mute">—</span>; })()}</td>
                 <td className="t2">{r.last ? h.ago(r.last) : '—'}</td>
                 <td>
                   <div className="row" style={{ flexWrap: 'nowrap' }}>
@@ -58,7 +60,7 @@ export function ContactsPage() {
                   </div>
                 </td>
               </tr>
-            )) : <tr><td colSpan={7} className="empty">No contacts match.</td></tr>}
+            )) : <tr><td colSpan={8} className="empty">No contacts match.</td></tr>}
           </tbody>
         </table>
         {pager(pg, rows).bar}

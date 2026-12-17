@@ -4,6 +4,9 @@
 // Shown under the Deals board, with the 50 emails listed below it. Nothing is saved in the CRM; the last answer is kept in this browser only
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useCrm } from '@/lib/crm/store';
+import { DocTag, dealByName } from '@/components/crm/DocStatus';
 
 const EVERY = 3 * 60_000; // refresh while the page is open
 
@@ -39,6 +42,8 @@ export function GmailBoard() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [pick, setPick] = useState('');
+  const crm = useCrm();
+  const deals: any[] = (crm?.S as any)?.deals || [];
   const running = useRef(false);
   const read = useCallback(async () => {
     if (running.current) return;
@@ -78,6 +83,7 @@ export function GmailBoard() {
                       <b>{a.business}</b>
                       <div className="t2" style={{ fontSize: 12, marginTop: 2 }}>{a.why}</div>
                       {a.lenders.length ? <div className="mute" style={{ fontSize: 12, marginTop: 2 }}>{a.lenders.slice(0, 5).join(' · ')}</div> : null}
+                      {(() => { const dd = dealByName(deals, a.business); return dd ? <div style={{ marginTop: 4 }} onClick={(e) => e.stopPropagation()}><Link href={`/deals/${encodeURIComponent(dd.id)}`} style={{ textDecoration: 'none' }}><DocTag d={dd} small /></Link></div> : null; })()}
                       <div className="mute" style={{ fontSize: 12, marginTop: 2 }}>{a.emails.length} email{a.emails.length === 1 ? '' : 's'}</div>
                     </div>
                   ))}

@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-18', title: 'Signed application + statements shown in the Gmail section and Contacts',
+    before: 'Whether a deal had its 3 bank statements and a signed application was only on the deal\'s Documents tab.',
+    what: ['Deals page → "Today\'s emails" (Gmail section): each application card shows "Statements N/3 · Signed app ✓/✗"', 'Contacts: new Documents column with the same tag for every merchant linked to a deal', 'Hover the tag to see exactly what is missing; click it to open the deal', 'Deals not checked by Claude yet show the checklist count and "Signed app ?" until the next application email'],
+    commits: [],
+  },
+  {
     date: '2026-12-18', title: 'Tables and board fit the screen height',
     before: 'The Deals board and tables were taller than the space left under the filters, so their sideways scrollbar was below the screen until you scrolled the page.',
     what: ['Each table and the Deals board now ends at the bottom of the screen, so its sideways scrollbar is visible straight away', 'Re-measured when the window is resized or filters change; phones unchanged'],
