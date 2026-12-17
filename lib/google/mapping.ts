@@ -182,8 +182,9 @@ export function transposeLenders(values: string[][]): string[][] {
     const portal = (submit.match(/https?:\/\/\S+|\b[a-z0-9-]+(\.[a-z0-9-]+)+\.(com|net|io|online|co)\b(?!@)/i) || [''])[0];
     const contact = (contacts.match(/(?:ISO Rep:\s*)?([A-Z][a-z]+(?: [A-Z][a-z]+)+)/) || ['', ''])[1];
     const phone = (contacts.match(/\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/) || [''])[0];
-    let tib = String(int(get(/TIME IN BUSINESS/).split('\n')[0]) ?? '');
-    if (tib && +tib <= 20 && !/month/i.test(get(/TIME IN BUSINESS/))) tib = String(+tib * 12);
+    // years in the sheet (0.5 = 6 months); a value that says "months" is kept as is
+    const tibRaw = get(/TIME IN BUSINESS/).split('\n')[0], tibN = num(tibRaw);
+    const tib = tibN === null ? '' : String(tibN <= 20 && !/month/i.test(tibRaw) ? Math.round(tibN * 12) : Math.round(tibN));
     const first = (re: RegExp) => get(re).split('\n')[0];
     const note = [submit && `SUBMIT\n${submit}`, contacts && `CONTACTS\n${contacts}`, contracts && `CONTRACTS / OTHER CONTACTS\n${contracts}`, restricted && `RESTRICTED INDUSTRIES\n${restricted}`, notes && `NOTES\n${notes}`].filter(Boolean).join('\n\n');
     out.push([name, email, portal, contact, phone, first(/MONTHLY GROSS REVENUE/), tib, first(/CREDIT SCORE/), first(/NSF/), first(/POSITIONS \(MIN/), first(/POSITIONS \(MAX/), first(/DAILY BALANCE/), first(/TRANSACTIONS/), restricted, note]);

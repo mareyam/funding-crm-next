@@ -43,6 +43,22 @@ export function matchLender(code: string, lenders: any[]): any | null {
     ?? null;
 }
 
+// lender criteria sheet names carry tags: "Mantis Funding (1)", "Honest Funding (1) (Inactive)", "RAPID FINANCE (LOC 1 A) 60-Day Pause".
+// Strip them to a core name and match only when exactly one CRM lender fits, so no duplicate lender is made.
+const LTAG = /\b(inactive|pause|paused|defaults?|till|until|sept|loc|day|funding|fundings|capital|group|financing|finance|financial|advance|merchant|partners|llc|inc|the)\b/g;
+const lcore = (n: string) => String(n || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/\d+/g, ' ').replace(LTAG, ' ').replace(/[^a-z]+/g, '');
+export function matchLenderLoose(name: string, lenders: any[]): any | null {
+  const k = lcore(name); if (k.length < 3) return null;
+  const keys = lenders.map((l) => ({ l, ks: [l.name, l.sheet_name, ...(Array.isArray(l.extra?.aliases) ? l.extra.aliases : [])].filter(Boolean).map((x: string) => lcore(x)).filter((x: string) => x.length >= 3) }));
+  const eq = keys.filter((x) => x.ks.includes(k));
+  if (eq.length === 1) return eq[0].l;
+  if (eq.length > 1) return null;
+  const pre = keys.filter((x) => x.ks.some((c: string) => (c.length >= 4 && k.startsWith(c)) || (k.length >= 4 && c.startsWith(k))));
+  return pre.length === 1 ? pre[0].l : null;
+}
+const ws1 = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+const fromSheetNote = (v: unknown) => /^(SUBMIT|CONTACTS|CONTRACTS \/ OTHER CONTACTS|RESTRICTED INDUSTRIES|NOTES)\n/.test(String(v ?? ''));
+
 const blank = (v: unknown) => v === null || v === undefined || v === '' || v === 0;
 
 export async function runImport(sb: Sb, ws: string, memberId: string, src: Source, values: string[][], opts: { dryRun?: boolean } = {}): Promise<ImportResult> {
@@ -59,7 +75,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
   const record = (row: number, entity: string, entity_id: string | null, status: string, row_hash: string | null, error: string | null = null) =>
     log.push({ workspace_id: ws, spreadsheet_id: src.spreadsheet_id, sheet_name: src.sheet_name, row_key: String(row), entity, entity_id, status, row_hash, error, imported_at: new Date().toISOString() });
 
-  const lenders = await all(sb, 'lenders', ws, dry ? '*' : 'id,code,name,sheet_name,extra');
+  const lenders = await all(sb, 'lenders', ws, src.kind === 'lenders' ? '*' : 'id,code,name,sheet_name,extra');
   const lenderBy = new Map<string, any>();
   for (const l of lenders) {
     lenderBy.set(String(l.name).toLowerCase(), l); if (l.sheet_name) lenderBy.set(String(l.sheet_name).toLowerCase(), l);
@@ -78,7 +94,7 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
       const prev = ledger.get(String(r.row));
       if (!dry && prev && prev.row_hash === r.hash) { res.skipped++; continue; }
       const f = r.fields as any;
-      const cols: any = {
+      const colsAll: any = {
         ...(f.products ? { products: f.products } : {}), ...(f.minAmt !== undefined ? { min_amount: f.minAmt } : {}), ...(f.maxAmt !== undefined ? { max_amount: f.maxAmt } : {}),
         ...(f.minRev !== undefined ? { min_revenue: f.minRev } : {}), ...(f.minFico !== undefined ? { min_fico: f.minFico } : {}), ...(f.minTib !== undefined ? { min_tib: f.minTib } : {}),
         ...(f.maxNsf !== undefined ? { max_nsf: f.maxNsf } : {}), ...(f.minPos !== undefined ? { min_positions: f.minPos } : {}), ...(f.maxPos !== undefined ? { max_positions: f.maxPos } : {}),
@@ -87,8 +103,21 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
         ...(f.contact !== undefined ? { contact: f.contact } : {}), ...(f.email !== undefined ? { email: f.email } : {}), ...(f.phone !== undefined ? { phone: f.phone } : {}),
         ...(f.portal !== undefined ? { portal: f.portal } : {}), ...(f.notes !== undefined ? { notes: f.notes } : {}), ...(f.active !== undefined ? { active: f.active } : {}),
       };
+      const existing0 = lenderBy.get(r.name.toLowerCase()) ?? matchLender(r.name, lenders) ?? matchLenderLoose(r.name, lenders);
+      // never write empty values; skip changes that are only spacing; notes typed in the CRM are kept
+      // (sheet notes go in only when the CRM's notes are blank or came from the sheet before)
+      const cols: any = {};
+      for (const [k, v] of Object.entries(colsAll)) {
+        if (v === null || v === undefined || v === '') continue;
+        if (existing0) {
+          const cur = existing0[k];
+          if (typeof v === 'string' && ws1(cur) === ws1(v)) continue;
+          if (k === 'notes' && ws1(cur) && !fromSheetNote(cur)) continue;
+        }
+        cols[k] = v;
+      }
       if (dry) {
-        const existing = lenderBy.get(r.name.toLowerCase()) ?? matchLender(r.name, lenders);
+        const existing = existing0;
         const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null) || (a != null && b != null && String(a).trim() === String(b).trim()) || (a != null && b != null && !isNaN(+a) && +a === +b);
         const changes = existing ? Object.entries(cols).filter(([k, v]) => !same(existing[k], v)).map(([k, v]) => ({ field: k, from: existing[k], to: v })) : Object.entries(cols).map(([k, v]) => ({ field: k, from: null, to: v }));
         res.plan!.push({ row: r.row, name: r.name, action: !existing ? 'add' : changes.length ? 'update' : 'same', crm: existing?.name, changes });
@@ -96,8 +125,9 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
         continue;
       }
       try {
-        const existing = lenderBy.get(r.name.toLowerCase()) ?? matchLender(r.name, lenders);
+        const existing = existing0;
         if (existing) {
+          if (!Object.keys(cols).length) { res.skipped++; record(r.row, 'lender', existing.id, 'updated', r.hash); continue; }
           must(await sb.from('lenders').update(cols).eq('id', existing.id), `row ${r.row}`);
           res.updated++; res.lendersUpdated++; record(r.row, 'lender', existing.id, 'updated', r.hash);
         } else {

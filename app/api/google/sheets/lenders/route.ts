@@ -13,6 +13,9 @@ export const maxDuration = 120;
 //   status:  is it on, and the last result.
 const DEFAULT_SHEET = '13nZ1uLf1oo0uAArzj4cTGrrTihSwNBJNti-BjyX76uA';
 
+// contact names in the sheet are free text ("ISO Rep: …", "Business Name"): too unreliable to copy, so not synced
+const noContact = (m: Record<string, string>) => { const { contact: _c, ...rest } = m; void _c; return rest; };
+
 async function readSheet(token: string, id: string, gid: number) {
   const meta = await google(token, `https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.title,sheets.properties(sheetId,title)`);
   const tab = (meta.sheets || []).map((s: any) => s.properties).find((p: any) => p.sheetId === gid) || meta.sheets?.[0]?.properties;
@@ -20,7 +23,7 @@ async function readSheet(token: string, id: string, gid: number) {
   const v = await google(token, `https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(`'${String(tab.title).replace(/'/g, "''")}'`)}?valueRenderOption=FORMATTED_VALUE`);
   const values: string[][] = v.values || [];
   if (!isTransposedLenders(values)) throw new HttpError(400, 'This does not look like the lender criteria sheet (lender names across row 1).');
-  return { title: String(meta.properties?.title || ''), tab: String(tab.title), values, mapping: autoMap('lenders', transposeLenders(values)[0]) };
+  return { title: String(meta.properties?.title || ''), tab: String(tab.title), values, mapping: noContact(autoMap('lenders', transposeLenders(values)[0])) };
 }
 
 export async function POST(req: Request) {
@@ -40,7 +43,8 @@ export async function POST(req: Request) {
     const src: Source = { id: 'dry-run', spreadsheet_id: id, spreadsheet_title: sh.title, sheet_name: sh.tab, kind: 'lenders', header_row: 1, mapping: sh.mapping };
     if (b.action === 'dry-run') {
       const r = await runImport(ctx.sb as any, ctx.ws, ctx.memberId, src, sh.values, { dryRun: true });
-      return Response.json({ sheet: `${sh.title} / ${sh.tab}`, mapping: sh.mapping, result: r });
+      const { data: names } = await ctx.sb.from('lenders').select('name').eq('workspace_id', ctx.ws);
+      return Response.json({ sheet: `${sh.title} / ${sh.tab}`, mapping: sh.mapping, result: r, crmNames: (names || []).map((x: any) => x.name).sort() });
     }
     if (b.action === 'enable') {
       const { data: saved, error } = await ctx.sb.from('sheet_sources').upsert({ workspace_id: ctx.ws, spreadsheet_id: id, spreadsheet_title: sh.title, sheet_name: sh.tab, kind: 'lenders', header_row: 1, mapping: sh.mapping },
