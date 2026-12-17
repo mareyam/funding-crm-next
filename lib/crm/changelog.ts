@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-18', title: 'Tables and board scroll on their own, headers stay fixed',
     before: 'Long tables (Deals, Leads, Submissions…) and the Deals board scrolled the whole page, so the column headers and stage names went off screen.',
     what: ['Every table scrolls inside its own box (sideways and down) with the header row fixed at the top', 'Page buttons stay pinned at the bottom of the table', 'Deals board: scrolls inside its box with each stage name fixed at the top of its column', 'Phones keep the normal page scroll'],
-    commits: [],
+    commits: ['7ad7cdc'],
   },
   {
     date: '2026-12-18', title: 'Lenders: 8 duplicates merged into the main names',
