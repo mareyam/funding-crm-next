@@ -162,7 +162,7 @@ export type SheetRow = { row: number; cells: Record<string, string> };
  *  (unlabeled rows continue the label above). Turn it into one row per lender with plain headers the mapping knows. */
 export function isTransposedLenders(values: string[][]) {
   const a = values.map((r) => String(r?.[0] ?? ''));
-  return !a[0]?.trim() && (values[0]?.length ?? 0) > 3 && a.some((x) => /credit score/i.test(x)) && a.some((x) => /time in business/i.test(x));
+  return (a[0]?.trim().length ?? 0) <= 3 && (values[0]?.length ?? 0) > 3 && a.some((x) => /credit score/i.test(x)) && a.some((x) => /time in business/i.test(x));
 }
 export function transposeLenders(values: string[][]): string[][] {
   if (!isTransposedLenders(values)) return values;
