@@ -67,7 +67,7 @@ export function SubmissionsPage() {
   // compact pill: same height everywhere, one line, colour from the stage/status name
   const pill = (name: string, on: boolean, count: number | null, onClick: () => void, plain = false) => (
     <button key={name} type="button" onClick={onClick}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 12px', borderRadius: 999, border: '1px solid', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', cursor: 'pointer', background: 'transparent',
+      style={{ display: 'inline-flex', flexShrink: 0, alignItems: 'center', gap: 6, height: 30, padding: '0 12px', borderRadius: 999, border: '1px solid', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', cursor: 'pointer', background: 'transparent',
         ...(plain ? (on ? { background: '#3b82f633', borderColor: '#3b82f6', color: '#fff' } : { borderColor: '#ffffff26', color: '#cbd5e1' }) : chipStyle(name, on)) }}>
       {plain ? null : <span style={{ width: 7, height: 7, borderRadius: 7, background: colorOf(name) }} />}
       <span>{name}</span>
@@ -75,23 +75,24 @@ export function SubmissionsPage() {
     </button>
   );
   const label = { fontSize: 12, fontWeight: 600, letterSpacing: 0.4, textTransform: 'uppercase', color: 'var(--mute, #9aa3b2)', paddingTop: 7 } as const;
-  const row = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } as const;
+  // one line per filter row; slides sideways if it does not fit (scrollbar hidden: .noscroll)
+  const row = { display: 'flex', flexWrap: 'nowrap', gap: 8, alignItems: 'center', overflowX: 'auto', minWidth: 0 } as const;
   return (
     <main className="view">
       <PageHead crumb="Lending" title="Submissions" sub="Every file sent to a lender and where it stands." />
       <div style={{ display: 'grid', gridTemplateColumns: '96px 1fr', rowGap: 12, columnGap: 16, padding: '14px 16px', marginBottom: 14, border: '1px solid #ffffff1a', borderRadius: 12, background: '#ffffff05' }}>
         <div style={label}>Stage now</div>
-        <div style={row}>
+        <div className="noscroll" style={row}>
           {pill('All', !stF.length, null, () => setStF([]), true)}
           {stagesHere.map((k) => pill(C.stage(S, k).name, stF.includes(k), dated.filter((r: any) => r.d.stage === k && byStatus(r)).length, () => setStF(toggle(stF, k))))}
         </div>
         <div style={label}>Status</div>
-        <div style={row}>
+        <div className="noscroll" style={row}>
           {pill('All', !subF.length, null, () => setSubF([]), true)}
           {SUB_ST.map((k) => pill(k, subF.includes(k), dated.filter((r: any) => r.s.status === k && byStage(r)).length, () => setSubF(toggle(subF, k))))}
         </div>
         <div style={label}>Dates</div>
-        <div style={{ ...row, gap: 20 }}>
+        <div style={{ ...row, gap: 20, flexWrap: 'wrap', overflowX: 'visible' }}>
           {dateBox('Sent', sent, setSent)}
           {dateBox('Last update', upd, setUpd)}
           <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 12 }}>

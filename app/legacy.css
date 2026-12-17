@@ -194,3 +194,5 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 .spinner.lg { width: 28px; height: 28px; border-width: 3px; margin: 0; }
 .skel { border-radius: 8px; background: linear-gradient(90deg, var(--line) 0%, var(--panel) 50%, var(--line) 100%); background-size: 800px 100%; animation: crmshimmer 1.2s linear infinite; }
 .loadbox { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 28px 0; color: var(--mute, #8a8f98); }
+
+.noscroll{scrollbar-width:none;-ms-overflow-style:none}.noscroll::-webkit-scrollbar{display:none}

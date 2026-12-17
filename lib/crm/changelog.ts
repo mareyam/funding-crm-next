@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-18', title: 'Submissions: each filter row on one line',
+    before: 'The Stage now chips wrapped onto a second line (Funded, Declined).',
+    what: ['Stage now and Status chips each stay on one line', 'If they do not fit, the row slides sideways with no visible scrollbar'],
+    commits: [],
+  },
+  {
     date: '2026-12-18', title: 'Deal page: stage bar on one line',
     before: 'Long stage names (Application Received, Offer Not Accepted...) wrapped onto two lines, so the bar looked uneven.',
     what: ['Every stage name stays on one line and the bars line up', 'If the stages do not fit, the bar scrolls sideways with no visible scrollbar'],
