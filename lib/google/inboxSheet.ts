@@ -59,7 +59,10 @@ export async function buildInboxRows(sb: any, ws: string, count = 50) {
     b.at = Math.max(b.at, m.date);
     const lk = key(f.lender || '') || '-';
     const ln = b.lines.get(lk) || { lender: String(f.lender || '').toUpperCase(), d: '', dAt: 0, e: '', eAt: 0 };
-    if (f.d && m.date >= ln.dAt) { ln.d = String(f.d).slice(0, 300); ln.dAt = m.date; }
+    // D is where the file stands; an answer (declined / approved …) belongs in E, not D
+    const isAnswer = (t: string) => /^(DECLIN|INELIGIB|NOT ACCEPTED|NOT INTERESTED|PASS|APPROV|OFFER|NO PREQUAL|FUNDED)/i.test(t.trim());
+    if (f.d && !isAnswer(String(f.d)) && m.date >= ln.dAt) { ln.d = String(f.d).slice(0, 300); ln.dAt = m.date; }
+    if (f.d && isAnswer(String(f.d)) && !f.e && !f.automatic && m.date >= ln.eAt) { ln.e = String(f.d).slice(0, 300); ln.eAt = m.date; }
     if (f.e && !f.automatic && m.date >= ln.eAt) { ln.e = String(f.e).slice(0, 300); ln.eAt = m.date; }
     b.lines.set(lk, ln); blocks.set(bk, b);
   }
@@ -75,7 +78,7 @@ export async function buildInboxRows(sb: any, ws: string, count = 50) {
     rows.push([mdy(b.at), b.business, '', '', '', crm ? `Stage: ${ST.get(crm.stage) || crm.stage}` : 'Not in CRM', '']);
     const side = crm ? [String(M.get(crm.owner_id) || '').toUpperCase(), crm.contact_name, crm.contact_phone, crm.contact_email, crm.source].map((x: any) => String(x || '')) : ['', '', '', '', ''];
     const lines = [...b.lines.values()].sort((x, y) => x.dAt - y.dAt || x.eAt - y.eAt);
-    lines.forEach((l, i) => rows.push([i === 0 ? side[0] : '', side[i + 1] || '', l.lender, l.d, l.e, '', '']));
+    lines.forEach((l, i) => rows.push([i === 0 ? side[0] : '', side[i + 1] || '', l.lender, l.d || (l.e ? 'SUBMITTED' : ''), l.e, '', '']));
     for (let i = lines.length; i < 4 && side[i + 1]; i++) rows.push(['', side[i + 1], '', '', '', '', '']);
   }
   return { rows, dealRows, emails: mails.length, relevant: facts.length, deals: blocks.size, ids };
