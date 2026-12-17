@@ -12,7 +12,7 @@ export const CHANGES: Change[] = [
       'Date filters for Sent and for "Where it stands" (last update date), plus Clear filters and a shown count',
       'Sent column: date on one line, "Waiting N days" below, no wrapping; columns get even widths',
     ],
-    commits: [],
+    commits: ['a1d39de'],
   },
   {
     date: '2026-12-17', title: 'Submissions: "Stage now" is its own plain column',
