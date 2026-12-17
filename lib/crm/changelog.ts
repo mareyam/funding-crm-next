@@ -13,7 +13,7 @@ export const CHANGES: Change[] = [
       'Reports: new "Funded by source" table (fundings, merchants, funded $, share, commission)',
       'Commissions: Source column on each funding',
     ],
-    commits: [],
+    commits: ['92e65b4'],
   },
   {
     date: '2026-12-17', title: 'Funding box easier to read + Version control page',
