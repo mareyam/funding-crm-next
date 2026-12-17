@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-17', title: 'Submissions: tidy filter panel',
+    before: 'Filter chips were large, wrapped onto a stray second line, and labels did not line up.',
+    what: ['Filters sit in one bordered panel with aligned labels (Stage now / Status / Dates)', 'Smaller, same-height pills with a colour dot and count', 'Dates on one line: Sent and Last update, with the shown count and Clear filters on the right'],
+    commits: [],
+  },
+  {
     date: '2026-12-17', title: 'Submissions: coloured Stage now and Status filter chips',
     before: 'All filter chips were the same grey.',
     what: ['Each stage and status has its own colour and dot (blue submitted, amber in review, green approved/funded, red declined/not approved, purple offers, orange offer not accepted, teal offer accepted, pink killed)', 'Picked chips fill with their colour'],

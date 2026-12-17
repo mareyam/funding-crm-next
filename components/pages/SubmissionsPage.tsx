@@ -36,7 +36,6 @@ const chipStyle = (name: string, on: boolean) => {
   const c = colorOf(name);
   return on ? { background: c + '33', borderColor: c, color: '#fff' } : { borderColor: c + '88', color: c };
 };
-const Dot = ({ name }: { name: string }) => <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 8, background: colorOf(name), marginRight: 6, verticalAlign: 'middle' }} />;
 const toggle = (set: string[], v: string) => (set.includes(v) ? set.filter((x) => x !== v) : [...set, v]);
 
 export function SubmissionsPage() {
@@ -58,36 +57,48 @@ export function SubmissionsPage() {
   const stagesHere = [...new Set(rows.map((r: any) => r.d.stage))].sort((a: any, b: any) => C.sIdx(S, a) - C.sIdx(S, b)) as string[];
   const any = stF.length || subF.length || sent[0] || sent[1] || upd[0] || upd[1];
   const dateBox = (label: string, v: [string, string], set: (x: [string, string]) => void) => (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <span className="mute" style={{ fontSize: 13 }}>{label}</span>
-      <input type="date" className="inp" style={{ width: 150 }} value={v[0]} onChange={(e) => set([e.target.value, v[1]])} aria-label={label + ' from'} />
-      <span className="mute">to</span>
-      <input type="date" className="inp" style={{ width: 150 }} value={v[1]} onChange={(e) => set([v[0], e.target.value])} aria-label={label + ' to'} />
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+      <span style={{ fontSize: 13, color: 'var(--mute, #9aa3b2)' }}>{label}</span>
+      <input type="date" className="inp" style={{ width: 140, height: 34 }} value={v[0]} onChange={(e) => set([e.target.value, v[1]])} aria-label={label + ' from'} />
+      <span style={{ fontSize: 13, color: 'var(--mute, #9aa3b2)' }}>–</span>
+      <input type="date" className="inp" style={{ width: 140, height: 34 }} value={v[1]} onChange={(e) => set([v[0], e.target.value])} aria-label={label + ' to'} />
     </span>
   );
-  const lab = { minWidth: 90, fontSize: 13, fontWeight: 600 } as const;
+  // compact pill: same height everywhere, one line, colour from the stage/status name
+  const pill = (name: string, on: boolean, count: number | null, onClick: () => void, plain = false) => (
+    <button key={name} type="button" onClick={onClick}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 12px', borderRadius: 999, border: '1px solid', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', cursor: 'pointer', background: 'transparent',
+        ...(plain ? (on ? { background: '#3b82f633', borderColor: '#3b82f6', color: '#fff' } : { borderColor: '#ffffff26', color: '#cbd5e1' }) : chipStyle(name, on)) }}>
+      {plain ? null : <span style={{ width: 7, height: 7, borderRadius: 7, background: colorOf(name) }} />}
+      <span>{name}</span>
+      {count === null ? null : <span style={{ opacity: 0.75, fontVariantNumeric: 'tabular-nums' }}>{count}</span>}
+    </button>
+  );
+  const label = { fontSize: 12, fontWeight: 600, letterSpacing: 0.4, textTransform: 'uppercase', color: 'var(--mute, #9aa3b2)', paddingTop: 7 } as const;
+  const row = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } as const;
   return (
     <main className="view">
       <PageHead crumb="Lending" title="Submissions" sub="Every file sent to a lender and where it stands." />
-      <div className="filters" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        <span style={lab}>Stage now</span>
-        <button className={'chip' + (!stF.length ? ' on' : '')} onClick={() => setStF([])}>All</button>
-        {stagesHere.map((k) => (
-          <button key={k} className={'chip' + (stF.includes(k) ? ' on' : '')} style={chipStyle(C.stage(S, k).name, stF.includes(k))} onClick={() => setStF(toggle(stF, k))}><Dot name={C.stage(S, k).name} />{C.stage(S, k).name} · {dated.filter((r: any) => r.d.stage === k && byStatus(r)).length}</button>
-        ))}
-      </div>
-      <div className="filters" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        <span style={lab}>Status</span>
-        <button className={'chip' + (!subF.length ? ' on' : '')} onClick={() => setSubF([])}>All</button>
-        {SUB_ST.map((k) => (
-          <button key={k} className={'chip' + (subF.includes(k) ? ' on' : '')} style={chipStyle(k, subF.includes(k))} onClick={() => setSubF(toggle(subF, k))}><Dot name={k} />{k} · {dated.filter((r: any) => r.s.status === k && byStage(r)).length}</button>
-        ))}
-      </div>
-      <div className="filters" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 18 }}>
-        {dateBox('Sent', sent, setSent)}
-        {dateBox('Where it stands (last update)', upd, setUpd)}
-        {any ? <button className="btn" onClick={() => { setStF([]); setSubF([]); setSent(['', '']); setUpd(['', '']); }}>Clear filters</button> : null}
-        <span className="mute" style={{ fontSize: 13 }}>{all.length} of {rows.length} shown</span>
+      <div style={{ display: 'grid', gridTemplateColumns: '96px 1fr', rowGap: 12, columnGap: 16, padding: '14px 16px', marginBottom: 14, border: '1px solid #ffffff1a', borderRadius: 12, background: '#ffffff05' }}>
+        <div style={label}>Stage now</div>
+        <div style={row}>
+          {pill('All', !stF.length, null, () => setStF([]), true)}
+          {stagesHere.map((k) => pill(C.stage(S, k).name, stF.includes(k), dated.filter((r: any) => r.d.stage === k && byStatus(r)).length, () => setStF(toggle(stF, k))))}
+        </div>
+        <div style={label}>Status</div>
+        <div style={row}>
+          {pill('All', !subF.length, null, () => setSubF([]), true)}
+          {SUB_ST.map((k) => pill(k, subF.includes(k), dated.filter((r: any) => r.s.status === k && byStage(r)).length, () => setSubF(toggle(subF, k))))}
+        </div>
+        <div style={label}>Dates</div>
+        <div style={{ ...row, gap: 20 }}>
+          {dateBox('Sent', sent, setSent)}
+          {dateBox('Last update', upd, setUpd)}
+          <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ fontSize: 13, color: 'var(--mute, #9aa3b2)' }}><b style={{ color: '#fff' }}>{all.length}</b> of {rows.length} shown</span>
+            {any ? <button className="btn" style={{ height: 32 }} onClick={() => { setStF([]); setSubF([]); setSent(['', '']); setUpd(['', '']); }}>Clear filters</button> : null}
+          </span>
+        </div>
       </div>
       <div className="tw">
         <table className="stack">
