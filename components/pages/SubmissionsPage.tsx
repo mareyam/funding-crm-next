@@ -31,12 +31,12 @@ export function SubmissionsPage() {
       </div>
       <div className="tw">
         <table className="stack">
-          <thead><tr><th>Deal · stage now</th><th>Lender</th><th>Sent</th><th>Status</th><th style={{ minWidth: 260 }}>Where it stands</th><th style={{ minWidth: 260 }}>Lender answer / decline reason</th></tr></thead>
+          <thead><tr><th>Deal</th><th>Stage now</th><th>Lender</th><th>Sent</th><th>Status</th><th style={{ minWidth: 260 }}>Where it stands</th><th style={{ minWidth: 260 }}>Lender answer / decline reason</th></tr></thead>
           <tbody>
             {all.length ? pager(pg, all).items.map(({ d, s }: any) => (
               <tr key={d.id + s.id}>
-                <td><Link href={`/deals/${encodeURIComponent(d.id)}`} className="t1">{d.business}</Link><div className="t2">{d.id} · {C.money(d.amount)}</div>
-                  <span className="badge" style={{ marginTop: 4, display: 'inline-block' }}>{C.stage(S, d.stage).name}</span></td>
+                <td><Link href={`/deals/${encodeURIComponent(d.id)}`} className="t1">{d.business}</Link><div className="t2">{d.id} · {C.money(d.amount)}</div></td>
+                <td>{C.stage(S, d.stage).name}</td>
                 <td><b>{lname(s.lender)}</b></td>
                 <td className="t2">{fdate(s.date)}{['Submitted', 'In review'].includes(s.status) ? <div>waiting {Math.floor((Date.now() - s.date) / C.DAY)} days</div> : null}</td>
                 <td>
@@ -46,7 +46,7 @@ export function SubmissionsPage() {
                 </td>
                 {(() => { const x = subColumns(s.status, s.note, s.date); return <><td style={{ fontSize: 13, lineHeight: 1.45 }}>{x.d}</td><td style={{ fontSize: 13, lineHeight: 1.45, color: s.status === 'Declined' ? 'var(--bad, #c0392b)' : undefined }}>{x.e || <span className="mute">No answer yet</span>}</td></>; })()}
               </tr>
-            )) : <tr><td colSpan={6} className="empty">No submissions yet.</td></tr>}
+            )) : <tr><td colSpan={7} className="empty">No submissions yet.</td></tr>}
           </tbody>
         </table>
         {pager(pg, all).bar}

@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-17', title: 'Submissions: "Stage now" is its own plain column',
+    before: 'The deal stage was a coloured badge under the business name.',
+    what: ['New "Stage now" column next to Deal shows the current stage as plain text', 'Badge removed'],
+    commits: [],
+  },
+  {
     date: '2026-12-17', title: 'Inbox log moved to the "Temp sheets for claude" sheet, now the newest 100 emails',
     before: 'The log of the last 50 emails was written to the "temp sheet for claude" tab of SUBMISSION PAGE 2026.',
     what: [
