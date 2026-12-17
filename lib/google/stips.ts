@@ -97,7 +97,7 @@ export async function stipFollowup(sb: Sb, ws: string, token: string | null) {
         }
         await sb.from('stip_requests').update({ status: 'replied', draft_id: j.id, closed_at: new Date().toISOString() }).eq('id', s.id);
         if (s.task_id) await sb.from('tasks').update({ done: true, done_at: new Date().toISOString() }).eq('id', s.task_id);
-        await sb.from('activities').insert({ workspace_id: ws, deal_id: s.deal_id, kind: 'Email', body: `Documents uploaded (${fresh.map((x) => x.file_name || x.doc_key).join(', ')}). ${direct ? `Reply sent to ${lname}` : `Reply to ${lname} saved as a Gmail draft`} in the same thread (BCC Maryam), files attached. Task closed.` });
+        await sb.from('activities').insert({ workspace_id: ws, deal_id: s.deal_id, kind: 'Email', body: `Documents uploaded (${fresh.map((x) => x.file_name || x.doc_key).join(', ')}). ${direct ? `Reply sent to ${lname}` : `Reply to ${lname} saved as a Gmail draft`} in the same thread (BCC Maryam + Christine), files attached. Task closed.` });
         await alert(sb, ws, await people(sb, ws, (d as any).owner_id), direct ? `✅ Reply sent to ${lname}: ${(d as any).business}` : `✅ Reply to ${lname} ready in Gmail Drafts: ${(d as any).business}`, `Files attached: ${files.map((f) => f.name).join(', ') || 'none'}.${direct ? '' : ' Review and send.'}`, `/deals/${(d as any).code}`);
         out.drafted++; continue;
       }

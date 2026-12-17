@@ -2,9 +2,10 @@ import 'server-only';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 // Every email the CRM sends: From info@ (Gmail uses it when it is the connected account or a "Send mail as"
-// address of it; otherwise Gmail shows the connected account), and a blind copy to Maryam (user's rule, 12/17).
+// address of it; otherwise Gmail shows the connected account), and a blind copy to Maryam + Christine (user's rule, 12/17-18).
 export const MAIL_FROM = 'info@allstatefundpros.com';
-export const MAIL_BCC = 'maryam@allstatefundpros.com';
+export const MAIL_BCC = 'maryam@allstatefundpros.com, christine@allstatefundpros.com';
+export const MAIL_TEST = 'maryam@allstatefundpros.com'; // test emails go only here
 export const OUT_HEADERS = `From: Allstate Fund Pros <${MAIL_FROM}>\r\nBcc: ${MAIL_BCC}\r\n`;
 
 // Safety switch (integrations key 'mail_direct'): OFF = lender emails and stip replies stay Gmail drafts as before;

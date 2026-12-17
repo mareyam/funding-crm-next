@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-18', title: 'Emails: BCC Christine too',
+    before: 'CRM emails had only maryam@allstatefundpros.com in BCC.',
+    what: ['Every CRM email (lender submissions, stip replies, nurture) now BCCs maryam@ and christine@allstatefundpros.com', 'Test emails still go to Maryam only'],
+    commits: [],
+  },
+  {
     date: '2026-12-17', title: 'Emails: send directly from info@, BCC Maryam',
     before: 'Lender submissions and stip replies were only saved as Gmail drafts in the connected account (christine@). No BCC.',
     what: ['Every CRM email (lender submissions, stip replies, nurture) is from info@allstatefundpros.com with maryam@allstatefundpros.com in BCC', 'Lender submissions and stip replies are sent straight away once the direct-send switch is on (off until a test email to Maryam checks out)', 'Deal notes say "Email sent ... (BCC Maryam)" instead of "Gmail draft made"'],

@@ -600,10 +600,10 @@ function hook(ev,ctx){if(!HOOK_EV.includes(ev)||!window.__crmHook)return;const d
   const hooks=(S.webhooks||[]).filter(w=>w.active!==false&&(w.events||[]).includes(ev));
   window.__crmHook(ev,data,hooks.map(w=>w.url)).then(res=>{(res||[]).forEach(r=>{const w=(S.webhooks||[]).find(x=>x.url===r.url);if(w)w.last={t:Date.now(),ev,ok:r.ok,status:r.status,error:r.error||''}});if(res&&res.length){if(res.some(r=>!r.ok))toast('Webhook not delivered: '+(res.find(r=>!r.ok).error||('status '+res.find(r=>!r.ok).status)));save()}}).catch(()=>{})}
 /* Lender submission emails: the server sends one email per lender with the deal's documents attached (from info@,
-   BCC Maryam) when direct sending is on; otherwise, or with no lender email, it makes a Gmail draft. */
+   BCC Maryam + Christine) when direct sending is on; otherwise, or with no lender email, it makes a Gmail draft. */
 function gmDraft(d,ls,again){if(!window.__crmDraft||!ls.length)return;toast('Emailing '+ls.length+' lender'+(ls.length>1?'s':'')+'...');
   window.__crmDraft(d.id,ls.map(l=>l.id)).then(r=>{const ok=(r.drafts||[]).filter(x=>x.ok),sent=ok.filter(x=>x.sent),dr=ok.filter(x=>!x.sent);
-    ok.forEach(x=>{const s=d.subs.filter(y=>y.lender===x.lender).pop();if(s&&(again||!/Gmail draft|Email sent/.test(s.note)))s.note=(s.note?s.note+'\n':'')+(x.sent?'Email sent '+fdate(Date.now())+' to '+x.to+' (BCC Maryam)':'Gmail draft made '+fdate(Date.now())+(x.to?' to '+x.to:' (no lender email, add it in Gmail)'))});
+    ok.forEach(x=>{const s=d.subs.filter(y=>y.lender===x.lender).pop();if(s&&(again||!/Gmail draft|Email sent/.test(s.note)))s.note=(s.note?s.note+'\n':'')+(x.sent?'Email sent '+fdate(Date.now())+' to '+x.to+' (BCC Maryam + Christine)':'Gmail draft made '+fdate(Date.now())+(x.to?' to '+x.to:' (no lender email, add it in Gmail)'))});
     const files=(r.files||[]).length?' with '+r.files.length+' file'+(r.files.length>1?'s':''):' (no stored files to attach)';
     if(sent.length)log(d,'Submission','Email sent to '+sent.map(x=>x.name).join(', ')+files);
     if(dr.length)log(d,'Submission','Gmail draft'+(dr.length>1?'s':'')+' made for '+dr.map(x=>x.name).join(', ')+files);
