@@ -1,6 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
+import { SentProof, SourceTag } from '@/components/crm/SourceTag';
 import { useEffect } from 'react';
 import { useCrm, type Crm } from '@/lib/crm/store';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, StageBadge, TaskRow } from '@/components/crm/ui';
@@ -248,7 +249,7 @@ export function DealPage({ id }: { id: string }) {
         <tbody>{d.subs.length ? d.subs.map((x: any) => (
           <tr key={x.id}>
             <td className="t1">{lname(x.lender)}</td><td className="t2">{C.fdate(x.date)}</td>
-            <td><select key={x.status} className="inp" data-act="sub-status" data-id={d.id} data-s={x.id} aria-label="Status" defaultValue={x.status}><Options items={SUB_ST} /></select></td>
+            <td><select key={x.status} className="inp" data-act="sub-status" data-id={d.id} data-s={x.id} aria-label="Status" defaultValue={x.status}><Options items={SUB_ST} /></select><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><SourceTag s={x} /><SentProof s={x} /></div></td>
             <td className="t2">{x.note}</td>
             <td><a className="btn sm" href={`#lend-${d.id}-${x.id}`}>Lender page</a> {x.status === 'Approved' ? <button className="btn sm pri" data-act="new-offer" data-id={d.id} data-l={x.lender}>Add offer</button> : null}</td>
           </tr>

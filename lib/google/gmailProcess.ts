@@ -152,8 +152,16 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
               const genuine = !auto && ['lender_reply', 'offer', 'contract', 'funded'].includes(kind);
               const allowed = genuine && !isRegression(s.status, status);
               const upd: any = { note: (s.note ? s.note + '\n' : '') + line };
-              if (newer) upd.extra = { ...(s.extra || {}), gmailAt: m.date };
+              // the email this is based on (Gmail is the only source of submission statuses)
+              const ref = { id: m.id, thread: m.threadId || null, at: m.date, from: String(m.from).slice(0, 200), subject: String(m.subject).slice(0, 200), answer: String(c.note || '').slice(0, 400) };
+              const ex: any = { ...(s.extra || {}) };
+              if (newer) ex.gmailAt = m.date;
+              // our own email to the lender: proof the file was really sent
+              if (kind === 'submission_sent' && !auto) ex.sentProof = { id: m.id, thread: m.threadId || null, at: m.date };
               if (newer && allowed && s.status !== status) { upd.status = status; ch.did.push(`${lender.name}: ${s.status} → ${status}`); } else ch.did.push(`${lender.name}: note added${auto ? ' (automatic reply, status unchanged)' : ''}`);
+              // Gmail-confirmed: the lender's own answer gave this status (shown as "✓ Gmail" in the CRM)
+              if (newer && allowed && genuine) { ex.gmailStatus = status; ex.gmail = ref; }
+              upd.extra = ex;
               must(await sb.from('submissions').update(upd).eq('id', s.id), 'submission');
             }
           }

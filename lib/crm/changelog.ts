@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-18', title: 'Gmail is the only source of lender statuses',
+    before: 'Submission statuses came from three places: Gmail, the SUBMISSION PAGE 2026 sheet import, and manual edits, with no way to tell which.',
+    what: ['Lender emails are read from info@allstatefundpros.com (new emails within 1-2 minutes, plus an hourly catch-up)', 'SUBMISSION PAGE 2026 and other submission sheets are no longer imported or watched; only the lender criteria sheet is read', 'Each status shows a tag: green "✓ Gmail" (confirmed by the lender email, with the email saved), amber "Sheet" or grey "Manual"', 'Our own emails to a lender add "✓ Sent [date]" as proof the file went out', 'Owner-only audit (/api/crm/status-audit) lists statuses not confirmed by Gmail and checks the Google connections; it changes nothing'],
+    commits: [],
+  },
+  {
     date: '2026-12-18', title: 'Submissions: each filter row on one line',
     before: 'The Stage now chips wrapped onto a second line (Funded, Declined).',
     what: ['Stage now and Status chips each stay on one line', 'If they do not fit, the row slides sideways with no visible scrollbar'],

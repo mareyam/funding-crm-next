@@ -1,6 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { subColumns } from '@/lib/crm/subText';
+import { SentProof, SourceTag } from '@/components/crm/SourceTag';
 import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -115,6 +116,7 @@ export function SubmissionsPage() {
                   <select key={s.status} className="inp" data-act="sub-status" data-id={d.id} data-s={s.id} aria-label="Status" defaultValue={s.status}>
                     {SUB_ST.map((o) => <option key={o} value={o}>{o}</option>)}
                   </select>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><SourceTag s={s} /><SentProof s={s} /></div>
                 </td>
                 {(() => <><td style={{ fontSize: 13, lineHeight: 1.45 }}>{x.d}</td><td style={{ fontSize: 13, lineHeight: 1.45, color: s.status === 'Declined' ? 'var(--bad, #c0392b)' : undefined }}>{x.e || <span className="mute">No answer yet</span>}</td></>)()}
               </tr>

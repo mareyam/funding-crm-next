@@ -79,11 +79,14 @@ export function exchangeCode(code: string, origin: string) {
   return tokenCall({ code, client_id: c.id, client_secret: c.secret, redirect_uri: `${origin}/auth/google/callback`, grant_type: 'authorization_code' });
 }
 
+export const WORKSPACE_MAILBOX = 'info@allstatefundpros.com';
 /** A fresh access token for a workspace's Google connection (background jobs: no signed-in user). */
 export async function workspaceToken(sb: any, ws: string) { // eslint-disable-line @typescript-eslint/no-explicit-any
   const c = googleConfig();
   if (!c.ok || !c.key) throw new HttpError(503, 'Google is not set up on the server.');
-  const { data: row } = await sb.from('google_connections').select('*').eq('workspace_id', ws).order('updated_at', { ascending: false }).limit(1).maybeSingle();
+  // the workspace mailbox is info@ (reads lender emails, sends from info@); any other connection only if info@ is not connected
+  const { data: rows } = await sb.from('google_connections').select('*').eq('workspace_id', ws).order('updated_at', { ascending: false });
+  const row = ((rows || []) as any[]).find((r) => String(r.google_email || '').toLowerCase() === WORKSPACE_MAILBOX) || (rows || [])[0];
   if (!row) throw new HttpError(409, 'Connect your Google account first.');
   const t = await tokenCall({ refresh_token: decrypt(row.refresh_token_enc, c.key), client_id: c.id, client_secret: c.secret, grant_type: 'refresh_token' });
   return { token: t.access_token as string, row };
@@ -126,4 +129,20 @@ export function spreadsheetId(input: string) {
   const m = s.match(/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/) || s.match(/^([A-Za-z0-9_-]{20,})$/);
   if (!m) throw new HttpError(400, 'That does not look like a Google Sheets link.');
   return m[1];
+}
+
+/** Every Google connection of the workspace, each tested: can its token be refreshed and its Gmail read? */
+export async function checkConnections(sb: any, ws: string) { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const c = googleConfig();
+  const { data: rows } = await sb.from('google_connections').select('google_email, refresh_token_enc, scopes, updated_at, gmail_last_sync_at').eq('workspace_id', ws);
+  const out = [];
+  for (const r of (rows || []) as any[]) { // eslint-disable-line @typescript-eslint/no-explicit-any
+    try {
+      const t = await tokenCall({ refresh_token: decrypt(r.refresh_token_enc, c.key!), client_id: c.id, client_secret: c.secret, grant_type: 'refresh_token' });
+      const p = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', { headers: { authorization: `Bearer ${t.access_token}` } });
+      const j = await p.json().catch(() => ({}));
+      out.push({ email: r.google_email, ok: p.ok, gmail: p.ok ? j.emailAddress : j?.error?.message, canSend: (r.scopes || []).some((x: string) => /gmail\.(compose|send)/.test(x)), lastSync: r.gmail_last_sync_at, mailbox: String(r.google_email).toLowerCase() === WORKSPACE_MAILBOX });
+    } catch (e) { out.push({ email: r.google_email, ok: false, gmail: (e as Error).message }); }
+  }
+  return out;
 }
