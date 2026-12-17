@@ -13,7 +13,7 @@ export const CHANGES: Change[] = [
       'Safe matching: tagged names like "Mantis Funding (1)" match MANTIS; names that could be two lenders (Velocity Cash Group, NewCo Capital Group LOC) are skipped',
       'Keeps CRM-typed notes, ignores spacing-only and unchanged values; 0.5 years in business = 6 months',
     ],
-    commits: [],
+    commits: ['da20619'],
   },
   {
     date: '2026-12-17', title: 'Lender sheet auto-sync, Funding Book stats, all-time Reports, full history',
