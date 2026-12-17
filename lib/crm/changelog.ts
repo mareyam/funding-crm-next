@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-18', title: 'Lender points editable on the Lenders page',
+    before: 'Points were only in the lender form (Open), not in the lender list.',
+    what: ['Lenders page: new Points column; owners type the new % and press Enter (or click away) to save', 'Each change is logged under Lender network → Guideline changes (old % → new %)', 'Other team members see points but cannot change them', 'The lender sheet sync never overwrites points'],
+    commits: [],
+  },
+  {
     date: '2026-12-18', title: 'Signed application + statements shown in the Gmail section and Contacts',
     before: 'Whether a deal had its 3 bank statements and a signed application was only on the deal\'s Documents tab.',
     what: ['Deals page → "Today\'s emails" (Gmail section): each application card shows "Statements N/3 · Signed app ✓/✗"', 'Contacts: new Documents column with the same tag for every merchant linked to a deal', 'Hover the tag to see exactly what is missing; click it to open the deal', 'Deals not checked by Claude yet show the checklist count and "Signed app ?" until the next application email'],

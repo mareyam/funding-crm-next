@@ -3,6 +3,7 @@
 import { usePager, pager } from '@/components/crm/Pager';
 import { useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
+import { useSession } from '@/components/auth/SessionProvider';
 import { Av, Loading, PageHead } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
 
@@ -15,6 +16,8 @@ const fdate = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 's
 export function LendersPage() {
   const crm = useCrm();
   const pg = usePager();
+  const me = useSession();
+  const owner = me?.role === 'owner';
   const [tab, setTab] = useState<Tab>('directory');
   const [lenStage, setLenStage] = useState('all');
   const [q, setQ] = useState('');
@@ -47,7 +50,7 @@ export function LendersPage() {
         </div>
         <div className="tw">
           <table className="stack">
-            <thead><tr><th>Lender</th><th>Stage</th><th>Products</th><th className="num">Min rev.</th><th className="num">Min FICO</th><th className="num">Min TIB</th><th className="num">Positions</th><th className="num">Max NSF</th><th className="num">Subs / approved</th><th>Active</th><th></th></tr></thead>
+            <thead><tr><th>Lender</th><th>Stage</th><th>Products</th><th className="num">Min rev.</th><th className="num">Min FICO</th><th className="num">Min TIB</th><th className="num">Positions</th><th className="num">Max NSF</th><th className="num">Subs / approved</th><th className="num">Points</th><th>Active</th><th></th></tr></thead>
             <tbody>
               {rows.length ? pager(pg, rows).items.map((l: any) => {
                 const subs = S.deals.flatMap((d: any) => d.subs.filter((s: any) => s.lender === l.id)), ap = subs.filter((s: any) => s.status === 'Approved').length;
@@ -62,11 +65,14 @@ export function LendersPage() {
                     <td className="num">{l.maxPos >= 99 ? (l.minPos || 0) + '+' : (l.minPos || 0) + ' to ' + l.maxPos}</td>
                     <td className="num">{l.maxNsf != null && l.maxNsf !== '' ? l.maxNsf : 'none'}</td>
                     <td className="num">{subs.length} / {ap}</td>
+                    <td className="num" onClick={(e) => e.stopPropagation()}>{owner
+                      ? <span style={{ whiteSpace: 'nowrap' }}><input key={l.id + ':' + l.points} type="number" step="0.25" min="0" max="50" defaultValue={l.points ?? 0} data-act="lender-points" data-id={l.id} aria-label={'Points for ' + l.name} title="Type new points and press Enter or click away to save" style={{ width: 70, textAlign: 'right' }} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />%</span>
+                      : <>{l.points ?? 0}%</>}</td>
                     <td><button className={'check' + (l.active !== false ? ' on' : '')} data-act="lender-active" data-id={l.id} aria-label="Active">{l.active !== false ? '✓' : ''}</button></td>
                     <td><button className="btn sm" data-act="edit-lender" data-id={l.id}>Open</button></td>
                   </tr>
                 );
-              }) : <tr><td colSpan={11} className="empty">No lenders here.</td></tr>}
+              }) : <tr><td colSpan={12} className="empty">No lenders here.</td></tr>}
             </tbody>
           </table>
           {pager(pg, rows).bar}

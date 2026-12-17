@@ -836,7 +836,8 @@ function campForm(c){const isNew=!c;c=c||{ch:'SMS',aud:'newleads',msg:''};modal(
 document.addEventListener('change',e=>{const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
   if(k==='rule'){const r=S.rules.find(x=>x.id===a.dataset.id);r[a.dataset.k]=a.value;audit('Rule "'+r.name+'" changed: '+a.dataset.k+' = '+a.value);rerender()}
   if(k==='dial-list'){dial.list=a.value;dial.on=false;render()}
-  if(k==='ad-spend'){const x=S.ads.find(z=>z.id===a.dataset.id);x.spend=Math.max(0,+a.value||0);rerender()}});
+  if(k==='ad-spend'){const x=S.ads.find(z=>z.id===a.dataset.id);x.spend=Math.max(0,+a.value||0);rerender()}
+  if(k==='lender-points'){const l=S.lenders.find(z=>z.id===a.dataset.id);if(!l)return;const v=Math.round(Math.max(0,Math.min(50,+a.value||0))*100)/100;if(v===+l.points)return;const was=l.points;l.points=v;S.glog.unshift({t:Date.now(),lender:l.id,by:S.settings.user,changes:[['Points',was+'%',v+'%']]});audit('Points for '+l.name+': '+was+'% → '+v+'%');rerender();toast('Points saved: '+l.name+' '+v+'%')}});
 document.addEventListener('input',e=>{if(e.target.dataset.act==='audit-q'){auditQ=e.target.value;const p=e.target.selectionStart;render();const i=$('[data-act=audit-q]');i.focus();i.setSelectionRange(p,p)}});
 document.addEventListener('submit',e=>{const f=e.target,v=Object.fromEntries(new FormData(f));
   if(f.id==='exform'){const d=deal(f.dataset.id);if(!v.text.trim())return;convoGet(d.contact.name,d.contact.phone,d.id).msgs.push({t:Date.now(),dir:'out',ch:v.ch,text:v.text.trim()});log(d,v.ch,'Sent: '+v.text.trim());rerender();toast('Saved to the conversation')}
