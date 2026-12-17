@@ -5,6 +5,17 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-17', title: 'Lender criteria sheet auto-sync turned on',
+    before: 'Lenders only changed when imported by hand.',
+    what: [
+      'Sync is ON: editing LENDER CRITERIA 2.0 updates CRM lenders right away (Google Drive alert, plus an hourly check)',
+      'First run: 3 real updates (Bitty portal, Fyncap daily balance, CreditBench revenue); no lenders added or deleted; 118 lenders',
+      'Safe matching: tagged names like "Mantis Funding (1)" match MANTIS; names that could be two lenders (Velocity Cash Group, NewCo Capital Group LOC) are skipped',
+      'Keeps CRM-typed notes, ignores spacing-only and unchanged values; 0.5 years in business = 6 months',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-17', title: 'Lender sheet auto-sync, Funding Book stats, all-time Reports, full history',
     before: 'Lenders were imported once by hand; Reports opened on this month and the last 6 months; no Funding Book source/lead stats; this page only had hand-written entries.',
     what: [

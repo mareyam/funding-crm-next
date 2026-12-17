@@ -120,6 +120,9 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
         if (existing0) {
           const cur = existing0[k];
           if (typeof v === 'string' && ws1(cur) === ws1(v)) continue;
+          if (typeof v === 'number' && cur != null && cur !== '' && +cur === v) continue;
+          if (typeof v === 'boolean' && cur === v) continue;
+          if (Array.isArray(v) && JSON.stringify(cur ?? []) === JSON.stringify(v)) continue;
           if (k === 'notes' && ws1(cur) && !fromSheetNote(cur)) continue;
         }
         cols[k] = v;
