@@ -13,7 +13,7 @@ export const CHANGES: Change[] = [
       'Reports open on all time: KPIs, rep table and the monthly chart cover every month',
       'Version control: full GitHub history since the first commit, grouped by day',
     ],
-    commits: [],
+    commits: ['e583a07'],
   },
   {
     date: '2026-12-17', title: 'Pages of 50, date filters on Deals, Funded by source',
