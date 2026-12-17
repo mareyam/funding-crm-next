@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -20,6 +21,7 @@ const Kpis = ({ items }: { items: [string, any, any][] }) => (
 
 export function CommissionsPage() {
   const crm = useCrm();
+  const pg = usePager();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('overview');
   if (!crm) return <Loading />;
@@ -81,12 +83,13 @@ export function CommissionsPage() {
         </div>
         <div className="tw">
           <table className="stack">
-            <thead><tr><th>Deal</th><th>Lender</th><th>Funded</th><th className="num">Amount</th><th className="num">Points</th><th className="num">Commission</th><th>Rep</th><th>Paid</th></tr></thead>
+            <thead><tr><th>Deal</th><th>Lender</th><th>Source</th><th>Funded</th><th className="num">Amount</th><th className="num">Points</th><th className="num">Commission</th><th>Rep</th><th>Paid</th></tr></thead>
             <tbody>
-              {fd.length ? fd.map((d: any) => (
+              {fd.length ? pager(pg, fd).items.map((d: any) => (
                 <tr key={d.fid}>
                   <td>{dealLink(d)}<div className="t2">{d.id}</div></td>
                   <td>{lname(d.funding.lender)}</td>
+                  <td className="t2">{d.source || '—'}</td>
                   <td className="t2">{fdate(d.funding.date)}</td>
                   <td className="num">{C.money(d.funding.amount)}</td>
                   <td className="num">{d.funding.points}%</td>
@@ -94,9 +97,10 @@ export function CommissionsPage() {
                   <td>{repCell(d.owner)}</td>
                   <td><button className={'check' + (d.funding.paid ? ' on' : '')} data-act="paid" data-id={d.id} data-f={d.fid} aria-label="Paid">{d.funding.paid ? '✓' : ''}</button></td>
                 </tr>
-              )) : <tr><td colSpan={8} className="empty">No fundings yet.</td></tr>}
+              )) : <tr><td colSpan={9} className="empty">No fundings yet.</td></tr>}
             </tbody>
           </table>
+          {pager(pg, fd).bar}
         </div>
       </main>
     );
@@ -181,7 +185,7 @@ export function CommissionsPage() {
         <table className="stack">
           <thead><tr><th>Deal</th><th>Lender</th><th>Funded</th><th className="num">Days left</th><th className="num">Commission</th><th>Status</th><th></th></tr></thead>
           <tbody>
-            {ds.length ? ds.map((d: any) => (
+            {ds.length ? pager(pg, ds).items.map((d: any) => (
               <tr key={d.fid}>
                 <td>{dealLink(d)}</td>
                 <td>{lname(d.funding.lender)}</td>
@@ -197,6 +201,7 @@ export function CommissionsPage() {
             )) : <tr><td colSpan={7} className="empty">No deals inside the clawback window.</td></tr>}
           </tbody>
         </table>
+        {pager(pg, ds).bar}
       </div>
       <div className="card" style={{ marginTop: 14 }}>
         <label className="t2 row">Clawback window <input key={cd} className="inp" type="number" min="0" style={{ width: 90 }} defaultValue={cd} data-act="set-claw" aria-label="Clawback window" /> days after funding</label>

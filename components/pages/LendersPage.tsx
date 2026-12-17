@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { usePager, pager } from '@/components/crm/Pager';
 import { useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
 import { Av, Loading, PageHead } from '@/components/crm/ui';
@@ -13,6 +14,7 @@ const fdate = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 's
 
 export function LendersPage() {
   const crm = useCrm();
+  const pg = usePager();
   const [tab, setTab] = useState<Tab>('directory');
   const [lenStage, setLenStage] = useState('all');
   const [q, setQ] = useState('');
@@ -47,7 +49,7 @@ export function LendersPage() {
           <table className="stack">
             <thead><tr><th>Lender</th><th>Stage</th><th>Products</th><th className="num">Min rev.</th><th className="num">Min FICO</th><th className="num">Min TIB</th><th className="num">Positions</th><th className="num">Max NSF</th><th className="num">Subs / approved</th><th>Active</th><th></th></tr></thead>
             <tbody>
-              {rows.length ? rows.map((l: any) => {
+              {rows.length ? pager(pg, rows).items.map((l: any) => {
                 const subs = S.deals.flatMap((d: any) => d.subs.filter((s: any) => s.lender === l.id)), ap = subs.filter((s: any) => s.status === 'Approved').length;
                 return (
                   <tr key={l.id} className="lk" data-act="edit-lender" data-id={l.id} title={'Open ' + l.name} style={l.active === false ? { opacity: 0.6 } : undefined}>
@@ -67,6 +69,7 @@ export function LendersPage() {
               }) : <tr><td colSpan={11} className="empty">No lenders here.</td></tr>}
             </tbody>
           </table>
+          {pager(pg, rows).bar}
         </div>
         <p className="note">Loaded from your LENDER CRITERIA 2.0 sheet. Open a lender to see its submission email, contacts, restricted industries and full notes.</p>
       </main>

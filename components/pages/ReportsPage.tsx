@@ -53,6 +53,12 @@ export function ReportsPage() {
     const ds = S.deals.filter((d: any) => d.source === s), f = C.fundingRowsOf(ds);
     return { s, n: ds.length, f: f.length, v: f.reduce((a: number, d: any) => a + d.funding.amount, 0), l: S.leads.filter((l: any) => l.source === s).length };
   }).filter((x) => x.n || x.l).sort((a, b) => b.v - a.v);
+  // Funded by source: every funding grouped by the deal's lead source (all sources, not only the fixed list)
+  const fsMap = new Map<string, any[]>();
+  for (const d of fd as any[]) { const k = String(d.source || '').trim() || 'Unknown'; fsMap.set(k, [...(fsMap.get(k) || []), d]); }
+  const fTotal = (fd as any[]).reduce((a: number, d: any) => a + d.funding.amount, 0) || 1;
+  const fsrc = [...fsMap].map(([s, ds]) => ({ s, f: ds.length, m: C.merchantCount(ds), v: ds.reduce((a: number, d: any) => a + d.funding.amount, 0), c: ds.reduce((a: number, d: any) => a + (+d.funding.commission || 0), 0) }))
+    .sort((a, b) => b.v - a.v);
   const won = S.deals.filter((d: any) => C.stage(S, d.stage).type === 'won').length, lost = S.deals.filter((d: any) => C.stage(S, d.stage).type === 'lost').length;
   const byProd = crm.c.PRODUCTS.map((p) => { const ds = S.deals.filter((d: any) => C.isOpen(S, d) && d.product === p); return { p, v: ds.reduce((a: number, d: any) => a + d.amount, 0), n: ds.length }; })
     .filter((x) => x.n).sort((a, b) => b.v - a.v);
@@ -103,6 +109,14 @@ export function ReportsPage() {
             <tbody>{lp.map((x: any) => (
               <tr key={x.l.id}><td className="t1">{x.l.name}</td><td className="num">{x.n}</td><td className="num">{x.ap}</td><td className="num">{Math.round((x.ap / x.n) * 100)}%</td><td className="num">{x.f}</td><td className="num">{C.short(x.v)}</td></tr>
             ))}</tbody>
+          </table>
+        </div>
+        <div className="tw"><div style={{ padding: '14px 16px 6px' }}><h2>Funded by source</h2><div className="t2">Every funding, grouped by where the deal came from</div></div>
+          <table className="stack">
+            <thead><tr><th>Source</th><th className="num">Fundings</th><th className="num">Merchants</th><th className="num">Funded</th><th className="num">Share</th><th className="num">Commission</th></tr></thead>
+            <tbody>{fsrc.length ? fsrc.map((x) => (
+              <tr key={x.s}><td className="t1">{x.s}</td><td className="num">{x.f}</td><td className="num">{x.m}</td><td className="num"><b>{C.money(x.v)}</b></td><td className="num">{Math.round((x.v / fTotal) * 100)}%</td><td className="num">{C.money(x.c)}</td></tr>
+            )) : <tr><td colSpan={6} className="empty">No fundings yet.</td></tr>}</tbody>
           </table>
         </div>
         <div className="tw"><div style={{ padding: '14px 16px 6px' }}><h2>Lead sources</h2></div>

@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useCrm } from '@/lib/crm/store';
 import { Av, DocBar, Loading, PageHead, StageBadge } from '@/components/crm/ui';
@@ -9,6 +10,7 @@ import * as C from '@/lib/crm/calc';
 // original action (data-act="doc"), which also moves complete files to Ready for Matching.
 export function DocumentsPage() {
   const crm = useCrm();
+  const pg = usePager();
   if (!crm) return <Loading />;
   const S = crm.S as any;
   const ds = S.deals.filter((d: any) => C.isOpen(S, d) && C.missing(S, d).length && C.sIdx(S, d.stage) >= C.sIdx(S, 'CON'))
@@ -21,7 +23,7 @@ export function DocumentsPage() {
         <table className="stack">
           <thead><tr><th>Deal</th><th>Stage</th><th>File</th><th>Still needed</th><th>Owner</th><th></th></tr></thead>
           <tbody>
-            {ds.length ? ds.map((d: any) => (
+            {ds.length ? pager(pg, ds).items.map((d: any) => (
               <tr key={d.id}>
                 <td><div className="t1">{d.business}</div><div className="t2">{d.id} · {d.contact.name}</div></td>
                 <td><StageBadge crm={crm} id={d.stage} /></td>
@@ -35,6 +37,7 @@ export function DocumentsPage() {
             )) : <tr><td colSpan={6} className="empty">Every open file is complete.</td></tr>}
           </tbody>
         </table>
+        {pager(pg, ds).bar}
       </div>
       <p className="note">Click a red item to mark it received.</p>
     </main>

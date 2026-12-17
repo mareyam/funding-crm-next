@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
@@ -38,6 +39,7 @@ export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; wi
 
 export function OffersPage() {
   const crm = useCrm();
+  const pg = usePager();
   const [month, setMonth] = useState('');
   if (!crm) return <Loading />;
   const S = crm.S as any;
@@ -59,10 +61,11 @@ export function OffersPage() {
         <table className="stack">
           <thead><tr><th>Deal</th><th>Lender</th><th className="num">Amount</th><th className="num">Factor</th><th className="num">Payback</th><th>Term</th><th className="num">Payment</th><th className="num">Commission</th><th>Status</th><th></th></tr></thead>
           <tbody>
-            {all.length ? all.map(({ d, o }: any) => <OfferRow key={d.id + o.id} crm={crm} d={d} o={o} withDeal />)
+            {all.length ? pager(pg, all).items.map(({ d, o }: any) => <OfferRow key={d.id + o.id} crm={crm} d={d} o={o} withDeal />)
               : <tr><td colSpan={10} className="empty">No offers yet.</td></tr>}
           </tbody>
         </table>
+        {pager(pg, all).bar}
       </div>
     </main>
   );

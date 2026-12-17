@@ -5,6 +5,17 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-17', title: 'Pages of 50, date filters on Deals, Funded by source',
+    before: 'Long lists showed every row at once (Nurture stopped at 400); Deals had only a Month filter; no funded-by-source view.',
+    what: [
+      'Lists show 50 rows a page (25 / 50 / 100 / All): Deals, Leads, Contacts, Offers, Submissions, Documents, Intake, Jotform, Lenders, Commissions, Run log, Dead letters, Nurture',
+      'Deals: date filter by Created date, Last activity or Funded date (From / To + quick ranges)',
+      'Reports: new "Funded by source" table (fundings, merchants, funded $, share, commission)',
+      'Commissions: Source column on each funding',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-17', title: 'Funding box easier to read + Version control page',
     before: 'Funding details were one long line of small grey text on green.',
     what: [

@@ -1,4 +1,5 @@
 'use client';
+import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
@@ -10,6 +11,7 @@ const STATUSES = ['New', 'Contacted', 'Qualified', 'Unqualified', 'Converted'];
 // Saving actions (new, edit, status, convert) run through the original action handlers via data-act.
 export function LeadsPage() {
   const crm = useCrm();
+  const pg = usePager();
   const [leadF, setLeadF] = useState('');
   if (!crm) return <Loading />;
   const { S, h } = crm;
@@ -33,7 +35,7 @@ export function LeadsPage() {
         <table className="stack">
           <thead><tr><th>Lead</th><th>Contact</th><th>Source</th><th>Product</th><th className="num">Requested</th><th>Status</th><th>Owner</th><th>Created</th><th></th></tr></thead>
           <tbody>
-            {rows.length ? rows.map((l: any) => (
+            {rows.length ? pager(pg, rows).items.map((l: any) => (
               <tr key={l.id}>
                 <td><div className="t1">{l.business}</div><div className="t2">{l.id} · {l.city}, {l.state}</div></td>
                 <td>{l.name}<div className="t2">{l.phone}</div></td>
@@ -60,6 +62,7 @@ export function LeadsPage() {
             )) : <tr><td colSpan={9} className="empty">No leads here.</td></tr>}
           </tbody>
         </table>
+        {pager(pg, rows).bar}
       </div>
     </main>
   );

@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -28,6 +29,7 @@ export function JotformPage() {
   const sb = useMemo(() => createClient(), []);
   const router = useRouter();
   const [rows, setRows] = useState<any[] | null>(null);
+  const pg = usePager();
   const [open, setOpen] = useState<string>('');
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
@@ -124,7 +126,7 @@ export function JotformPage() {
           <table className="tbl">
             <thead><tr><th>Time</th><th>Form</th><th>Business</th><th>Contact</th><th>Files</th><th>Status / best lenders</th><th /></tr></thead>
             <tbody>
-              {shown.map((r) => (
+              {pager(pg, shown).items.map((r) => (
                 <Fragment key={r.id}>
                   <tr onClick={() => (r.deal_id && deals[r.deal_id] ? router.push(`/deals/${deals[r.deal_id]}`) : setOpen(open === r.id ? '' : r.id))} style={{ cursor: 'pointer' }} title={r.deal_id && deals[r.deal_id] ? `Open ${deals[r.deal_id]}` : 'Show answers'}>
                     <td>{time(r.submitted_at)}{r.via === 'webhook' ? <span className="mute"> · live</span> : null}</td>
@@ -163,6 +165,7 @@ export function JotformPage() {
             </tbody>
           </table>
         )}
+      {pager(pg, shown).bar}
       </section>
     </main>
   );

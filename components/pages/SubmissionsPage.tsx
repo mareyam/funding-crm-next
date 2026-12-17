@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
@@ -12,6 +13,7 @@ const fdate = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 's
 
 export function SubmissionsPage() {
   const crm = useCrm();
+  const pg = usePager();
   const [subF, setSubF] = useState('');
   if (!crm) return <Loading />;
   const S = crm.S as any;
@@ -30,7 +32,7 @@ export function SubmissionsPage() {
         <table className="stack">
           <thead><tr><th>Deal</th><th>Lender</th><th>Sent</th><th>Waiting</th><th>Status</th><th>Note</th></tr></thead>
           <tbody>
-            {all.length ? all.map(({ d, s }: any) => (
+            {all.length ? pager(pg, all).items.map(({ d, s }: any) => (
               <tr key={d.id + s.id}>
                 <td><Link href={`/deals/${encodeURIComponent(d.id)}`} className="t1">{d.business}</Link><div className="t2">{d.id} · {C.money(d.amount)}</div></td>
                 <td>{lname(s.lender)}</td>
@@ -46,6 +48,7 @@ export function SubmissionsPage() {
             )) : <tr><td colSpan={6} className="empty">No submissions yet.</td></tr>}
           </tbody>
         </table>
+        {pager(pg, all).bar}
       </div>
     </main>
   );

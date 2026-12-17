@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useCrm } from '@/lib/crm/store';
 import { Loading, PageHead } from '@/components/crm/ui';
@@ -12,6 +13,7 @@ const EXAMPLES = ['When a new lead arrives, create a call task due today', 'When
 
 export function AutomationsPage() {
   const crm = useCrm();
+  const pg = usePager();
   if (!crm) return <Loading />;
   const S = crm.S as any;
   const builder = (
@@ -60,6 +62,7 @@ const wfName = (crm: any, id: string) => (crm.ui.wfDef(id) || { name: id }).name
 
 export function RunsPage() {
   const crm = useCrm();
+  const pg = usePager();
   if (!crm) return <Loading />;
   const S = crm.S as any, runF = crm.ui.getRunF();
   const rows = S.runs.filter((r: any) => !runF || r.status === runF);
@@ -75,11 +78,12 @@ export function RunsPage() {
         <table className="stack">
           <thead><tr><th>When</th><th>Workflow</th><th>Target</th><th>Result</th><th>Detail</th></tr></thead>
           <tbody>
-            {rows.length ? rows.map((r: any) => (
+            {rows.length ? pager(pg, rows).items.map((r: any) => (
               <tr key={r.id}><td className="t2">{crm.h.ago(r.t)}</td><td className="t1">{wfName(crm, r.wf)}</td><td>{r.target}</td><td><StBadge2 s={r.status} /></td><td className="t2">{r.detail}</td></tr>
             )) : <tr><td colSpan={5} className="empty">No runs.</td></tr>}
           </tbody>
         </table>
+        {pager(pg, rows).bar}
       </div>
     </main>
   );
@@ -87,6 +91,7 @@ export function RunsPage() {
 
 export function DeadLettersPage() {
   const crm = useCrm();
+  const pg = usePager();
   if (!crm) return <Loading />;
   const S = crm.S as any;
   const rows = S.runs.filter((r: any) => r.status === 'Failed');
@@ -97,7 +102,7 @@ export function DeadLettersPage() {
         <table className="stack">
           <thead><tr><th>When</th><th>Workflow</th><th>Target</th><th>Why it failed</th><th></th></tr></thead>
           <tbody>
-            {rows.length ? rows.map((r: any) => (
+            {rows.length ? pager(pg, rows).items.map((r: any) => (
               <tr key={r.id}>
                 <td className="t2">{crm.h.ago(r.t)}</td><td className="t1">{wfName(crm, r.wf)}</td><td>{r.target}</td>
                 <td style={{ color: 'var(--bad)' }}>{r.detail}</td>
@@ -106,6 +111,7 @@ export function DeadLettersPage() {
             )) : <tr><td colSpan={5} className="empty">No failed runs. All clear.</td></tr>}
           </tbody>
         </table>
+        {pager(pg, rows).bar}
       </div>
       {rows.some((r: any) => /Phone/.test(r.detail)) ? (
         <p className="note">Most failures here come from Phone and SMS not being connected. See <a href="#settings" data-act="set-go" data-v="integrations">Settings → Integrations</a>.</p>

@@ -1,4 +1,5 @@
 'use client';
+import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
@@ -20,6 +21,7 @@ function St({ s }: { s: string }) {
 // Intake: tabs, drop zone (original drag-drop + file picker handlers), review / file / create-deal actions.
 export function IntakePage() {
   const crm = useCrm();
+  const pg = usePager();
   const [tab, setTab] = useState('inbox');
   if (!crm) return <Loading />;
   const { S, h, c } = crm;
@@ -74,7 +76,7 @@ export function IntakePage() {
         <table className="stack">
           <thead><tr><th>From</th><th>Subject</th><th>Kind</th><th>Deal</th><th>Status</th><th>Received</th><th></th></tr></thead>
           <tbody>
-            {rows.length ? rows.map((i: Item) => {
+            {rows.length ? pager(pg, rows).items.map((i: Item) => {
               const d = i.deal && h.deal(i.deal);
               return (
                 <tr key={i.id}>
@@ -90,6 +92,7 @@ export function IntakePage() {
             }) : <tr><td colSpan={7} className="empty">Nothing here.</td></tr>}
           </tbody>
         </table>
+        {pager(pg, rows).bar}
       </div>
     </main>
   );

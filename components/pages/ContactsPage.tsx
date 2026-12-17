@@ -1,4 +1,5 @@
 'use client';
+import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
@@ -9,6 +10,7 @@ const TYPES = ['', 'Merchant', 'Lead', 'Lender', 'Referral partner', 'Accountant
 // Contacts: one directory built from deals, leads, lenders and saved contacts (original allContacts()).
 export function ContactsPage() {
   const crm = useCrm();
+  const pg = usePager();
   const [ctF, setCtF] = useState('');
   const [ctQ, setCtQ] = useState('');
   if (!crm) return <Loading />;
@@ -41,7 +43,7 @@ export function ContactsPage() {
         <table className="stack">
           <thead><tr><th>Name</th><th>Company</th><th>Type</th><th>Phone</th><th>Email</th><th>Last touch</th><th></th></tr></thead>
           <tbody>
-            {rows.length ? rows.map((r: any, i: number) => (
+            {rows.length ? pager(pg, rows).items.map((r: any, i: number) => (
               <tr key={(r.id || r.h || r.name) + i}>
                 <td className="t1">{r.name}</td>
                 <td>{r.co}</td>
@@ -59,6 +61,7 @@ export function ContactsPage() {
             )) : <tr><td colSpan={7} className="empty">No contacts match.</td></tr>}
           </tbody>
         </table>
+        {pager(pg, rows).bar}
       </div>
     </main>
   );

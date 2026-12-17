@@ -3,6 +3,7 @@
 // Nurture Sequence: merchants who had a funding offer but did not finish get a 14-day, 6-email follow-up.
 // Emails are written by Claude, checked and approved here, sent through Gmail only after you approve them (Day 1 at once, the rest on their days)
 // Replies are read and sorted automatically (server: lib/nurture/engine.ts).
+import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHead } from '@/components/crm/ui';
@@ -45,6 +46,7 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' }
   const ST = seq === 'statements', RN = seq === 'renewal';
   const inSeq = useCallback((m: any) => (m.sequence || 'offer') === seq && (!ST || !grp || m.segment === grp), [seq, ST, grp]);
   const [q, setQ] = useState('');
+  const pg = usePager();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string>('');
 
@@ -152,7 +154,7 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' }
               <th>Business</th><th>Contact / Email</th>{ST ? <><th>Group</th><th>From</th></> : <><th>{RN ? 'Lender' : 'Previous lender'}</th><th className="num">{RN ? 'Funded' : 'Previous offer'}</th></>}<th>Deal ID</th><th>Status</th><th>Next action</th>
             </tr></thead>
             <tbody>
-              {list.slice(0, 400).map((m) => (
+              {pager(pg, list).items.map((m) => (
                 <tr key={m.id} style={{ cursor: 'pointer', background: open === m.id ? 'var(--accsoft)' : undefined }} onClick={() => setOpen(m.id)}>
                   <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${m.business}`} checked={sel.has(m.id)} onChange={() => toggle(m.id)} /></td>
                   <td className="t1">{m.business}</td>
@@ -166,7 +168,7 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' }
               ))}
             </tbody>
           </table>
-          {list.length > 400 ? <p className="mute">Showing the first 400. Search or filter to see more.</p> : null}
+          {pager(pg, list).bar}
           {!list.length ? <p className="mute" style={{ padding: 12 }}>{(data.merchants || []).some(inSeq) ? 'No merchants match.' : RN ? 'No merchants yet. They are added by themselves when a funding reaches its renewal date, or press “Check for renewals”.' : `No merchants yet. Press “${ST ? 'Load the 8 groups' : 'Load from Sheets'}”.`}</p> : null}
         </div>
       </> : !err ? <div aria-busy="true">

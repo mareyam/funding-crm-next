@@ -1,4 +1,5 @@
 'use client';
+import { usePager, pager } from '@/components/crm/Pager';
 import { useEffect, useState } from 'react';
 import { SourceTags } from '@/components/crm/SourceTags';
 import * as C from '@/lib/crm/calc';
@@ -13,8 +14,23 @@ const QUICK: [string, string][] = [['today', 'Created today'], ['docs', 'Missing
 
 // Deals: list / board / funnel, owner-stage-product filters, search, quick filters, Owner/My view.
 // Rows and cards open the deal (data-go); board cards drag between stages (original drag handlers).
+const NYD = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
+const dayNY = (ms: number) => NYD.format(new Date(ms));
+// quick date ranges → [from, to] as YYYY-MM-DD (New York)
+function presetRange(k: string): [string, string] {
+  const now = Date.now(), t = dayNY(now), [y, m] = t.split('-').map(Number);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (k === 'today') return [t, t];
+  if (k === '7' || k === '30') return [dayNY(now - (+k - 1) * 864e5), t];
+  if (k === 'month') return [`${y}-${pad(m)}-01`, t];
+  if (k === 'lastmonth') { const ly = m === 1 ? y - 1 : y, lm = m === 1 ? 12 : m - 1; return [`${ly}-${pad(lm)}-01`, `${ly}-${pad(lm)}-${pad(new Date(ly, lm, 0).getDate())}`]; }
+  if (k === 'year') return [`${y}-01-01`, t];
+  return ['', ''];
+}
+
 export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initialMode?: Mode; initialProduct?: string }) {
   const crm = useCrm();
+  const pg = usePager();
   const mine = useMine();
   const session = useSession();
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -29,6 +45,9 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
   const [q, setQ] = useState('');
   const [quick, setQuick] = useState('');
   const [month, setMonth] = useState(sp.get('month') || '');
+  const [dateBy, setDateBy] = useState<'created' | 'activity' | 'funded'>('created');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   if (!crm) return <Loading />;
   const { S, h, c } = crm;
   const me = S.settings.user;
@@ -40,6 +59,11 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
   let rows: Deal[] = S.deals.filter((d: Deal) => (!ownerF || d.owner === ownerF) && (stageF ? d.stage === stageF : !C.isArchived(d)) && (!product || d.product === product) && C.inMonth(d, month));
   if (q) { const ql = q.toLowerCase(); rows = rows.filter(d => (d.business + ' ' + d.id + ' ' + d.contact.name + ' ' + d.industry + ' ' + d.city).toLowerCase().includes(ql)); }
   const now = Date.now();
+  // date filter: created date, last activity or funded date (New York days), From / To both optional
+  if (from || to) {
+    const inRange = (ms: number) => { if (!ms) return false; const k = dayNY(ms); return (!from || k >= from) && (!to || k <= to); };
+    rows = rows.filter(d => dateBy === 'created' ? inRange(d.created) : dateBy === 'activity' ? inRange(h.last(d)) : C.fundsOf(d).some((f: any) => inRange(f.date)));
+  }
   if (quick === 'today') rows = rows.filter(d => d.created >= h.startDay(now));
   if (quick === 'docs') rows = rows.filter(d => h.open(d) && h.missing(d).length);
   if (quick === 'stalled') rows = rows.filter(h.stalled);
@@ -78,6 +102,19 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
           <option value="">Month: all</option>
           {C.monthsOf(S).map((k: string) => <option key={k} value={k}>{C.monthLabel(k)}</option>)}
         </select>
+        <span className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <select aria-label="Date type" value={dateBy} onChange={e => setDateBy(e.target.value as any)}>
+            <option value="created">Created date</option><option value="activity">Last activity</option><option value="funded">Funded date</option>
+          </select>
+          <input type="date" aria-label="From date" title="From" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} />
+          <span className="mute">to</span>
+          <input type="date" aria-label="To date" title="To" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} />
+          <select aria-label="Date range" value="" onChange={e => { const [a, b] = presetRange(e.target.value); setFrom(a); setTo(b); }}>
+            <option value="">Quick range…</option><option value="today">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option>
+            <option value="month">This month</option><option value="lastmonth">Last month</option><option value="year">This year</option>
+          </select>
+          {from || to ? <button className="btn sm" onClick={() => { setFrom(''); setTo(''); }}>Clear dates</button> : null}
+        </span>
         <input placeholder="Search deals" value={q} onChange={e => setQ(e.target.value)} aria-label="Search deals" />
       </div>
       <div className="filters">
@@ -150,7 +187,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
         <table className="stack">
           <thead><tr><th>#</th><th>Deal</th><th>Stage</th><th>Paper</th><th>Product</th><th className="num">Amount</th><th>File</th><th className="num">Est. comm.</th><th>Owner</th><th>Last activity</th></tr></thead>
           <tbody>
-            {rows.length ? rows.map((d, i) => (
+            {rows.length ? pager(pg, rows).items.map((d, i) => (
               <tr key={d.id} className="lk" data-go={'deal-' + d.id}>
                 <td className="t2">{i + 1}</td>
                 <td><div className="t1">{d.business}{((d as any).tags || []).map((t: string) => <span key={t} style={{ background: 'var(--accent-soft, #e0ecff)', color: 'var(--accent, #2563eb)', padding: '1px 7px', borderRadius: 999, marginLeft: 4, fontSize: 11, fontWeight: 600 }}>{t}</span>)}<SourceTags d={d} /></div><div className="t2">{d.id} · {d.industry} · {[d.city, d.state].filter(Boolean).join(', ')}</div></td>
@@ -166,6 +203,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
             )) : <tr><td colSpan={10} className="empty">No deals match these filters.</td></tr>}
           </tbody>
         </table>
+        {pager(pg, rows).bar}
       </div>
       {session?.role === 'owner' ? <GmailBoard /> : null}
     </main>
