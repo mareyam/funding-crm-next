@@ -12,7 +12,7 @@ export const CHANGES: Change[] = [
       'Tab is cleared and rewritten in the December 2026 layout: one yellow row per deal, one row per lender; rep, contact and stage from the CRM when the deal is there',
       'Refreshes after every Gmail check, only when a new email arrived; CRM data is not changed',
     ],
-    commits: [],
+    commits: ['0f1a1bb'],
   },
   {
     date: '2026-12-17', title: 'Submissions show where each lender stands + Gmail updates the "temp sheet for claude" tab',
