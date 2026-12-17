@@ -203,3 +203,12 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 ::-webkit-scrollbar-thumb{background:#9aa4b2;border-radius:8px;border:2px solid transparent;background-clip:content-box}
 ::-webkit-scrollbar-thumb:hover{background:#6b7686;background-clip:content-box}
 ::-webkit-scrollbar-corner{background:transparent}
+
+/* Tables scroll inside their own box with the header row fixed (12/18); phones keep the normal page scroll */
+@media(min-width:601px){
+  .tw{max-height:calc(100vh - 150px);overflow:auto}
+  .tw thead th{position:sticky;top:0;z-index:3;box-shadow:0 1px 0 var(--line)}
+  .board{max-height:calc(100vh - 150px);overflow:auto;align-items:stretch}
+  .board .col h3{position:sticky;top:-10px;z-index:2;background:var(--soft);margin:-10px -10px 10px;padding:12px 14px 8px;border-radius:14px 14px 0 0;border-bottom:1px solid var(--line)}
+  .tw>.pgbar{position:sticky;bottom:0;left:0;z-index:3;background:var(--panel);border-top:1px solid var(--line);padding:10px 12px!important}
+}

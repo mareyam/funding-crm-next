@@ -20,7 +20,7 @@ export function pager<T>(pg: Pg, rows: T[]): { items: T[]; bar: ReactNode } {
   if (n <= 25) return { items, bar: null };
   const go = (np: number) => pg.set({ ...pg.st, p: Math.max(0, Math.min(np, pages - 1)), n });
   const bar = (
-    <div className="row" style={{ gap: 8, alignItems: 'center', justifyContent: 'flex-end', padding: '10px 4px', flexWrap: 'wrap' }}>
+    <div className="row pgbar" style={{ gap: 8, alignItems: 'center', justifyContent: 'flex-end', padding: '10px 4px', flexWrap: 'wrap' }}>
       <span className="mute" style={{ marginRight: 'auto' }}>Showing {n ? p * size + 1 : 0}–{Math.min(n, p * size + size)} of {n}</span>
       <label className="mute" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>Per page
         <select value={pg.st.size} onChange={(e) => pg.set({ p: 0, size: +e.target.value, n })} aria-label="Rows per page">

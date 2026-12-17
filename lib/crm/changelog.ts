@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-18', title: 'Tables and board scroll on their own, headers stay fixed',
+    before: 'Long tables (Deals, Leads, Submissions…) and the Deals board scrolled the whole page, so the column headers and stage names went off screen.',
+    what: ['Every table scrolls inside its own box (sideways and down) with the header row fixed at the top', 'Page buttons stay pinned at the bottom of the table', 'Deals board: scrolls inside its box with each stage name fixed at the top of its column', 'Phones keep the normal page scroll'],
+    commits: [],
+  },
+  {
     date: '2026-12-18', title: 'Lenders: 8 duplicates merged into the main names',
     before: 'Some lenders were in the list twice under different names (e.g. AVION and Avion Funding), so their submissions were split.',
     what: ['Avion Funding → AVION, LENDINI / QUICK FIX → LENDINI, GFE → GFE REVERSE, Fundamental → FUNDAMENTAL REVERSE, NEXI FINANCE → NEXI', '11 submissions and 2 offers moved to the main name; nothing deleted', 'AVION and NEXI switched to active', '121 → 116 lenders', 'Then (confirmed by Maryam): VELOCITY CASH → VELOCITY, MONTIUM/EPIC and Montium Advance (Epic desk) → EPIC ADVANCE; 4 more submissions moved; 116 → 113 lenders'],
