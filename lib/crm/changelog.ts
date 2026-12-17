@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-18', title: 'Tables and board use the full screen width',
+    before: 'Pages stopped at 1440px wide, so on big monitors the Deals table and board left an empty strip on the right.',
+    what: ['Any page with a table or board now stretches across the whole screen', 'Other pages (forms, settings) keep their normal width'],
+    commits: [],
+  },
+  {
     date: '2026-12-18', title: 'Tables and board scroll on their own, headers stay fixed',
     before: 'Long tables (Deals, Leads, Submissions…) and the Deals board scrolled the whole page, so the column headers and stage names went off screen.',
     what: ['Every table scrolls inside its own box (sideways and down) with the header row fixed at the top', 'Page buttons stay pinned at the bottom of the table', 'Deals board: scrolls inside its box with each stage name fixed at the top of its column', 'Phones keep the normal page scroll'],

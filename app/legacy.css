@@ -212,3 +212,6 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
   .board .col h3{position:sticky;top:-10px;z-index:2;background:var(--soft);margin:-10px -10px 10px;padding:12px 14px 8px;border-radius:14px 14px 0 0;border-bottom:1px solid var(--line)}
   .tw>.pgbar{position:sticky;bottom:0;left:0;z-index:3;background:var(--panel);border-top:1px solid var(--line);padding:10px 12px!important}
 }
+
+/* Pages with a table or board use the full screen width (wide monitors, 12/18) */
+.view:has(.tw),.view:has(.board){max-width:none}
