@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-18', title: 'Lender points editable on the Lenders page',
     before: 'Points were only in the lender form (Open), not in the lender list.',
     what: ['Lenders page: new Points column; owners type the new % and press Enter (or click away) to save', 'Each change is logged under Lender network → Guideline changes (old % → new %)', 'Other team members see points but cannot change them', 'The lender sheet sync never overwrites points'],
-    commits: [],
+    commits: ['ea9a97f'],
   },
   {
     date: '2026-12-18', title: 'Signed application + statements shown in the Gmail section and Contacts',
