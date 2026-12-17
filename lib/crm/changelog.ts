@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-18', title: 'Renewal tracking, application document check and Slack alerts',
     before: 'Renewal dates were only in the funding table; nothing checked whether an application came with 3 bank statements and a signed application; a second email with statements could replace the first ones; no Slack alerts.',
     what: ['Deal Overview: renewal date, days remaining and funder at the top of the Funding box', 'Home: "Upcoming renewals (next 30 days)" list', 'Every application email (Gmail or Jotform): Claude checks for 3 bank statements and 1 SIGNED application, updates the document checklist and shows exactly what is missing on the deal\'s Documents tab', 'Statements from later emails are added (next free slot), never replace earlier ones; a signed application is never replaced by an unsigned one', 'Slack: an alert goes out immediately for each application email that is still missing documents (deal name + exactly what is missing); stops once everything has arrived. Set up in Settings → Slack alerts'],
-    commits: [],
+    commits: ['ed06cfd'],
   },
   {
     date: '2026-12-18', title: 'Tables and board use the full screen width',
