@@ -5,6 +5,16 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-17', title: 'Submissions show where each lender stands + Gmail updates the "temp sheet for claude" tab',
+    before: 'Submissions showed one long note; nothing was written back to the submission sheet.',
+    what: [
+      'Submissions: deal stage now, lender, "Where it stands" (SUBMITTED / PORTAL …) and "Lender answer / decline reason" in their own columns',
+      'After every Gmail check (instant + hourly) the CRM rewrites ONLY the "temp sheet for claude" tab in the December layout: C lender, D status, E decline reason, F deal stage, G funded',
+      'Writes only when something changed; no other tab is touched',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-17', title: 'Lender criteria sheet auto-sync turned on',
     before: 'Lenders only changed when imported by hand.',
     what: [
