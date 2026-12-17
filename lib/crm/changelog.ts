@@ -5,6 +5,16 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-17', title: 'Submissions: Stage now + Status filters (pick several), date filters, roomier Sent column',
+    before: 'Only one status could be picked at a time; no stage or date filters; the Sent column was cramped.',
+    what: [
+      '"Stage now" chip row and "Status" chip row: click several in each, and use both together',
+      'Date filters for Sent and for "Where it stands" (last update date), plus Clear filters and a shown count',
+      'Sent column: date on one line, "Waiting N days" below, no wrapping; columns get even widths',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-17', title: 'Submissions: "Stage now" is its own plain column',
     before: 'The deal stage was a coloured badge under the business name.',
     what: ['New "Stage now" column next to Deal shows the current stage as plain text', 'Badge removed'],

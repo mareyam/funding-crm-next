@@ -11,42 +11,84 @@ import * as C from '@/lib/crm/calc';
 // Submissions (original submissions()). The status dropdown keeps the original action (data-act="sub-status").
 const SUB_ST = ['Submitted', 'In review', 'Approved', 'Declined'];
 const fdate = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const NYD = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
+const dayNY = (ms: number) => (ms ? NYD.format(new Date(ms)) : '');
+// newest MM-DD-YY date written in the "where it stands" / answer text, as YYYY-MM-DD; else the sent day
+const lastDay = (txt: string, sent: number) => {
+  const ds = [...String(txt || '').matchAll(/\b(\d{2})-(\d{2})-(\d{2})\b/g)].map((m) => `20${m[3]}-${m[1]}-${m[2]}`).sort();
+  return ds.length ? ds[ds.length - 1] : dayNY(sent);
+};
+const inRange = (k: string, from: string, to: string) => (!from || (!!k && k >= from)) && (!to || (!!k && k <= to));
+const toggle = (set: string[], v: string) => (set.includes(v) ? set.filter((x) => x !== v) : [...set, v]);
 
 export function SubmissionsPage() {
   const crm = useCrm();
   const pg = usePager();
-  const [subF, setSubF] = useState('');
+  const [stF, setStF] = useState<string[]>([]); // Stage now (several allowed)
+  const [subF, setSubF] = useState<string[]>([]); // Status (several allowed)
+  const [sent, setSent] = useState<[string, string]>(['', '']);
+  const [upd, setUpd] = useState<[string, string]>(['', '']);
   if (!crm) return <Loading />;
   const S = crm.S as any;
   const lname = (id: string) => (S.lenders.find((l: any) => l.id === id) || { name: 'Unknown lender' }).name;
-  const subs = S.deals.flatMap((d: any) => d.subs);
-  const all = S.deals.flatMap((d: any) => d.subs.map((s: any) => ({ d, s }))).filter((x: any) => !subF || x.s.status === subF).sort((a: any, b: any) => b.s.date - a.s.date);
+  const rows = S.deals.flatMap((d: any) => d.subs.map((s: any) => { const x = subColumns(s.status, s.note, s.date); return { d, s, x, up: lastDay(`${x.d}\n${x.e}`, s.date) }; }));
+  // dates first, then each chip row counts what the other filters leave
+  const dated = rows.filter((r: any) => inRange(dayNY(r.s.date), sent[0], sent[1]) && inRange(r.up, upd[0], upd[1]));
+  const byStage = (r: any) => !stF.length || stF.includes(r.d.stage);
+  const byStatus = (r: any) => !subF.length || subF.includes(r.s.status);
+  const all = dated.filter((r: any) => byStage(r) && byStatus(r)).sort((a: any, b: any) => b.s.date - a.s.date);
+  const stagesHere = [...new Set(rows.map((r: any) => r.d.stage))].sort((a: any, b: any) => C.sIdx(S, a) - C.sIdx(S, b)) as string[];
+  const any = stF.length || subF.length || sent[0] || sent[1] || upd[0] || upd[1];
+  const dateBox = (label: string, v: [string, string], set: (x: [string, string]) => void) => (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <span className="mute" style={{ fontSize: 13 }}>{label}</span>
+      <input type="date" className="inp" style={{ width: 150 }} value={v[0]} onChange={(e) => set([e.target.value, v[1]])} aria-label={label + ' from'} />
+      <span className="mute">to</span>
+      <input type="date" className="inp" style={{ width: 150 }} value={v[1]} onChange={(e) => set([v[0], e.target.value])} aria-label={label + ' to'} />
+    </span>
+  );
+  const lab = { minWidth: 90, fontSize: 13, fontWeight: 600 } as const;
   return (
     <main className="view">
       <PageHead crumb="Lending" title="Submissions" sub="Every file sent to a lender and where it stands." />
-      <div className="filters">
-        {['', ...SUB_ST].map((s) => (
-          <button key={s || 'all'} className={'chip' + (subF === s ? ' on' : '')} onClick={() => setSubF(s)}>{s || 'All'} · {subs.filter((x: any) => !s || x.status === s).length}</button>
+      <div className="filters" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+        <span style={lab}>Stage now</span>
+        <button className={'chip' + (!stF.length ? ' on' : '')} onClick={() => setStF([])}>All</button>
+        {stagesHere.map((k) => (
+          <button key={k} className={'chip' + (stF.includes(k) ? ' on' : '')} onClick={() => setStF(toggle(stF, k))}>{C.stage(S, k).name} · {dated.filter((r: any) => r.d.stage === k && byStatus(r)).length}</button>
         ))}
+      </div>
+      <div className="filters" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+        <span style={lab}>Status</span>
+        <button className={'chip' + (!subF.length ? ' on' : '')} onClick={() => setSubF([])}>All</button>
+        {SUB_ST.map((k) => (
+          <button key={k} className={'chip' + (subF.includes(k) ? ' on' : '')} onClick={() => setSubF(toggle(subF, k))}>{k} · {dated.filter((r: any) => r.s.status === k && byStage(r)).length}</button>
+        ))}
+      </div>
+      <div className="filters" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 18 }}>
+        {dateBox('Sent', sent, setSent)}
+        {dateBox('Where it stands (last update)', upd, setUpd)}
+        {any ? <button className="btn" onClick={() => { setStF([]); setSubF([]); setSent(['', '']); setUpd(['', '']); }}>Clear filters</button> : null}
+        <span className="mute" style={{ fontSize: 13 }}>{all.length} of {rows.length} shown</span>
       </div>
       <div className="tw">
         <table className="stack">
-          <thead><tr><th>Deal</th><th>Stage now</th><th>Lender</th><th>Sent</th><th>Status</th><th style={{ minWidth: 260 }}>Where it stands</th><th style={{ minWidth: 260 }}>Lender answer / decline reason</th></tr></thead>
+          <thead><tr><th style={{ minWidth: 200 }}>Deal</th><th style={{ minWidth: 120 }}>Stage now</th><th style={{ minWidth: 150 }}>Lender</th><th style={{ minWidth: 130 }}>Sent</th><th style={{ minWidth: 140 }}>Status</th><th style={{ minWidth: 260 }}>Where it stands</th><th style={{ minWidth: 260 }}>Lender answer / decline reason</th></tr></thead>
           <tbody>
-            {all.length ? pager(pg, all).items.map(({ d, s }: any) => (
+            {all.length ? pager(pg, all).items.map(({ d, s, x }: any) => (
               <tr key={d.id + s.id}>
                 <td><Link href={`/deals/${encodeURIComponent(d.id)}`} className="t1">{d.business}</Link><div className="t2">{d.id} · {C.money(d.amount)}</div></td>
                 <td>{C.stage(S, d.stage).name}</td>
                 <td><b>{lname(s.lender)}</b></td>
-                <td className="t2">{fdate(s.date)}{['Submitted', 'In review'].includes(s.status) ? <div>waiting {Math.floor((Date.now() - s.date) / C.DAY)} days</div> : null}</td>
+                <td style={{ whiteSpace: 'nowrap', fontSize: 13, lineHeight: 1.5 }}><div>{fdate(s.date)}</div>{['Submitted', 'In review'].includes(s.status) ? <div className="mute">Waiting {Math.floor((Date.now() - s.date) / C.DAY)} days</div> : null}</td>
                 <td>
                   <select key={s.status} className="inp" data-act="sub-status" data-id={d.id} data-s={s.id} aria-label="Status" defaultValue={s.status}>
                     {SUB_ST.map((o) => <option key={o} value={o}>{o}</option>)}
                   </select>
                 </td>
-                {(() => { const x = subColumns(s.status, s.note, s.date); return <><td style={{ fontSize: 13, lineHeight: 1.45 }}>{x.d}</td><td style={{ fontSize: 13, lineHeight: 1.45, color: s.status === 'Declined' ? 'var(--bad, #c0392b)' : undefined }}>{x.e || <span className="mute">No answer yet</span>}</td></>; })()}
+                {(() => <><td style={{ fontSize: 13, lineHeight: 1.45 }}>{x.d}</td><td style={{ fontSize: 13, lineHeight: 1.45, color: s.status === 'Declined' ? 'var(--bad, #c0392b)' : undefined }}>{x.e || <span className="mute">No answer yet</span>}</td></>)()}
               </tr>
-            )) : <tr><td colSpan={7} className="empty">No submissions yet.</td></tr>}
+            )) : <tr><td colSpan={7} className="empty">{rows.length ? 'No submissions match these filters.' : 'No submissions yet.'}</td></tr>}
           </tbody>
         </table>
         {pager(pg, all).bar}
