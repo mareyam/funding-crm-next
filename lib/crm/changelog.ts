@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-18', title: 'Visible scrollbars and more page buttons',
     before: 'Scrollbars were hidden (stage bar, filter chips, tabs), so mouse users could not scroll sideways; Tasks, Review, Lender fit, Version control and the deal History tab showed every row on one long page.',
     what: ['Thin scrollbars are always shown on every scrolling box (tables, stage bar, filter chips, board, menus)', 'Page buttons (25 / 50 / 100 / All) added to Tasks, Review, Lender fit, Version control and the deal History and Activity lists'],
-    commits: [],
+    commits: ['4c02ce7'],
   },
   {
     date: '2026-12-18', title: 'Gmail is the only source of lender statuses',
