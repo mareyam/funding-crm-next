@@ -47,16 +47,18 @@ export function matchLender(code: string, lenders: any[]): any | null {
 // Strip them to a core name and match only when exactly one CRM lender fits, so no duplicate lender is made.
 const LTAG = /\b(inactive|pause|paused|defaults?|till|until|sept|loc|day|funding|fundings|capital|group|financing|finance|financial|advance|merchant|partners|llc|inc|the)\b/g;
 const lcore = (n: string) => String(n || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/\d+/g, ' ').replace(LTAG, ' ').replace(/[^a-z]+/g, '');
-export function matchLenderLoose(name: string, lenders: any[]): any | null {
+/** One CRM lender, 'ambiguous' when several could be it (never guessed, never added), or null when none is close. */
+export function matchLenderLoose(name: string, lenders: any[]): any | 'ambiguous' | null {
   const k = lcore(name); if (k.length < 3) return null;
   const keys = lenders.map((l) => ({ l, ks: [l.name, l.sheet_name, ...(Array.isArray(l.extra?.aliases) ? l.extra.aliases : [])].filter(Boolean).map((x: string) => lcore(x)).filter((x: string) => x.length >= 3) }));
   const eq = keys.filter((x) => x.ks.includes(k));
   if (eq.length === 1) return eq[0].l;
-  if (eq.length > 1) return null;
+  if (eq.length > 1) return 'ambiguous';
   const pre = keys.filter((x) => x.ks.some((c: string) => (c.length >= 4 && k.startsWith(c)) || (k.length >= 4 && c.startsWith(k))));
-  return pre.length === 1 ? pre[0].l : null;
+  return pre.length === 1 ? pre[0].l : pre.length > 1 ? 'ambiguous' : null;
 }
-const ws1 = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+// compare text by letters and digits only, so spacing, bullets and line breaks never count as a change
+const ws1 = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 const fromSheetNote = (v: unknown) => /^(SUBMIT|CONTACTS|CONTRACTS \/ OTHER CONTACTS|RESTRICTED INDUSTRIES|NOTES)\n/.test(String(v ?? ''));
 
 const blank = (v: unknown) => v === null || v === undefined || v === '' || v === 0;
@@ -103,7 +105,13 @@ export async function runImport(sb: Sb, ws: string, memberId: string, src: Sourc
         ...(f.contact !== undefined ? { contact: f.contact } : {}), ...(f.email !== undefined ? { email: f.email } : {}), ...(f.phone !== undefined ? { phone: f.phone } : {}),
         ...(f.portal !== undefined ? { portal: f.portal } : {}), ...(f.notes !== undefined ? { notes: f.notes } : {}), ...(f.active !== undefined ? { active: f.active } : {}),
       };
-      const existing0 = lenderBy.get(r.name.toLowerCase()) ?? matchLender(r.name, lenders) ?? matchLenderLoose(r.name, lenders);
+      const loose = lenderBy.get(r.name.toLowerCase()) ?? matchLender(r.name, lenders) ?? matchLenderLoose(r.name, lenders);
+      if (loose === 'ambiguous') {
+        res.errors.push({ row: r.row, error: `"${r.name}" could be more than one CRM lender: not changed and not added. Give the CRM lender this exact name (or alias) to link it.` });
+        if (dry) res.plan!.push({ row: r.row, name: r.name, action: 'same', crm: 'unclear: skipped', changes: [] });
+        continue;
+      }
+      const existing0 = loose;
       // never write empty values; skip changes that are only spacing; notes typed in the CRM are kept
       // (sheet notes go in only when the CRM's notes are blank or came from the sheet before)
       const cols: any = {};
