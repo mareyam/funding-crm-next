@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-17', title: 'Submissions: "Stage now" is its own plain column',
     before: 'The deal stage was a coloured badge under the business name.',
     what: ['New "Stage now" column next to Deal shows the current stage as plain text', 'Badge removed'],
-    commits: [],
+    commits: ['2c34a91'],
   },
   {
     date: '2026-12-17', title: 'Inbox log moved to the "Temp sheets for claude" sheet, now the newest 100 emails',
