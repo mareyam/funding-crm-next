@@ -12,7 +12,7 @@ export const CHANGES: Change[] = [
       'After every Gmail check (instant + hourly) the CRM rewrites ONLY the "temp sheet for claude" tab in the December layout: C lender, D status, E decline reason, F deal stage, G funded',
       'Writes only when something changed; no other tab is touched',
     ],
-    commits: [],
+    commits: ['7f34a51'],
   },
   {
     date: '2026-12-17', title: 'Lender criteria sheet auto-sync turned on',
