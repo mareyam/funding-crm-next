@@ -96,8 +96,9 @@ tbody tr.lk{cursor:pointer}tbody tr.lk:hover td{background:var(--soft)}
 .vbars div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:12px;color:var(--mute);gap:4px}
 .vbars i{display:block;width:100%;max-width:56px;background:var(--acc);border-radius:6px 6px 0 0;min-height:2px}
 .vbars b{color:var(--ink);font-size:12px;white-space:nowrap}
-.stage{display:flex;gap:3px;margin:14px 0 16px;overflow-x:auto}
-.stage button{flex:1 0 86px;border:0;background:none;cursor:pointer;padding:0;text-align:left;font-size:11px;color:var(--mute)}
+.stage{display:flex;gap:3px;margin:14px 0 16px;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none}
+.stage::-webkit-scrollbar{display:none}
+.stage button{flex:1 0 auto;min-width:86px;white-space:nowrap;padding-right:10px!important;border:0;background:none;cursor:pointer;padding:0;text-align:left;font-size:11px;color:var(--mute)}
 .stage button i{display:block;height:6px;border-radius:4px;background:var(--line);margin-bottom:5px}
 .stage button.done i{background:var(--acc);opacity:.45}.stage button.cur i{background:var(--acc)}.stage button.cur{color:var(--ink);font-weight:600}
 .stage.won button i{background:var(--good)}.stage.lost button.cur i{background:var(--bad)}

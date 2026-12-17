@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-18', title: 'Deal page: stage bar on one line',
+    before: 'Long stage names (Application Received, Offer Not Accepted...) wrapped onto two lines, so the bar looked uneven.',
+    what: ['Every stage name stays on one line and the bars line up', 'If the stages do not fit, the bar scrolls sideways with no visible scrollbar'],
+    commits: [],
+  },
+  {
     date: '2026-12-18', title: 'Stopped CRM writes to the Temp inbox sheet',
     before: 'The CRM rewrote Sheet1 of "Temp sheets for claude" with the latest 100 inbox emails on every new email and hourly.',
     what: ['The CRM no longer writes that sheet (or any inbox sheet)', 'The scheduler "WEBOOK: update submission sheet with gmails" updates it instead', 'Gmail tracking of submission statuses inside the CRM keeps working'],
