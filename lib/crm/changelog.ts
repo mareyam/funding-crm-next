@@ -12,7 +12,7 @@ export const CHANGES: Change[] = [
       'Reads the newest 100 inbox emails (read only) and refreshes when a new email arrives',
       'SUBMISSION PAGE 2026 is no longer written by this',
     ],
-    commits: [],
+    commits: ['0f8c6f9'],
   },
   {
     date: '2026-12-17', title: '"temp sheet for claude" now built from the last 50 emails in Christine\'s inbox',
