@@ -5,7 +5,11 @@ import { workspaceToken } from '@/lib/google/server';
 import { getMails, listIds } from '@/lib/google/jotform';
 import { writeTabRows } from '@/lib/google/submissionSheet';
 
-// "temp sheet for claude" from the newest 50 emails in the connected inbox (Christine's), in the December-tab layout.
+// where the inbox log goes: the "Temp sheets for claude" spreadsheet, Sheet1 (user's choice 12/17). Only this tab is written.
+export const INBOX_SHEET = { id: '1J0MjRrgFgpQsljPLPYQxRe1I6umgU7_FumtRTVhh0LE', gid: 0, title: 'Sheet1 (Temp sheets for claude)' };
+const COUNT = 100;
+
+// "temp sheet for claude" from the newest 100 emails in the connected inbox (Christine's), in the December-tab layout.
 // Gmail is only READ; the CRM's data is not changed (deals are only looked up for contact, rep and stage).
 // Claude reads each email and says: which business, which lender, where it stands (D) and the lender's answer (E).
 const key = (x: string) => String(x || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(llc|l l c|inc|incorporated|corp|corporation|co|company|ltd|pc|pllc|the|dba)\b|[^a-z0-9]/g, '');
@@ -87,12 +91,12 @@ export async function buildInboxRows(sb: any, ws: string, count = 50) {
 export async function writeInboxSheet(sb: any, ws: string, opts: { dryRun?: boolean; force?: boolean } = {}) {
   const { token } = await workspaceToken(sb, ws);
   // nothing new in the inbox since the last write: skip (saves an AI call)
-  const top = (await listIds(token, 'in:inbox -in:chats', 50)).slice(0, 50).join(',');
+  const top = (await listIds(token, 'in:inbox -in:chats', COUNT)).slice(0, COUNT).join(',');
   const { data: st } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', 'inbox_sheet_out').maybeSingle();
   if (!opts.dryRun && !opts.force && (st?.config as any)?.top === top) return { skipped: 'no new email' };
-  const b = await buildInboxRows(sb, ws, 50);
+  const b = await buildInboxRows(sb, ws, COUNT);
   if (opts.dryRun) return { emails: b.emails, relevant: b.relevant, deals: b.deals, rows: b.rows.length, preview: b.rows.slice(0, 60) };
-  await writeTabRows(sb, ws, b.rows, b.dealRows);
+  await writeTabRows(sb, ws, b.rows, b.dealRows, INBOX_SHEET);
   await sb.from('integrations').upsert({ workspace_id: ws, key: 'inbox_sheet_out', connected: true, config: { top, at: new Date().toISOString(), rows: b.rows.length, deals: b.deals } }, { onConflict: 'workspace_id,key' });
   return { written: b.rows.length, emails: b.emails, relevant: b.relevant, deals: b.deals };
 }

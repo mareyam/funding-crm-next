@@ -90,12 +90,12 @@ export async function writeSubmissionSheet(sb: any, ws: string, opts: { force?: 
 }
 
 /** Clear the "temp sheet for claude" tab and write these rows in the December-tab look. Only that tab is touched. */
-export async function writeTabRows(sb: any, ws: string, rows: string[][], deals: { row: number }[]) {
+export async function writeTabRows(sb: any, ws: string, rows: string[][], deals: { row: number }[], target: { id: string; gid: number; title: string } = SUB_SHEET) {
   const { token } = await workspaceToken(sb, ws);
-  const base = `https://sheets.googleapis.com/v4/spreadsheets/${SUB_SHEET.id}`;
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${target.id}`;
   const meta = await call(token, `${base}?fields=sheets.properties(sheetId,title)`, 'GET');
-  const tab = (meta.sheets || []).map((s: any) => s.properties).find((p: any) => p.sheetId === SUB_SHEET.gid);
-  if (!tab) throw new Error(`The "${SUB_SHEET.title}" tab is missing; nothing written.`);
+  const tab = (meta.sheets || []).map((s: any) => s.properties).find((p: any) => p.sheetId === target.gid);
+  if (!tab) throw new Error(`The "${target.title}" tab is missing; nothing written.`);
   const range = encodeURIComponent(`'${String(tab.title).replace(/'/g, "''")}'`);
   await call(token, `${base}/values/${range}:clear`, 'POST', {});
   await call(token, `${base}/values/${range}?valueInputOption=RAW`, 'PUT', { values: rows });
