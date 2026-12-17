@@ -105,6 +105,13 @@ export function DealPage({ id }: { id: string }) {
                 <span><span className="mute">Commission </span><b style={{ fontSize: 17, color: 'var(--good)' }}>{C.money(C.commTotal(d))}</b></span>
               </span>
             </div>
+            {(() => { const r = C.renewalOf(d); return (
+              <div className="row" style={{ gap: 22, flexWrap: 'wrap', margin: '0 0 12px', padding: '10px 12px', background: 'var(--soft)', borderRadius: 10 }}>
+                <span><span className="mute">Renewal date </span><b style={{ fontSize: 16 }}>{r ? C.fdate(r.date) : 'Not set'}</b></span>
+                <span><span className="mute">Days remaining </span><b style={{ fontSize: 16, color: r && r.days <= 0 ? 'var(--good)' : r && r.days <= 30 ? '#f59e0b' : undefined }}>{!r ? '—' : r.days > 0 ? r.days + ' days' : r.days === 0 ? 'Today' : `Eligible now (${-r.days} days ago)`}</b></span>
+                <span><span className="mute">Funder </span><b style={{ fontSize: 16 }}>{r ? (lname(r.lender) === 'Unknown lender' && r.lender ? r.lender : lname(r.lender)) : '—'}</b></span>
+              </div>
+            ); })()}
             <div className="tw">
               <table className="stack" style={{ width: '100%', fontSize: 14 }}>
                 <thead><tr>
@@ -224,6 +231,12 @@ export function DealPage({ id }: { id: string }) {
   if (tab === 'documents') {
     body = (
       <div className="card">
+        {d.docCheck ? (
+          <div className={'alert ' + (d.docCheck.complete ? 'ok' : 'warn')} style={{ marginBottom: 12 }}>
+            <div><b>{d.docCheck.complete ? '✓ All application documents received' : 'Missing: ' + d.docCheck.missing.join('; ')}</b>
+              <div className="t2">Bank statements {d.docCheck.statements} of 3 · Signed application {d.docCheck.signedApp ? '✓' : '✗'} · Checked {C.fdate(Date.parse(d.docCheck.at))} from the email “{d.docCheck.lastEmail?.subject || ''}”{d.docCheck.alertedAt ? ` · Slack alert sent ${C.fdate(Date.parse(d.docCheck.alertedAt))}` : ''}</div></div>
+          </div>
+        ) : null}
         <div className="hd"><h2>Document checklist for {d.product}</h2>
           <span className="row"><DocBar crm={crm} d={d} /><button className="btn sm pri" data-act="ai-read" data-id={d.id}>✦ Read documents with Claude</button><a className="btn sm" href={`#up-${d.id}`}>Merchant upload page</a><button className="btn sm" data-act="up-copy" data-id={d.id}>Copy upload link</button></span>
         </div>

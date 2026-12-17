@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
 import { Av, Loading, Options, PageHead, StageBadge } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
+import { SlackCard } from '@/components/crm/SlackCard';
 
 // Settings (original settings(), settingsMain(), productsTab(), importTab(), modelTab(), trustTab()).
 // The open tab and the audit search belong to the original code (so "Settings → Integrations" links still land on
@@ -17,6 +18,7 @@ function Workspace({ crm }: { crm: any }) {
   const S = crm.S;
   return (
     <div className="grid g2">
+      {S.settings ? <SlackCard /> : null}
       <div className="card"><h2 style={{ marginBottom: 12 }}>Workspace</h2>
         <form id="wsform" key={S.settings.company + S.settings.user + S.settings.defPoints} className="fg">
           <label className="">Company name<input name="company" type="text" defaultValue={S.settings.company} /></label>

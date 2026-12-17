@@ -52,6 +52,15 @@ const lateStage = (S: State, d: Deal) => { const a = sIdx(S, 'ACC'); return a >=
 export const missing = (S: State, d: Deal) => need(S, d).filter((k) => !d.docs[k] && (!LATE_DOCS.includes(k) || lateStage(S, d)));
 // ---------- fundings: a deal can have several (e.g. two lenders on the same merchant) ----------
 export const fundsOf = (d: Deal): Funding[] => (d.fundings?.length ? d.fundings : d.funding ? [d.funding] : []);
+/** The deal's next renewal: the newest funding that has a renewal date (date, whole days left, the funder's lender id). */
+export const renewalOf = (d: Deal): { date: number; days: number; lender: string } | null => {
+  const f = fundsOf(d).filter((x: any) => x.renewalDate).sort((a: any, b: any) => (+b.date || 0) - (+a.date || 0))[0] as any;
+  if (!f) return null;
+  const date = Date.parse(String(f.renewalDate).slice(0, 10) + 'T12:00:00');
+  if (!Number.isFinite(date)) return null;
+  const t = new Date(); t.setHours(12, 0, 0, 0);
+  return { date, days: Math.round((date - t.getTime()) / 86400e3), lender: f.lender };
+};
 export const fundedTotal = (d: Deal) => fundsOf(d).reduce((a, f) => a + (+f.amount || 0), 0);
 export const commTotal = (d: Deal) => fundsOf(d).reduce((a, f) => a + (+f.commission || 0), 0);
 /** One row per funding, shaped like its deal so per-deal code keeps working: funding = this funding, owner = its rep. */

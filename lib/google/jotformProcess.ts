@@ -7,6 +7,7 @@ import { askJson, type Doc, type Img } from '@/lib/claude/server';
 import { BUCKET } from '@/lib/crm/bucket';
 import { fit, type Deal, type Lender } from '@/lib/crm/calc';
 import type { JotFile, JotMail } from './jotform';
+import { checkAndAlert } from '@/lib/alerts/docCheck';
 export type GetFile = (f: JotFile) => Promise<{ data: Buffer; mime: string } | { error: string }>;
 
 type Sb = SupabaseClient<any, any, any>;
@@ -30,12 +31,12 @@ function prompt(m: JotMail, files: string[]) {
 - Open positions = number of different MCA or loan lenders taking recurring daily or weekly debits. List each one.
 - FICO and time in business only if stated (application or credit report). Time in business in months, from the business start date to ${new Date().toISOString().slice(0, 10)}.
 - Use null for anything you cannot find. Do not guess.
-3) Say what each attached file is.
+3) Say what each attached file is. For an application, signed = true only if it carries the merchant's signature (handwritten, typed e-signature, or a completed DocuSign / Jotform / Adobe signature block); false if the signature line is blank; null if you cannot tell. For other files signed = null.
 industry must be one of: ${INDUSTRIES.join('; ')} (or null). product must be one of: ${PRODUCTS.join('; ')} (MCA if unclear). state is the 2-letter code.
 Answer with JSON only, in this shape:
 {"business_name":string|null,"contact_name":string|null,"contact_email":string|null,"contact_phone":string|null,"amount_requested":number|null,"product":string,"industry":string|null,"state":string|null,"city":string|null,"use_of_funds":string|null,
 "months":[{"month":"YYYY-MM","revenue":number,"deposit_count":number,"avg_daily_balance":number|null,"nsf":number,"negative_days":number}],"monthly_revenue":number|null,"avg_daily_balance":number|null,"deposits_per_month":number|null,"nsf":number|null,"fico":number|null,"time_in_business_months":number|null,"open_positions":number|null,"positions":[{"lender":string,"amount":number,"frequency":"daily"|"weekly"|"other"}],
-"documents":[{"file":string,"type":"application"|"bank_statement"|"drivers_license"|"voided_check"|"tax_return"|"other","month":"YYYY-MM"|null}],"red_flags":[string],"summary":string}
+"documents":[{"file":string,"type":"application"|"bank_statement"|"drivers_license"|"voided_check"|"tax_return"|"other","month":"YYYY-MM"|null,"signed":true|false|null}],"red_flags":[string],"summary":string}
 
 ATTACHED FILES: ${files.join(', ') || 'none'}
 
@@ -146,18 +147,33 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
 
   // store files; bank statements newest first as bs1..bs3
   const types = new Map<string, any>((Array.isArray(r?.documents) ? r.documents : []).map((d: any) => [String(d.file), d]));
-  const stmts = got.filter((f) => types.get(f.name)?.type === 'bank_statement').sort((a, b) => String(types.get(b.name)?.month || '').localeCompare(String(types.get(a.name)?.month || '')));
+  // what the deal already has: statements from earlier emails are kept (new ones take the next free slot bs1..bs4,
+  // the same month is never stored twice) and a signed application is never replaced by an unsigned one
+  const have = must(await sb.from('documents').select('doc_key, file_name, extracted').eq('deal_id', deal.id).eq('received', true), 'documents') as any[];
+  const haveBs = have.filter((x) => /^bs\d$/.test(x.doc_key));
+  const usedBs = new Set(haveBs.map((x) => x.doc_key));
+  const months = new Set(haveBs.map((x) => x.extracted?.month).filter(Boolean));
+  const names = new Set(haveBs.map((x) => x.file_name));
+  const oldApp = have.find((x) => x.doc_key === 'app');
   const keyOf = (f: { name: string }) => {
     const t = types.get(f.name)?.type;
-    if (t === 'bank_statement') { const i = stmts.indexOf(f as any); return i < 3 ? `bs${i + 1}` : null; }
+    if (t === 'bank_statement') {
+      const mo = types.get(f.name)?.month;
+      if ((mo && months.has(mo)) || names.has(f.name)) return null; // already on file
+      const slot = ['bs1', 'bs2', 'bs3', 'bs4'].find((k) => !usedBs.has(k));
+      if (!slot) return null;
+      usedBs.add(slot); if (mo) months.add(mo); names.add(f.name);
+      return slot;
+    }
     return ({ application: 'app', drivers_license: 'dl', voided_check: 'vc', tax_return: 'tax' } as any)[t] || null;
   };
   let stored = 0;
-  const already = fillOnly ? new Set((must(await sb.from('documents').select('doc_key').eq('deal_id', deal.id).eq('received', true), 'documents') as any[]).map((x) => x.doc_key)) : new Set<string>();
+  const already = fillOnly ? new Set(have.map((x) => x.doc_key)) : new Set<string>();
   for (const f of got) {
     const key = keyOf(f);
-    if (!key) continue;
-    if (already.has(key)) { res.fileErrors.push(`${f.name}: deal already has ${key}, kept the existing file`); continue; }
+    if (!key) { if (types.get(f.name)?.type === 'bank_statement') res.fileErrors.push(`${f.name}: statement already on file (or 4 already stored)`); continue; }
+    if (key === 'app' && oldApp && (oldApp.extracted?.signed === true || fillOnly) && types.get(f.name)?.signed !== true) { res.fileErrors.push(`${f.name}: kept the application already on file`); continue; }
+    if (already.has(key) && !(key === 'app' && types.get(f.name)?.signed === true && oldApp?.extracted?.signed !== true)) { res.fileErrors.push(`${f.name}: deal already has ${key}, kept the existing file`); continue; }
     const path = `${ws}/${deal.id}/${key}-${Date.now()}-${safe(f.name)}`;
     const up = await sb.storage.from(BUCKET).upload(path, f.data, { contentType: f.mime || 'application/octet-stream', upsert: false });
     if (up.error) { res.fileErrors.push(`${f.name}: ${up.error.message}`); continue; }
@@ -193,5 +209,7 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
         : 'No bank statements yet, so lenders are not matched. Matching runs when the statements come in.')
       + (ai.flags.length ? ` Red flags: ${ai.flags.join('; ')}.` : '') + (res.fileErrors.length ? ` Files not read: ${res.fileErrors.join('; ')}.` : ''),
     extra: { by: 'Claude', jotform: true } }, { onConflict: 'workspace_id,code' });
+  // documents check: 3 bank statements + 1 signed application; Slack alert while anything is missing
+  try { const ck = await checkAndAlert(sb, ws, deal.id, { id: m.id, subject: m.subject, from: m.from }); if (ck && !ck.complete) res.note = [res.note, `missing: ${ck.missing.join('; ')}`].filter(Boolean).join(' · '); } catch (e) { res.fileErrors.push(`documents check: ${(e as Error).message}`); }
   return res;
 }

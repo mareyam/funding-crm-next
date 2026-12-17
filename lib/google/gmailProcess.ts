@@ -5,6 +5,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { askJson } from '@/lib/claude/server';
 import { fileBytes, getMails, listIds, type JotMail } from './jotform';
+import { checkAndAlert } from '@/lib/alerts/docCheck';
 import { processJotform } from './jotformProcess';
 import { isAutoReply, isRegression } from './mapping';
 
@@ -123,6 +124,10 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
             ch.did.push(r.status === 'created' ? `new deal ${r.deal}` : `files read and filed (${r.files ?? 0})`);
             if (!deal) { const nd = must(await sb.from('deals').select('id, code, business, contact_email, stage, updated_at').eq('workspace_id', ws).eq('code', r.deal!).single(), 'deal') as any; deals.unshift(nd); deal = nd; }
           } else if (r.status === 'failed') out.errors.push(`${m.subject}: ${r.note || 'files not read'}`);
+          if (r.note?.includes('missing:')) ch.did.push(r.note.slice(r.note.indexOf('missing:')));
+        } else if (kind === 'application' && deal && !pdfs.length && !(c.automatic === true || isAutoReply(m.from, m.subject, m.text))) {
+          // an application email with no files at all: everything still missing is flagged (Slack alert)
+          try { const ck = await checkAndAlert(sb, ws, deal.id, { id: m.id, subject: m.subject, from: m.from }); if (ck && !ck.complete) ch.did.push(`missing: ${ck.missing.join('; ')}`); } catch (e) { out.errors.push(`documents check ${deal.code}: ${(e as Error).message}`); }
         }
 
         if (deal) {

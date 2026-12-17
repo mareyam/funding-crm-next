@@ -215,3 +215,5 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 
 /* Pages with a table or board use the full screen width (wide monitors, 12/18) */
 .view:has(.tw),.view:has(.board){max-width:none}
+
+.alert.ok{background:color-mix(in srgb,var(--good) 12%,transparent);border:1px solid color-mix(in srgb,var(--good) 35%,transparent)}

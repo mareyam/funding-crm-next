@@ -104,6 +104,29 @@ export function HomePage() {
             })}
           </div>
         </div>
+        {(() => {
+          const lname = (lid: string) => (S.lenders.find((l: any) => l.id === lid) || { name: lid || '—' }).name;
+          const ren = deals.map((d: Deal) => ({ d, r: C.renewalOf(d) })).filter((x: any) => x.r && x.r.days >= 0 && x.r.days <= 30).sort((a: any, b: any) => a.r.days - b.r.days);
+          return (
+            <div className="card">
+              <div className="hd"><h2>Upcoming renewals (next 30 days) <span className="mute" style={{ fontWeight: 500 }}>{ren.length}</span></h2><Link className="btn sm ghost" href="/nurture">Renewals →</Link></div>
+              {ren.length ? (
+                <div className="tw"><table className="stack" style={{ width: '100%' }}>
+                  <thead><tr><th>Deal</th><th>Renewal date</th><th className="num">Days remaining</th><th>Funder</th><th>Owner</th></tr></thead>
+                  <tbody>{ren.map(({ d, r }: any) => (
+                    <tr key={d.id}>
+                      <td><Link href={dealHref(d.id)} className="t1">{d.business}</Link><div className="t2">{d.id}</div></td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{C.fdate(r.date)}</td>
+                      <td className="num"><b style={{ color: r.days <= 7 ? '#f59e0b' : undefined }}>{r.days === 0 ? 'Today' : r.days + ' days'}</b></td>
+                      <td>{lname(r.lender)}</td>
+                      <td><Av crm={crm} id={d.owner} /></td>
+                    </tr>
+                  ))}</tbody>
+                </table></div>
+              ) : <p className="mute">No renewals in the next 30 days.</p>}
+            </div>
+          );
+        })()}
         <div className="grid">
           <div className="card">
             <div className="hd"><h2>Tasks</h2><button className="btn sm" data-act="new-task">+ Add</button></div>
