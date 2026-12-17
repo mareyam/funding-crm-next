@@ -167,7 +167,7 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' }
             </tbody>
           </table>
           {list.length > 400 ? <p className="mute">Showing the first 400. Search or filter to see more.</p> : null}
-          {!list.length ? <p className="mute" style={{ padding: 12 }}>{(data.merchants || []).some(inSeq) ? 'No merchants match.' : `No merchants yet. Press “${ST ? 'Load the 8 groups' : 'Load from Sheets'}”.`}</p> : null}
+          {!list.length ? <p className="mute" style={{ padding: 12 }}>{(data.merchants || []).some(inSeq) ? 'No merchants match.' : RN ? 'No merchants yet. They are added by themselves when a funding reaches its renewal date, or press “Check for renewals”.' : `No merchants yet. Press “${ST ? 'Load the 8 groups' : 'Load from Sheets'}”.`}</p> : null}
         </div>
       </> : !err ? <div aria-busy="true">
         <div className="loadbox"><span className="spinner lg" /><b>Loading merchants…</b><span className="mute">Reading the list, emails and replies</span></div>
