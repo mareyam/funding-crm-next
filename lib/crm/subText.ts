@@ -5,14 +5,20 @@
 const ANSWER = /^(DECLINED|DECLINE|INELIGIBLE|NOT ACCEPTED|NOT A FIT|NO PREQUALIFIED|NO OFFERS?|APPROVED|APPROVAL|OFFER|COUNTER|PASS(ED)?|WITHDRAWN|FUNDED|CONTRACT)/i;
 const ANSWER_WORDS = /\b(declin|ineligib|not (a )?fit|cannot (fund|approve)|pass(ed)? on|approv|offer|contract|funded)/i;
 const GMAIL = /^(\d{1,2}\/\d{1,2}\/\d{2})[^—]*— (.*?)( \(Gmail\))?$/;
+// older Gmail notes: "2026-12-11 declined: Hello, thank you… (Gmail)"
+const KIND = /^(\d{4})-(\d{2})-(\d{2}) ([a-z][a-z ]{1,24}): (.*?)( \(Gmail\))?$/i;
+const ANSWER_KIND = /^(declined|approved|offer|funded|contract|ineligible|counter)/i;
+const short = (t: string, n = 260) => { const x = t.replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n - 1) + '…' : x; };
 
 export function subColumns(status: string, note: string, sentAt?: number): { d: string; e: string } {
   const parts: { t: string; answer: boolean }[] = [];
   for (const line of String(note || '').split('\n').map((x) => x.trim()).filter(Boolean)) {
     const g = line.match(GMAIL);
-    if (g) { const t = `${g[1].replace(/\//g, '-')} — ${g[2]}`; parts.push({ t, answer: ANSWER_WORDS.test(g[2]) }); continue; }
+    if (g) { const t = short(`${g[1].replace(/\//g, '-')} — ${g[2]}`); parts.push({ t, answer: ANSWER_WORDS.test(g[2]) }); continue; }
+    const k = line.match(KIND);
+    if (k) { parts.push({ t: short(`${k[4].toUpperCase()} ${k[2]}-${k[3]}-${k[1].slice(2)} — ${k[5]}`), answer: ANSWER_KIND.test(k[4]) }); continue; }
     // sheet notes join the two cells with " — " before an ALL-CAPS status word
-    for (const p of line.split(/ — (?=[A-Z][A-Z ]{3,}\b)/).map((x) => x.trim()).filter(Boolean)) parts.push({ t: p, answer: ANSWER.test(p) });
+    for (const p of line.split(/ — (?=[A-Z][A-Z ]{3,}\b)/).map((x) => x.trim()).filter(Boolean)) parts.push({ t: short(p), answer: ANSWER.test(p) });
   }
   const last = <T,>(a: T[]) => a[a.length - 1];
   const sent = parts.filter((p) => !p.answer), ans = parts.filter((p) => p.answer);

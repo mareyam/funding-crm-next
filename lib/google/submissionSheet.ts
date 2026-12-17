@@ -46,7 +46,10 @@ export async function buildSubmissionRows(sb: any, ws: string, now = Date.now())
   ];
   const dealRows: { row: number }[] = [];
   for (const d of order) {
-    const ss = (byDeal.get(d.id) || []).sort((a: any, b: any) => (a.extra?.pos ?? 0) - (b.extra?.pos ?? 0) || Date.parse(a.submitted_at) - Date.parse(b.submitted_at));
+    // one row per lender: when a file went to the same lender again, the newest line is shown
+    const newest = new Map<string, any>();
+    for (const s of byDeal.get(d.id) || []) { const p = newest.get(s.lender_id); if (!p || Date.parse(s.submitted_at) >= Date.parse(p.submitted_at)) newest.set(s.lender_id, s); }
+    const ss = [...newest.values()].sort((a: any, b: any) => (a.extra?.pos ?? 0) - (b.extra?.pos ?? 0) || Date.parse(a.submitted_at) - Date.parse(b.submitted_at));
     const f = (funds || []).filter((x: any) => x.deal_id === d.id);
     const funded = f.map((x: any) => `${money(+x.amount)} ${String(L.get(x.lender_id) || '').toUpperCase()} ${mdy(Date.parse(x.funded_at))}`.trim()).join('\n');
     dealRows.push({ row: rows.length });
