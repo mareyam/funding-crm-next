@@ -12,7 +12,7 @@ export const CHANGES: Change[] = [
       'Totals at the top: funded, number of fundings, commission',
       'New sidebar item "Version control" (this page): every change, in short, with its GitHub link',
     ],
-    commits: [],
+    commits: ['c123911'],
   },
   {
     date: '2026-12-17', title: 'Edit fundings, funder + rep, Renewal follow-up, renewal alerts',
