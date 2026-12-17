@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-18', title: 'Tables and board use the full screen width',
     before: 'Pages stopped at 1440px wide, so on big monitors the Deals table and board left an empty strip on the right.',
     what: ['Any page with a table or board now stretches across the whole screen', 'Other pages (forms, settings) keep their normal width'],
-    commits: [],
+    commits: ['b97d076'],
   },
   {
     date: '2026-12-18', title: 'Tables and board scroll on their own, headers stay fixed',
