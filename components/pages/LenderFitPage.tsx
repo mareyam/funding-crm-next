@@ -1,6 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
+import { pager, usePager } from '@/components/crm/Pager';
 import { useSearchParams } from 'next/navigation';
 import { useCrm } from '@/lib/crm/store';
 import { Loading, PageHead, StageBadge } from '@/components/crm/ui';
@@ -12,6 +13,7 @@ import { MatchTable } from '@/components/crm/MatchTable';
 export function LenderFitPage() {
   const crm = useCrm();
   const params = useSearchParams();
+  const pg = usePager();
   if (!crm) return <Loading />;
   const S = crm.S as any, h = crm.h;
   const d = params.get('deal') ? S.deals.find((x: any) => x.id === params.get('deal')) : null;
@@ -35,7 +37,7 @@ export function LenderFitPage() {
         <table className="stack">
           <thead><tr><th>Application</th><th>Stage</th><th>Product</th><th className="num">Amount</th><th className="num">Eligible</th><th className="num">Close</th><th className="num">Needs info</th><th>Submitted</th><th></th></tr></thead>
           <tbody>
-            {cand.map((x: any) => {
+            {pager(pg, cand).items.map((x: any) => {
               const m = C.matches(S, x), el = m.filter((y) => y.f.ok).length, cl = m.filter((y) => !y.f.ok && y.f.score >= 75).length;
               return (
                 <tr key={x.id}>
@@ -53,6 +55,7 @@ export function LenderFitPage() {
             })}
           </tbody>
         </table>
+        {pager(pg, cand).bar}
       </div>
     </main>
   );

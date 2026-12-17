@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-18', title: 'Visible scrollbars and more page buttons',
+    before: 'Scrollbars were hidden (stage bar, filter chips, tabs), so mouse users could not scroll sideways; Tasks, Review, Lender fit, Version control and the deal History tab showed every row on one long page.',
+    what: ['Thin scrollbars are always shown on every scrolling box (tables, stage bar, filter chips, board, menus)', 'Page buttons (25 / 50 / 100 / All) added to Tasks, Review, Lender fit, Version control and the deal History and Activity lists'],
+    commits: [],
+  },
+  {
     date: '2026-12-18', title: 'Gmail is the only source of lender statuses',
     before: 'Submission statuses came from three places: Gmail, the SUBMISSION PAGE 2026 sheet import, and manual edits, with no way to tell which.',
     what: ['Lender emails are read from info@allstatefundpros.com (new emails within 1-2 minutes, plus an hourly catch-up)', 'SUBMISSION PAGE 2026 and other submission sheets are no longer imported or watched; only the lender criteria sheet is read', 'Each status shows a tag: green "✓ Gmail" (confirmed by the lender email, with the email saved), amber "Sheet" or grey "Manual"', 'Our own emails to a lender add "✓ Sent [date]" as proof the file went out', 'Owner-only audit (/api/crm/status-audit) lists statuses not confirmed by Gmail and checks the Google connections; it changes nothing'],

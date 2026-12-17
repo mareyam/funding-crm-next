@@ -1,6 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
+import { pager, usePager } from '@/components/crm/Pager';
 import { useCallback, useEffect, useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
 import { Loading, PageHead } from '@/components/crm/ui';
@@ -24,6 +25,7 @@ function detail(s: any, crm: any) {
 export function ReviewPage() {
   const crm = useCrm();
   const [list, setList] = useState<any[] | null>(null);
+  const pg = usePager();
   const [owner, setOwner] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
@@ -71,7 +73,7 @@ export function ReviewPage() {
           <table className="stack">
             <thead><tr><th>Suggestion</th><th>For</th><th>From the email</th><th></th></tr></thead>
             <tbody>
-              {list.length ? list.map((s) => (
+              {list.length ? pager(pg, list).items.map((s) => (
                 <tr key={s.id}>
                   <td><div className="t1">{KIND[s.kind] || s.kind}: {s.summary}</div><div className="t2">{detail(s, crm)}</div></td>
                   <td>{s.deal ? <Link href={`/deals/${s.deal.code}`}>{s.deal.business}<div className="t2">{s.deal.code}</div></Link> : s.lead ? <span>{s.lead.business}<div className="t2">{s.lead.code}</div></span> : <span className="t2">New</span>}</td>
@@ -84,6 +86,7 @@ export function ReviewPage() {
               )) : <tr><td colSpan={4} className="t2">No suggestions waiting.{owner ? ' Use “Check new emails” after Gmail has synced.' : ''}</td></tr>}
             </tbody>
           </table>
+          {pager(pg, list).bar}
         </div>
       )}
     </main>

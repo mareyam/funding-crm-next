@@ -1,6 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from 'next/link';
+import { pager, usePager } from '@/components/crm/Pager';
 import { SentProof, SourceTag } from '@/components/crm/SourceTag';
 import { useEffect } from 'react';
 import { useCrm, type Crm } from '@/lib/crm/store';
@@ -50,6 +51,7 @@ const TabBtn = ({ k, cur, l, c }: { k: string; cur: string; l: string; c?: numbe
 export function DealPage({ id }: { id: string }) {
   const crm = useCrm();
   const session = useSession();
+  const pgH = usePager(), pgA = usePager();
   const owner = session?.role === 'owner'; // owners may edit a funding by hand (the database checks it too)
   // Same tab title as the original: the business name.
   const title = crm ? (crm.S.deals.find((x: any) => x.id === id)?.business || 'Deal') + ' · ' + crm.S.settings.company : '';
@@ -318,7 +320,7 @@ export function DealPage({ id }: { id: string }) {
           {ch.length ? null : <p className="mute" style={{ padding: '0 16px 16px' }}>No changes recorded for this filter.</p>}
           <table className="stack">
             <thead><tr><th>When</th><th>Type</th><th>Change</th><th>By</th></tr></thead>
-            <tbody>{ch.map((a: any, i: number) => (
+            <tbody>{pager(pgH, ch).items.map((a: any, i: number) => (
               <tr key={i}>
                 <td className="t2" style={{ whiteSpace: 'nowrap' }}>{C.fdate(a.t)}<div>{new Date(a.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</div></td>
                 <td><span className="badge">{a.type}</span></td>
@@ -327,6 +329,7 @@ export function DealPage({ id }: { id: string }) {
               </tr>
             ))}</tbody>
           </table>
+          {pager(pgH, ch).bar}
         </div>
         <div className="card"><h2 style={{ marginBottom: 10 }}>Time in each stage</h2>
           <div className="list">{marks.map((mk, i) => {
@@ -346,7 +349,8 @@ export function DealPage({ id }: { id: string }) {
           <input name="text" className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="What happened?" aria-label="Activity" required />
           <button className="btn pri">Log</button>
         </form>
-        <div className="tl">{d.act.map((a: any, i: number) => <ActRow key={i} crm={crm} a={a} />)}</div>
+        <div className="tl">{pager(pgA, d.act).items.map((a: any, i: number) => <ActRow key={i} crm={crm} a={a} />)}</div>
+        {pager(pgA, d.act).bar}
       </div>
     );
   }

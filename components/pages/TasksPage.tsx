@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { pager, usePager } from '@/components/crm/Pager';
 import { useCrm, type Task } from '@/lib/crm/store';
 import { Loading, PageHead, TaskRow } from '@/components/crm/ui';
 
@@ -9,6 +10,7 @@ const FILTERS: [string, string][] = [['open', 'All open'], ['overdue', 'Overdue'
 export function TasksPage() {
   const crm = useCrm();
   const [taskF, setTaskF] = useState('open');
+  const pg = usePager();
   if (!crm) return <Loading />;
   const { S, h, c } = crm;
   const today = h.startDay(Date.now());
@@ -29,7 +31,7 @@ export function TasksPage() {
           <button key={k} className={'chip' + (taskF === k ? ' on' : '')} onClick={() => setTaskF(k)}>{l} · {S.tasks.filter(groups[k]).length}</button>
         ))}
       </div>
-      <div className="card list">{rows.length ? rows.map((t: Task) => <TaskRow key={t.id} crm={crm} t={t} />) : <p className="empty">Nothing here.</p>}</div>
+      {(() => { const pp = pager(pg, rows); return <><div className="card list">{rows.length ? pp.items.map((t: Task) => <TaskRow key={t.id} crm={crm} t={t} />) : <p className="empty">Nothing here.</p>}</div>{pp.bar}</>; })()}
     </main>
   );
 }

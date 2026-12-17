@@ -96,8 +96,7 @@ tbody tr.lk{cursor:pointer}tbody tr.lk:hover td{background:var(--soft)}
 .vbars div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:12px;color:var(--mute);gap:4px}
 .vbars i{display:block;width:100%;max-width:56px;background:var(--acc);border-radius:6px 6px 0 0;min-height:2px}
 .vbars b{color:var(--ink);font-size:12px;white-space:nowrap}
-.stage{display:flex;gap:3px;margin:14px 0 16px;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none}
-.stage::-webkit-scrollbar{display:none}
+.stage{display:flex;gap:3px;margin:14px 0 16px;overflow-x:auto;padding-bottom:4px}
 .stage button{flex:1 0 auto;min-width:86px;white-space:nowrap;padding-right:10px!important;border:0;background:none;cursor:pointer;padding:0;text-align:left;font-size:11px;color:var(--mute)}
 .stage button i{display:block;height:6px;border-radius:4px;background:var(--line);margin-bottom:5px}
 .stage button.done i{background:var(--acc);opacity:.45}.stage button.cur i{background:var(--acc)}.stage button.cur{color:var(--ink);font-weight:600}
@@ -183,7 +182,7 @@ dl.kv dt{color:var(--mute);font-size:12px;font-weight:600;text-transform:upperca
 @media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.side{display:none}.mobnav{display:flex;gap:4px;overflow-x:auto;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--side)}
 .mobnav a{flex:none;padding:6px 10px;border-radius:999px;font-weight:600;font-size:13px}.mobnav a.on{background:var(--accsoft);color:var(--acc)}
 .view{padding:16px 12px 60px}.top{padding:8px 12px}.g2{grid-template-columns:minmax(0,1fr)}.fin{grid-template-columns:repeat(2,minmax(0,1fr))}.brief ul{grid-template-columns:minmax(0,1fr)}.me span{display:none}}
-@media(max-width:600px){.seg{display:flex;max-width:100%;overflow-x:auto;scrollbar-width:none}.seg button{white-space:nowrap;flex:0 0 auto}.card>.hd{flex-direction:column;align-items:flex-start}.card>.hd .row{flex-wrap:wrap}.mbox table.stack td,.mbox table.stack th{font-size:12px}.g4{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fg{grid-template-columns:minmax(0,1fr)}dl.kv{grid-template-columns:minmax(0,1fr)}dl.kv dt{padding-top:6px}
+@media(max-width:600px){.seg{display:flex;max-width:100%;overflow-x:auto}.seg button{white-space:nowrap;flex:0 0 auto}.card>.hd{flex-direction:column;align-items:flex-start}.card>.hd .row{flex-wrap:wrap}.mbox table.stack td,.mbox table.stack th{font-size:12px}.g4{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fg{grid-template-columns:minmax(0,1fr)}dl.kv{grid-template-columns:minmax(0,1fr)}dl.kv dt{padding-top:6px}
 table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:calc(8em + 12px);text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-size:12px}.stack td:empty{display:none}.hbar{grid-template-columns:100px minmax(0,1fr) 70px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
@@ -195,4 +194,12 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 .skel { border-radius: 8px; background: linear-gradient(90deg, var(--line) 0%, var(--panel) 50%, var(--line) 100%); background-size: 800px 100%; animation: crmshimmer 1.2s linear infinite; }
 .loadbox { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 28px 0; color: var(--mute, #8a8f98); }
 
-.noscroll{scrollbar-width:none;-ms-overflow-style:none}.noscroll::-webkit-scrollbar{display:none}
+.noscroll{padding-bottom:4px}
+
+/* Scrollbars always visible (mouse + trackpad users, 12/18): thin bars on every scrolling box */
+*{scrollbar-width:thin;scrollbar-color:#9aa4b2 transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#9aa4b2;border-radius:8px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:#6b7686;background-clip:content-box}
+::-webkit-scrollbar-corner{background:transparent}
