@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'AI only on "Process with AI"; no more "Reload to see" pop-ups',
+    before: 'The AI started by itself after uploads, on the deal page and every 15 minutes. Pop-ups kept saying "Reload to see".',
+    what: ['The AI runs only when someone presses "✦ Process with AI" on the deal\'s Documents tab (it shows "⏳ Processing by AI…" and then what was filled in)', 'Nothing starts by itself: not after uploads, not on opening a deal, not on the 15-minute check', 'Both "Reload to see" pop-ups are gone; the page refreshes itself quietly when you pause for 45 seconds', 'New Jotform / Gmail applications are still read as they arrive (unchanged)'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'AI reads only new files, never existing data',
     before: 'Opening an older deal with unread files would start the AI on those old files.',
     what: ['Only files added from Dec 18, 2026 (2:20 PM New York) on are read automatically; older files say "Added before AI reading (not read)"', 'The 15-minute check also skips older files and deals (already paused)', 'Old files are only read if someone clicks "Read documents with Claude"'],

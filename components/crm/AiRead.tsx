@@ -1,6 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 // Claude reading a deal's stored files. One shared status per deal (so the upload page, the deal page and the
 // engine never start two reads), a banner while it runs, and after it finishes the page reloads and shows
@@ -31,15 +31,12 @@ export function useAiRead(id: string): St | undefined {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => ST[id], () => undefined);
 }
 
-// Only NEW files start the AI by themselves (user, 12/19): files stored before this time are never read automatically.
-// They can still be read on purpose with the "Read documents with Claude" button.
-const NEW_FROM = Date.parse('2026-12-18T19:20:00Z');
-const unread = (d: any) => Object.values(d.blobs || {}).filter((b: any) => !b.ai && (b.t || 0) >= NEW_FROM && /pdf|image/i.test((b.type || '') + (b.name || ''))).length;
+// The AI only runs when someone presses "Process with AI" (user, 12/19): nothing starts by itself on this page.
+const unread = (d: any) => Object.values(d.blobs || {}).filter((b: any) => !b.ai && /pdf|image/i.test((b.type || '') + (b.name || ''))).length;
 
 /** On the deal page: starts the read by itself when a stored file has not been read, and shows the status. */
 export function AiReadBanner({ d, h }: { d: any; h: any }) {
   const st = useAiRead(d.id), n = unread(d);
-  useEffect(() => { if (n && !st) startAiRead(d.id, !!d.ai?.at); }, [d.id, n, st, d.ai?.at]);
   const doneRaw = typeof window !== 'undefined' ? sessionStorage.getItem(DONE_KEY(d.id)) : null;
   const done = doneRaw ? JSON.parse(doneRaw) : null;
   const fresh = done && Date.now() - done.at < 10 * 60_000;
@@ -75,5 +72,13 @@ export function AiFileLabel({ d, k }: { d: any; k: string }) {
   if (b.ai) return <div style={{ color: '#22c55e', fontWeight: 700, fontSize: 12, marginTop: 2 }}>✓ Processed by AI{k === 'app' && b.ai.signed === true ? ' · signed' : k === 'app' && b.ai.signed === false ? ' · NOT signed' : ''}</div>;
   if (st?.state === 'running') return <div style={{ color: '#f59e0b', fontWeight: 700, fontSize: 12, marginTop: 2 }}>⏳ Processing by AI…</div>;
   if (st?.state === 'error') return <div style={{ color: '#ef4444', fontWeight: 700, fontSize: 12, marginTop: 2 }}>AI read failed — use Try again above</div>;
-  return <div className="t2" style={{ fontWeight: 600 }}>{(b.t || 0) >= NEW_FROM ? 'Not read by AI yet' : 'Added before AI reading (not read)'}</div>;
+  return <div className="t2" style={{ fontWeight: 600 }}>Not processed by AI — press Process with AI</div>;
+}
+
+/** The only way to start the AI on a deal's files. */
+export function AiProcessButton({ d }: { d: any }) {
+  const st = useAiRead(d.id), files = Object.keys(d.blobs || {}).length;
+  return (
+    <button className="btn sm pri" disabled={st?.state === 'running' || !files} title={files ? '' : 'Attach files first'}
+      onClick={() => startAiRead(d.id, false)}>{st?.state === 'running' ? '⏳ Processing by AI…' : '✦ Process with AI'}</button>);
 }

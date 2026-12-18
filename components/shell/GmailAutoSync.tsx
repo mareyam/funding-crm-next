@@ -39,7 +39,7 @@ export function GmailAutoSync() {
   const deals = [...new Set(fresh.map((c) => c.deal).filter(Boolean))];
   return (
     <div style={{ position: 'fixed', left: 16, bottom: 16, zIndex: 50, maxWidth: 420, fontSize: 13 }}>
-      {fresh.length && !hide ? (
+      {false && fresh.length && !hide ? ( /* "Gmail updated… Reload to see" pop-up removed (user, 12/19); the page refreshes itself when you pause */
         <div className="card" style={{ padding: '10px 12px', marginBottom: 6, boxShadow: '0 4px 16px rgb(0 0 0/.25)' }}>
           <b>Gmail updated {deals.length} deal{deals.length === 1 ? '' : 's'}</b>
           <div className="mute" style={{ margin: '4px 0 8px', maxHeight: 120, overflow: 'auto' }}>

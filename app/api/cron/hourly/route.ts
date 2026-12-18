@@ -34,7 +34,8 @@ export async function GET(req: Request) {
     if (Date.now() - t0 < 250_000) { try { const { token } = await workspaceToken(sb, ws); r.stips = await stipFollowup(sb, ws, token); } catch (e) { r.stips = { error: (e as Error).message }; } }
     else r.stips = { waiting: 'next run (out of time)' };
     // files Claude has not read yet / deals with no underwriting verdict (2 per run)
-    if (Date.now() - t0 < 200_000) { try { const { data: o } = await sb.from('members').select('id').eq('workspace_id', ws).eq('role', 'owner').eq('active', true).limit(1).maybeSingle(); r.readDocs = o ? await unreadDocsJob(sb, ws, o.id) : { error: 'no owner' }; } catch (e) { r.readDocs = { error: (e as Error).message }; } }
+    // OFF (user, 12/19): the AI only runs when someone presses Process with AI
+    if (false as boolean) { try { const { data: o } = await sb.from('members').select('id').eq('workspace_id', ws).eq('role', 'owner').eq('active', true).limit(1).maybeSingle(); r.readDocs = o ? await unreadDocsJob(sb, ws, o.id) : { error: 'no owner' }; } catch (e) { r.readDocs = { error: (e as Error).message }; } }
     // Offer alert + Renewal check-in tasks (once per offer / funded deal)
     try { r.automations = await runAutomations(sb, ws); } catch (e) { r.automations = { error: (e as Error).message }; }
     // automatic daily backup (the first run of each New York day makes it)

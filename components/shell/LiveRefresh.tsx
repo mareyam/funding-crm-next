@@ -55,7 +55,7 @@ export function LiveRefresh() {
           try { sessionStorage.setItem(RELOAD_KEY, String(Date.now())); } catch { /* no storage */ }
           location.reload(); return;
         }
-        if (Date.now() - pendingSince.current > NAG_AFTER) setFresh(true);
+        // no "Reload to see" bar any more (user, 12/19): the page just refreshes itself the next time you pause
       } catch { /* try again next time */ }
     };
     // this page's own saves: take the new state as the starting point instead of reloading
@@ -68,7 +68,7 @@ export function LiveRefresh() {
     return () => { stop = true; clearTimeout(t0); clearInterval(t); document.removeEventListener('visibilitychange', vis); window.removeEventListener('crm-saved', own); evs.forEach((e) => window.removeEventListener(e, touch)); };
   }, [sb, session]);
 
-  if (!fresh) return null;
+  if (!fresh || true) return null; // bar removed (user, 12/19)
   return (
     <div className="card" role="note" style={{ position: 'fixed', right: 16, bottom: 56, zIndex: 50, padding: '10px 12px', boxShadow: '0 4px 16px rgb(0 0 0/.25)', fontSize: 13 }}>
       <b>New data arrived</b> <span className="mute">(sheet, Gmail or Jotform)</span>{' '}

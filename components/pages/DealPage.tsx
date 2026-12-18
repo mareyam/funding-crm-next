@@ -5,7 +5,7 @@ import { UwCard, UwBadge } from '@/components/crm/UwCard';
 import { pager, usePager } from '@/components/crm/Pager';
 import { SentProof, SourceTag } from '@/components/crm/SourceTag';
 import { useEffect } from 'react';
-import { AiReadBanner, AiFileLabel } from '@/components/crm/AiRead';
+import { AiReadBanner, AiFileLabel, AiProcessButton } from '@/components/crm/AiRead';
 import { useCrm, type Crm } from '@/lib/crm/store';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, StageBadge, TaskRow } from '@/components/crm/ui';
 import { DealNotes } from '@/components/crm/DealNotes';
@@ -244,7 +244,7 @@ export function DealPage({ id }: { id: string }) {
           </div>
         ) : null}
         <div className="hd"><h2>Document checklist for {d.product}</h2>
-          <span className="row"><DocBar crm={crm} d={d} /><button className="btn sm pri" data-act="ai-read" data-id={d.id}>✦ Read documents with Claude</button><a className="btn sm" href={`#up-${d.id}`}>Merchant upload page</a><button className="btn sm" data-act="up-copy" data-id={d.id}>Copy upload link</button></span>
+          <span className="row"><DocBar crm={crm} d={d} /><AiProcessButton d={d} /><a className="btn sm" href={`#up-${d.id}`}>Merchant upload page</a><button className="btn sm" data-act="up-copy" data-id={d.id}>Copy upload link</button></span>
         </div>
         <div className="list">{C.need(S, d).map((k: string) => (
           <div key={k} style={{ alignItems: 'center' }}>
@@ -257,7 +257,7 @@ export function DealPage({ id }: { id: string }) {
             </span>
           </div>
         ))}</div>
-        <p className="note">Attached files are stored privately with your CRM, so you can open them with <b>View</b>. Files attached before Dec 11 only saved their name: attach them again to store them. <b>✦ Read documents with Claude</b> reads bank statements and the application and fills in the Underwriting tab for you to check.</p>
+        <p className="note">Attached files are stored privately with your CRM, so you can open them with <b>View</b>. Files attached before Dec 11 only saved their name: attach them again to store them. <b>✦ Process with AI</b> reads bank statements and the application and fills in the Underwriting tab for you to check.</p>
       </div>
     );
   }
