@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-18', title: 'Home: renewal ranges, December pipeline, New today; renewal import',
     before: 'Renewals showed only the next 30 days. Pipeline by stage counted every open deal. New today counted deals and leads. Fundings before December (Jan–Nov) were not in the CRM.',
     what: ['Upcoming renewals: Today / This week / This month / Next 3 months / All upcoming', 'Pipeline by stage: only this month\'s submissions (December sheet tab + Gmail/Jotform deals), all stages', 'New today: new applications only (Gmail / Jotform)', 'Owner-only renewal import: adds past fundings from SUBMISSION PAGE 2026 through Mark Funded (renewal = 50% of term); existing deals keep their stage'],
-    commits: [],
+    commits: ['231ce73'],
   },
   {
     date: '2026-12-18', title: 'Home: upcoming renewals replace Applications received',
