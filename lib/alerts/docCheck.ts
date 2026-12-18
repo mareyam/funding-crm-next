@@ -5,10 +5,10 @@ import 'server-only';
 // (extra.docCheck) and, while anything is missing, a Slack alert goes out for that email (once per email).
 // When everything has arrived the check is marked complete and no more alerts are sent.
 import { sendSlack } from './slack';
-import { OUT_HEADERS, sendMime } from '@/lib/google/outbox';
+import { MAIL_FROM, sendMime } from '@/lib/google/outbox';
 import { workspaceToken } from '@/lib/google/server';
 
-// Missing-documents email (user, 12/19): goes to Maryam whenever something is missing; once per deal per missing list.
+// Missing-documents email (user, 12/19): goes ONLY to Maryam (no BCC) whenever something is missing; once per deal per missing list.
 const ALERT_TO = 'maryam@allstatefundpros.com';
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthName = (ym: string) => MON[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
@@ -71,7 +71,7 @@ export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: {
       const body = `Missing documents for ${deal.business} (${deal.code}):\n\n${st.missing.map((x) => '[ ] ' + x).join('\n')}\n\n`
         + `Statements needed: ${st.months.map(monthName).join(', ')} (the 3 months before the deal came in).\n`
         + `Last checked from: "${check.lastEmail!.subject}"\n\nOpen the deal: ${link}\n`;
-      const raw = OUT_HEADERS + `To: ${ALERT_TO}\r\nSubject: =?UTF-8?B?${b64(`Missing documents: ${deal.business} (${deal.code})`)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body)}`;
+      const raw = `From: Allstate Fund Pros <${MAIL_FROM}>\r\nTo: ${ALERT_TO}\r\nSubject: =?UTF-8?B?${b64(`Missing documents: ${deal.business} (${deal.code})`)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body)}`;
       await sendMime(token, raw);
       (check as any).emailedKey = key; (check as any).emailedAt = check.at;
     } catch (e) { console.error('[missing docs email]', (e as Error).message); (check as any).emailedKey = (prev as any)?.emailedKey; }
