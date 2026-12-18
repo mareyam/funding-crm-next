@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'AI reads only new files, never existing data',
+    before: 'Opening an older deal with unread files would start the AI on those old files.',
+    what: ['Only files added from Dec 18, 2026 (2:20 PM New York) on are read automatically; older files say "Added before AI reading (not read)"', 'The 15-minute check also skips older files and deals (already paused)', 'Old files are only read if someone clicks "Read documents with Claude"'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'Email to Maryam when documents are missing',
     before: 'The document check only counted any 3 statements and only alerted on Slack.',
     what: ['Statements are checked by month: the 3 full months before the month the deal came in (e.g. a December deal needs September, October, November)', 'Signed application is checked too (unsigned or unclear counts as missing)', 'After each AI read, if anything is missing an email goes only to maryam@ (no copies) listing each missing item, with a link to the deal', 'One email per deal for each missing list; a new one only when the list changes'],

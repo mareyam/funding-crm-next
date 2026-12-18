@@ -31,7 +31,10 @@ export function useAiRead(id: string): St | undefined {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => ST[id], () => undefined);
 }
 
-const unread = (d: any) => Object.values(d.blobs || {}).filter((b: any) => !b.ai && /pdf|image/i.test((b.type || '') + (b.name || ''))).length;
+// Only NEW files start the AI by themselves (user, 12/19): files stored before this time are never read automatically.
+// They can still be read on purpose with the "Read documents with Claude" button.
+const NEW_FROM = Date.parse('2026-12-18T19:20:00Z');
+const unread = (d: any) => Object.values(d.blobs || {}).filter((b: any) => !b.ai && (b.t || 0) >= NEW_FROM && /pdf|image/i.test((b.type || '') + (b.name || ''))).length;
 
 /** On the deal page: starts the read by itself when a stored file has not been read, and shows the status. */
 export function AiReadBanner({ d, h }: { d: any; h: any }) {
@@ -72,5 +75,5 @@ export function AiFileLabel({ d, k }: { d: any; k: string }) {
   if (b.ai) return <div style={{ color: '#22c55e', fontWeight: 700, fontSize: 12, marginTop: 2 }}>✓ Processed by AI{k === 'app' && b.ai.signed === true ? ' · signed' : k === 'app' && b.ai.signed === false ? ' · NOT signed' : ''}</div>;
   if (st?.state === 'running') return <div style={{ color: '#f59e0b', fontWeight: 700, fontSize: 12, marginTop: 2 }}>⏳ Processing by AI…</div>;
   if (st?.state === 'error') return <div style={{ color: '#ef4444', fontWeight: 700, fontSize: 12, marginTop: 2 }}>AI read failed — use Try again above</div>;
-  return <div className="t2" style={{ fontWeight: 600 }}>Not read by AI yet</div>;
+  return <div className="t2" style={{ fontWeight: 600 }}>{(b.t || 0) >= NEW_FROM ? 'Not read by AI yet' : 'Added before AI reading (not read)'}</div>;
 }
