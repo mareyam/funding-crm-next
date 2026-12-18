@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'Email to Maryam when documents are missing',
+    before: 'The document check only counted any 3 statements and only alerted on Slack.',
+    what: ['Statements are checked by month: the 3 full months before the month the deal came in (e.g. a December deal needs September, October, November)', 'Signed application is checked too (unsigned or unclear counts as missing)', 'After each AI read, if anything is missing an email goes to maryam@ listing each missing item, with a link to the deal', 'One email per deal for each missing list; a new one only when the list changes'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'No more false "Changes you made may not be saved" warning',
     before: 'After the first save, the CRM always thought a save was still waiting, so the browser warned on every page exit or reload even though everything was saved.',
     what: ['The warning now only shows if a save is really still in progress (a second or less after a change)'],
