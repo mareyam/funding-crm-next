@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'New email design for lender submissions and merchant follow-ups',
+    before: 'Lender submissions and follow-up emails were plain text signed "Alex, AllStateFundPros".',
+    what: ['Lender submissions: "Allstate Fund Pros · Submission" card with the business and amount as the title, Our ask, Merchant, Total deposits by month, Positions, Attached and Next steps; the deal\'s files are still attached', 'Merchant follow-ups (Nurture): "Let\'s take another look, <name>" card with the email text and a "What I need" box (last 3 months of statements as PDF + this month to date, screenshot OK)', 'Both signed Patrick Stuart, Allstate Fund Pros, call or text (516) 321-0910; a plain-text copy goes with each email'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'Offers: factor up to 3 decimals (1.499), term in half months (4.5)',
     before: 'Factor rate allowed only 2 decimals (1.499 was refused). Term was saved as a whole number, so 4.5 months became 5.',
     what: ['Factor rate takes 3 decimals, e.g. 1.499, and is saved exactly', 'Term (months) takes decimals, e.g. 4.5, and is saved as 4.5 (database column changed; existing offers unchanged)', 'Same on Add offer, the lender decision form and the lender link page'],
