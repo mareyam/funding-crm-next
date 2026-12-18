@@ -12,7 +12,11 @@ export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; wi
   const S = crm.S;
   // offers read from the sheet or Gmail store the number of payments (o.payments) and, when known, the payment itself
   // term holds the number of payments (sheet, Gmail and manual offers all store it that way)
-  const pay = o.amount * (o.factor || 0), n = +o.payments || +o.term || 0;
+  // offers typed in the Add offer / lender decision forms store the term in MONTHS (termUnit 'months', may be 4.5):
+  // payments = months x 21 business days (daily), x 4.33 (weekly), x 2.17 (bi-weekly), x 1 (monthly)
+  const months = o.termUnit === 'months' && +o.term > 0 ? +o.term : 0;
+  const perMonth: Record<string, number> = { daily: 21, weekly: 4.33, 'bi-weekly': 2.17, monthly: 1 };
+  const pay = o.amount * (o.factor || 0), n = months ? Math.round(months * (perMonth[String(o.freq || '').toLowerCase()] || 1)) : +o.payments || +o.term || 0;
   const each = o.payment ?? (pay && n ? pay / n : null);
   const revised = o.status === 'Revised';
   const lname = (S.lenders.find((l: any) => l.id === o.lender) || { name: 'Unknown lender' }).name;
@@ -23,7 +27,7 @@ export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; wi
       <td className="num"><b>{C.money(o.amount)}</b></td>
       <td className="num">{o.factor || '—'}</td>
       <td className="num">{pay ? C.money(pay) : '—'}</td>
-      <td>{n ? `${n}${o.freq ? ' ' + String(o.freq).toLowerCase() : ''} payments` : '—'}{o.note ? <div className="t2" style={{ maxWidth: 260, whiteSpace: 'normal' }}>{String(o.note).slice(0, 140)}</div> : null}</td>
+      <td>{months ? `${months} months · ` : ''}{n ? `${n}${o.freq ? ' ' + String(o.freq).toLowerCase() : ''} payments` : '—'}{o.note ? <div className="t2" style={{ maxWidth: 260, whiteSpace: 'normal' }}>{String(o.note).slice(0, 140)}</div> : null}</td>
       <td className="num">{each ? C.money(each) : '—'}</td>
       <td className="num">{C.money((o.amount * o.points) / 100)}<div className="t2">{o.points} pts</div></td>
       <td><StBadge s={o.status} /></td>

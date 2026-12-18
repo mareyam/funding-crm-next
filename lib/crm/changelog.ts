@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'Offer term shows months: "4.5 months · 19 weekly payments"',
+    before: 'A term typed in months showed as a number of payments ("4.5 weekly payments").',
+    what: ['Offers added with Add offer (or a lender decision) keep the term in months and show "4.5 months · 19 weekly payments"', 'Payments are worked out from the months: x21 daily, x4.33 weekly, x2.17 bi-weekly, x1 monthly', 'Offers already in the CRM (from Gmail and the sheet) show the same as before'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'New email design for lender submissions and merchant follow-ups',
     before: 'Lender submissions and follow-up emails were plain text signed "Alex, AllStateFundPros".',
     what: ['Lender submissions: "Allstate Fund Pros · Submission" card with the business and amount as the title, Our ask, Merchant, Total deposits by month, Positions, Attached and Next steps; the deal\'s files are still attached', 'Merchant follow-ups (Nurture): "Let\'s take another look, <name>" card with the email text and a "What I need" box (last 3 months of statements as PDF + this month to date, screenshot OK)', 'Both signed Patrick Stuart, Allstate Fund Pros, call or text (516) 321-0910; a plain-text copy goes with each email'],
