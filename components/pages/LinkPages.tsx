@@ -29,9 +29,12 @@ export function UploadLinkPage({ id }: { id: string }) {
   const need0 = C.need(S, d), got = need0.filter((k) => d.docs[k]).length, DOCS = crm.c.DOCS;
   return (
     <main className="view">
-      <div className="alert acc"><div><b>Merchant view.</b> This is the page your merchant would use. Because Allstate Fund Pros CRM runs from a file on your computer, the link works on this computer only; a hosted version is needed to send it to merchants. <Link href={dealHref(d.id)}>Back to the deal</Link></div></div>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <div className="brand" style={{ padding: 0 }}><div className="logo">{S.settings.company[0] || 'F'}</div><div><b>{S.settings.company}</b><small>Secure document upload</small></div></div>
+        <Link className="btn pri" href={dealHref(d.id)} style={{ fontWeight: 700 }}>← Back to deal {d.id}</Link>
+      </div>
+      <div className="alert acc"><div><b>Merchant view (preview).</b> This is what your merchant sees on the upload page. Files added here go straight into the deal&apos;s Documents tab and are read by the AI. <Link href={dealHref(d.id)}>Back to the deal</Link></div></div>
       <div className="pub"><div className="card">
-        <div className="brand" style={{ padding: '0 0 12px' }}><div className="logo">{S.settings.company[0] || 'F'}</div><div><b>{S.settings.company}</b><small>Secure document upload</small></div></div>
         <h1 style={{ marginBottom: 6 }}>Hi {crm.h.first(d.contact.name)}, upload your documents</h1>
         <p className="mute" style={{ marginTop: 0 }}>For {d.business} · {crm.h.money(d.amount)} request. {got} of {need0.length} received.</p>
         <div className="prog" style={{ marginBottom: 12 }}><i style={{ width: got / need0.length * 100 + '%' }} /></div>

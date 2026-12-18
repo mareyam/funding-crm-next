@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'Upload page: logo top-left and Back button',
+    before: 'The upload page showed an old note ("runs from a file on your computer") and only a small "Back to the deal" link; the earlier button fix went to an unused copy of the page.',
+    what: ['"Funding CRM · Secure document upload" now sits top-left, above the blue note', '"← Back to deal D-…" button top-right', 'Blue note updated: files added here go to the Documents tab and are read by the AI'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'Catch-up of old deals paused',
     before: 'The 15-minute check would read the 37 older deals with no verdict.',
     what: ['Paused: older deals are not read for now', 'Files added from now on are still read automatically (backup in case the page was closed before the 20-second read)'],
