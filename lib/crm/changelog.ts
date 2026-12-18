@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-19', title: 'Claude only: OpenAI backup turned off',
     before: 'If Claude failed and an OpenAI key was set, OpenAI answered instead.',
     what: ['All AI reading, sorting and underwriting uses Claude only', 'If Claude fails, the job retries (5 times over ~5 hours) and then shows in Dead letters; nothing goes to OpenAI'],
-    commits: [],
+    commits: ['25bcf70'],
   },
   {
     date: '2026-12-19', title: 'AI statement numbers come out the same every time',
