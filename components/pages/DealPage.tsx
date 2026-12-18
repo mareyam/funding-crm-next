@@ -163,7 +163,7 @@ export function DealPage({ id }: { id: string }) {
             </div>
             <div className="card"><div className="hd"><h2>Financial profile</h2><button className="btn sm" data-act="tab" data-v="underwriting">{f.confirmed ? 'Edit' : 'Confirm underwriting data'}</button></div>
               <div className="fin">{fin.map(([a, b]) => <div key={b}><b>{a}</b><small>{b}</small></div>)}</div>
-              <p className="note">{f.confirmed ? 'Confirmed from bank statements.' : 'From the application. Not confirmed yet.'}</p>
+              <p className="note">{f.confirmed ? 'Confirmed from bank statements.' : 'From the application. Not confirmed yet.'}{(d as any).ai?.at ? <b style={{ color: '#22c55e', marginLeft: 8 }}>✓ Processed by AI on {C.fdate((d as any).ai.at)}</b> : null}</p>
             </div>
             {(d as any).sheetNotes ? <div className="card"><div className="hd"><h2>From the sheet</h2></div>
               <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.45 }}>{String((d as any).sheetNotes)}</div>
@@ -248,7 +248,9 @@ export function DealPage({ id }: { id: string }) {
         <div className="list">{C.need(S, d).map((k: string) => (
           <div key={k} style={{ alignItems: 'center' }}>
             <button className={'check' + (d.docs[k] ? ' on' : '')} data-act="doc" data-id={d.id} data-k={k} aria-label="Received">{d.docs[k] ? '✓' : ''}</button>
-            <div style={{ flex: 1 }}><div className="t1">{crm.c.DOCS[k]}</div><div className="t2">{d.files[k] ? 'File: ' + d.files[k] + ((d.blobs || {})[k] ? ' · stored' : ' · name only') : d.docs[k] ? 'Received' : 'Not received'}</div></div>
+            <div style={{ flex: 1 }}><div className="t1">{crm.c.DOCS[k]}</div><div className="t2">{d.files[k] ? 'File: ' + d.files[k] + ((d.blobs || {})[k] ? ' · stored' : ' · name only') : d.docs[k] ? 'Received' : 'Not received'}</div>
+              {(d.blobs || {})[k]?.ai ? <div style={{ color: '#22c55e', fontWeight: 700, fontSize: 12, marginTop: 2 }}>✓ Processed by AI{k === 'app' && d.blobs[k].ai.signed === true ? ' · signed' : k === 'app' && d.blobs[k].ai.signed === false ? ' · NOT signed' : ''}</div>
+                : (d.blobs || {})[k] ? <div className="t2" style={{ fontWeight: 600 }}>Not read by AI yet</div> : null}</div>
             <span className="row" style={{ flexWrap: 'nowrap' }}>
               {d.files[k] ? <button className="btn sm pri" data-act="doc-view" data-id={d.id} data-k={k}>View</button> : null}
               <button className="btn sm" data-act="attach" data-id={d.id} data-k={k}>{d.files[k] ? 'Replace file' : 'Attach file'}</button>

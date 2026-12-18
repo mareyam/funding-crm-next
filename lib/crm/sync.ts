@@ -151,7 +151,8 @@ export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: 
       const docs: Obj = { ...(d.extra?.docsRest || {}) }, files: Obj = { ...(d.extra?.filesRest || {}) }, blobs: Obj = { ...(d.extra?.blobsRest || {}) };
       for (const r of docsBy.get(d.id) || []) {
         docs[r.doc_key] = r.received; if (r.file_name !== null) files[r.doc_key] = r.file_name;
-        if (r.storage_path) blobs[r.doc_key] = { id: r.storage_path, name: r.file_name || '', type: r.mime_type || '', size: r.size_bytes ?? 0, t: Date.parse(r.updated_at) };
+        if (r.storage_path) blobs[r.doc_key] = { id: r.storage_path, name: r.file_name || '', type: r.mime_type || '', size: r.size_bytes ?? 0, t: Date.parse(r.updated_at),
+          ...(r.extracted ? { ai: { type: r.extracted.type || '', signed: r.extracted.signed ?? null } } : {}) }; // ai: Claude has read this file
       }
       const fl = (fundBy.get(d.id) || []).map(toFunding), f = fl.length ? fl[fl.length - 1] : null;
       const { docsRest: _a, filesRest: _b, blobsRest: _c, contactRest, finRest, subsUnlinked, offersUnlinked, pos: _p, ...x } = d.extra || {};
