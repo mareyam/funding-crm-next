@@ -8,9 +8,12 @@ export class ClaudeError extends Error { constructor(public code: string, messag
 
 const anthropicConfigured = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE);
 // Backup: OPENAI_API_KEY answers when there is no Claude key, or when a Claude call fails. Model: OPENAI_MODEL (default gpt-5.4-nano).
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const openaiConfigured = () => !!process.env.OPENAI_API_KEY;
-export const claudeConfigured = () => anthropicConfigured() || openaiConfigured();
+// Claude only (owner's decision 12/19): no OpenAI backup, even if an OpenAI key is set
+export const claudeConfigured = () => anthropicConfigured();
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 async function askOpenAI(prompt: string, images: Img[], docs: Doc[] = []): Promise<unknown> {
   let r: Response;
   try {
@@ -51,14 +54,7 @@ const MODEL: Record<Tier, string> = {
 /** Sends a prompt (and optional images/PDFs), expects a JSON object back. */
 export async function askJson(prompt: string, images: Img[] = [], docs: Doc[] = [], tier: Tier = 'light'): Promise<unknown> {
   if (!claudeConfigured()) throw new ClaudeError('not_configured', 'Claude is not set up yet. Add ANTHROPIC_API_KEY to the server settings.', 503);
-  if (!anthropicConfigured()) return askOpenAI(prompt, images, docs);
-  try { return await askClaude(prompt, images, docs, MODEL[tier]); }
-  catch (e) {
-    // Claude first; if it fails (out of credit, busy, down, refused, bad answer) and an OpenAI key is set, OpenAI answers instead
-    if (!openaiConfigured()) throw e;
-    console.warn('Claude failed, using OpenAI:', (e as Error).message);
-    return askOpenAI(prompt, images, docs);
-  }
+  return askClaude(prompt, images, docs, MODEL[tier]);
 }
 
 async function askClaude(prompt: string, images: Img[], docs: Doc[], model: string): Promise<unknown> {

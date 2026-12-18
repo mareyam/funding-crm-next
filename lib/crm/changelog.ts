@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'Claude only: OpenAI backup turned off',
+    before: 'If Claude failed and an OpenAI key was set, OpenAI answered instead.',
+    what: ['All AI reading, sorting and underwriting uses Claude only', 'If Claude fails, the job retries (5 times over ~5 hours) and then shows in Dead letters; nothing goes to OpenAI'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'AI statement numbers come out the same every time',
     before: 'Claude worked out the averages itself, so the same 4 files gave monthly revenue of $19,676, $16,585 and $6,572 on different reads.',
     what: ['Claude now only copies figures off each statement: printed total deposits, every non-revenue credit (transfers, MCA/loan funding, refunds) with its amount, printed average balance, NSF and negative days', 'The CRM does the maths: revenue per month = total deposits minus those credits; then plain averages over full months (month-to-date left out)', 'Open positions = each lender counted once; NSF = latest month'],
