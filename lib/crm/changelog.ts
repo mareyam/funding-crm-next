@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'Unchecked pages switched off; Google connect only for info@ and christine@',
+    before: 'Every sidebar page was clickable, and any owner could see "Google Sheets & Gmail".',
+    what: ['Intake, Leads, Documents, Dialer, Automations, Run log and Dead letters are greyed out in the sidebar and cannot be clicked; hovering shows "not verified"', '"Google Sheets & Gmail" (connect to Google) shows only for info@allstatefundpros.com and christine@allstatefundpros.com, and its page is locked for everyone else'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'No automatic refresh: "New deals arrived, click to see"',
     before: 'The page refreshed itself when you paused, and pop-ups said "Reload to see".',
     what: ['The page never refreshes by itself', 'When new deals arrive, a button at the top says "New deal arrived, click to see" (or "3 new deals arrived…"); it refreshes only when clicked'],

@@ -7,6 +7,10 @@ import { useSession } from '@/components/auth/SessionProvider';
 
 // Left sidebar, rebuilt in React from the original navHTML(): same groups, order, icons,
 // live badge counts, product Spaces and the day/night switch.
+// Temporarily switched off until checked (user, 12/19): shown greyed out, hover says "not verified".
+const OFF = new Set(['intake', 'leads', 'documents', 'dialer', 'workflows', 'runs', 'dlq']);
+// Only these two can see "Google Sheets & Gmail" (connect Google).
+const GOOGLE_EMAILS = ['info@allstatefundpros.com', 'christine@allstatefundpros.com'];
 const SPACE_COLORS = ['#7dd3d8', '#f9a08b', '#a78bca', '#e6a3a8', '#9cc58a', '#e8c46b', '#9db4e8', '#d6b48a'];
 
 type Badge = { v: number; hot?: boolean } | null;
@@ -39,7 +43,12 @@ export function Sidebar() {
   const session = useSession();
   const b = crm ? counts(crm) : {};
 
-  const it = (slug: string, label: string, icon: string, badge?: Badge) => (
+  const it = (slug: string, label: string, icon: string, badge?: Badge) => OFF.has(slug) ? (
+    <span key={slug} className="off" title="not verified" aria-disabled="true">
+      <Icon name={icon} />
+      {label}
+    </span>
+  ) : (
     <Link key={slug} href={slug === 'home' ? '/' : '/' + slug} className={cur === slug ? 'on' : ''}>
       <Icon name={icon} />
       {label}
@@ -117,7 +126,7 @@ export function Sidebar() {
             <div className="grp">Workspace</div>
             {it('setup', 'Setup guide', 'rules')}
             {it('settings', 'Settings', 'settings')}
-            {session?.role === 'owner' ? it('google', 'Google Sheets & Gmail', 'intake') : null}
+            {GOOGLE_EMAILS.includes(String(session?.email || '').toLowerCase()) ? it('google', 'Google Sheets & Gmail', 'intake') : null}
             <div className="row" style={{ padding: '12px 10px', gap: 6 }}>
               <button className={'btn sm' + (theme === 'dark' ? ' pri' : '')} data-act="theme" data-v="dark" title="Night view" aria-label="Night view">☾ Night</button>
               <button className={'btn sm' + (theme === 'light' ? ' pri' : '')} data-act="theme" data-v="light" title="Day view" aria-label="Day view">☀ Day</button>

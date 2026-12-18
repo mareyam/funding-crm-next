@@ -32,7 +32,7 @@ export function GooglePage() {
   const [changed, setChanged] = useState(false);
 
   const load = useCallback(() => api('/api/google/status').then(setSt).catch((e) => setErr(e.message)), []);
-  useEffect(() => { if (session?.role === 'owner') load(); }, [load, session?.role]);
+  useEffect(() => { if (session?.role === 'owner' && ['info@allstatefundpros.com', 'christine@allstatefundpros.com'].includes(String(session?.email || '').toLowerCase())) load(); }, [load, session?.role, session?.email]);
   useEffect(() => { if (params.get('error') || params.get('connected')) history.replaceState(null, '', '/google'); }, [params]);
 
   const run = async (label: string, fn: () => Promise<void>) => {
@@ -40,11 +40,12 @@ export function GooglePage() {
     try { await fn(); } catch (e: any) { setErr(e.message); } finally { setBusy(''); }
   };
 
-  if (session?.role !== 'owner') {
+  const allowed = session?.role === 'owner' && ['info@allstatefundpros.com', 'christine@allstatefundpros.com'].includes(String(session?.email || '').toLowerCase());
+  if (!allowed) {
     return (
       <main className="view">
         <PageHead crumb="Workspace" title="Google Sheets & Gmail" sub="Read your sheets and email into the CRM." />
-        <div className="alert warn"><span>Only the workspace owner can connect Google and run imports.</span></div>
+        <div className="alert warn"><span>Only info@allstatefundpros.com and christine@allstatefundpros.com can connect Google and run imports.</span></div>
       </main>
     );
   }
