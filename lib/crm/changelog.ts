@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-19', title: 'AI read: average monthly ending balance; only MCA positions counted',
     before: 'The balance was the average of the daily balances printed on the statements, and personal monthly loans (e.g. Uprova, NetCredit) were counted as open positions.',
     what: ['Balance = total ending balances ÷ number of full months (Average Monthly Ending Balance)', 'Open positions = lenders taking daily or weekly debits, once each; monthly consumer loans, cards, car loans and rent are not counted', 'Applies to the next "Process with AI"; existing numbers are not changed'],
-    commits: [],
+    commits: ['1a8928f'],
   },
   {
     date: '2026-12-19', title: 'Test copy of a lender submission email to Maryam',
