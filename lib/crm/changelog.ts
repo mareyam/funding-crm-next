@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-18', title: 'Home: upcoming renewals replace Applications received',
     before: 'Home showed an "Applications received" list in the main spot, and renewals in a narrow side column.',
     what: ['"Applications received" removed from Home (new deals are still on the Deals page)', '"Upcoming renewals" now sits in its place, full width', 'Buttons: Today / This week (next 7 days) / This month (next 30 days), each with its count', 'Click a row to open the deal'],
-    commits: [],
+    commits: ['d4bea96'],
   },
   {
     date: '2026-12-18', title: 'Claude underwriting on every new application',
