@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'Test copy of a lender submission email to Maryam',
+    before: 'There was no way to see a submission email before it went to a lender.',
+    what: ['A test copy of a deal\'s submission email (new design, files attached) can be sent only to maryam@allstatefundpros.com, marked [TEST], with no BCC', 'Nothing is recorded on the deal and no lender gets it'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'Offer term shows months: "4.5 months · 19 weekly payments"',
     before: 'A term typed in months showed as a number of payments ("4.5 weekly payments").',
     what: ['Offers added with Add offer (or a lender decision) keep the term in months and show "4.5 months · 19 weekly payments"', 'Payments are worked out from the months: x21 daily, x4.33 weekly, x2.17 bi-weekly, x1 monthly', 'Offers already in the CRM (from Gmail and the sheet) show the same as before'],

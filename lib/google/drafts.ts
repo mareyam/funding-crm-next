@@ -2,7 +2,7 @@ import 'server-only';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { BUCKET } from '@/lib/crm/bucket';
-import { OUT_HEADERS, directOn, sendMime } from './outbox';
+import { MAIL_FROM, MAIL_TEST, OUT_HEADERS, directOn, sendMime } from './outbox';
 import { mimeBody, submissionEmail, type EmailSpec } from '@/lib/email/template';
 
 // Lender submissions ("Email to lenders"): one email per lender with the deal's stored documents attached,
@@ -14,14 +14,16 @@ export const canDraft = (scopes: string[] | null | undefined) => (scopes || []).
 
 const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64');
 // Branded HTML email (lib/email/template.ts, user 12/19) with the deal's documents attached as before.
-function mime(to: string, subject: string, spec: EmailSpec, files: { name: string; type: string; data: Buffer }[]) {
-  return OUT_HEADERS + (to ? `To: ${to}\r\n` : '') + `Subject: =?UTF-8?B?${b64(subject)}?=\r\n` + mimeBody(spec, files);
+function mime(to: string, subject: string, spec: EmailSpec, files: { name: string; type: string; data: Buffer }[], test = false) {
+  return (test ? `From: Allstate Fund Pros <${MAIL_FROM}>\r\n` : OUT_HEADERS) + (to ? `To: ${to}\r\n` : '') + `Subject: =?UTF-8?B?${b64(subject)}?=\r\n` + mimeBody(spec, files);
 }
 
 export type DraftResult = { lender: string; name: string; to: string; ok: boolean; sent?: boolean; messageId?: string; draftId?: string; error?: string };
 
 /** One Gmail draft per lender for this deal (deal and lenders by their CRM codes, e.g. D-1044 and LNx0imte). */
-export async function makeDrafts(sb: Sb, ws: string, token: string, me: string, dealCode: string, lenderCodes: string[]) {
+// test = true: ONE email, exactly as the first picked lender would get it (files attached), sent only to Maryam
+// (MAIL_TEST), no BCC, subject starts with [TEST]. Nothing is recorded on the deal.
+export async function makeDrafts(sb: Sb, ws: string, token: string, me: string, dealCode: string, lenderCodes: string[], test = false) {
   const { data: d, error } = await sb.from('deals').select('*').eq('workspace_id', ws).eq('code', dealCode).maybeSingle();
   if (error || !d) throw new Error(`Deal ${dealCode} was not found.`);
   const { data: ls } = await sb.from('lenders').select('code, name, contact, email').eq('workspace_id', ws).in('code', lenderCodes);
@@ -43,6 +45,12 @@ export async function makeDrafts(sb: Sb, ws: string, token: string, me: string, 
   for (const code of lenderCodes) {
     const l = ((ls || []) as any[]).find((x) => x.code === code);
     if (!l) { out.push({ lender: code, name: code, to: '', ok: false, error: 'lender not found' }); continue; }
+    if (test) {
+      const { subject, spec } = submissionEmail(d, l, ((docs || []) as any[]).filter((x) => files.some((f) => f.name === (x.file_name || `${x.doc_key}.pdf`))));
+      try { const s = await sendMime(token, mime(MAIL_TEST, '[TEST] ' + subject, spec, files, true)); out.push({ lender: code, name: l.name, to: MAIL_TEST, ok: true, sent: true, messageId: s.id }); }
+      catch (e) { out.push({ lender: code, name: l.name, to: MAIL_TEST, ok: false, error: (e as Error).message }); }
+      break;
+    }
     const to = String(l.email || '').trim();
     try {
       const { subject, spec } = submissionEmail(d, l, ((docs || []) as any[]).filter((x) => files.some((f) => f.name === (x.file_name || `${x.doc_key}.pdf`))));

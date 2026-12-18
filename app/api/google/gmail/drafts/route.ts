@@ -5,6 +5,7 @@ export const maxDuration = 300;
 
 // POST {deal: 'D-1044', lenders: ['LN...']}: one email per lender with the deal's documents attached, sent right
 // away from info@ with Maryam in BCC; a lender with no email address gets a draft instead.
+// {test: true}: one copy of the first lender's email goes only to Maryam (no BCC), marked [TEST].
 export async function POST(req: Request) {
   try {
     const ctx = await ownerContext();
@@ -15,7 +16,7 @@ export async function POST(req: Request) {
     const { token, row } = await accessToken(ctx);
     if (!canDraft(row.scopes)) throw new HttpError(403, 'Google needs permission to make Gmail drafts. Open Google Sheets & Gmail and press Connect Google again.');
     const { data: me } = await ctx.sb.from('members').select('name').eq('id', ctx.memberId).single();
-    const out = await makeDrafts(ctx.sb, ctx.ws, token, (me as { name?: string } | null)?.name || '', deal, lenders);
+    const out = await makeDrafts(ctx.sb, ctx.ws, token, (me as { name?: string } | null)?.name || '', deal, lenders, body.test === true);
     return Response.json({ account: row.google_email, ...out });
   } catch (e) { return fail(e); }
 }
