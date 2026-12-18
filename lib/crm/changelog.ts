@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'AI starts by itself on the deal page, with live status',
+    before: 'After uploading files and going back to the deal, the files said "Not read by AI yet" and nothing showed whether the AI was working.',
+    what: ['Opening a deal with unread files starts the AI read right away (also ~8 s after an upload)', 'Each file shows "⏳ Processing by AI…" while it runs, then "✓ Processed by AI"', 'When done, the page refreshes and a green box lists what was filled: revenue, balance, NSF, positions, deposits, time in business, Claude verdict, documents, top lenders', 'If it fails: red message with Try again'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'Upload page: logo top-left and Back button',
     before: 'The upload page showed an old note ("runs from a file on your computer") and only a small "Back to the deal" link; the earlier button fix went to an unused copy of the page.',
     what: ['"Funding CRM · Secure document upload" now sits top-left, above the blue note', '"← Back to deal D-…" button top-right', 'Blue note updated: files added here go to the Documents tab and are read by the AI'],

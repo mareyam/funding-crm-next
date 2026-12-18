@@ -5,6 +5,7 @@ import { UwCard, UwBadge } from '@/components/crm/UwCard';
 import { pager, usePager } from '@/components/crm/Pager';
 import { SentProof, SourceTag } from '@/components/crm/SourceTag';
 import { useEffect } from 'react';
+import { AiReadBanner, AiFileLabel } from '@/components/crm/AiRead';
 import { useCrm, type Crm } from '@/lib/crm/store';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, StageBadge, TaskRow } from '@/components/crm/ui';
 import { DealNotes } from '@/components/crm/DealNotes';
@@ -249,8 +250,7 @@ export function DealPage({ id }: { id: string }) {
           <div key={k} style={{ alignItems: 'center' }}>
             <button className={'check' + (d.docs[k] ? ' on' : '')} data-act="doc" data-id={d.id} data-k={k} aria-label="Received">{d.docs[k] ? '✓' : ''}</button>
             <div style={{ flex: 1 }}><div className="t1">{crm.c.DOCS[k]}</div><div className="t2">{d.files[k] ? 'File: ' + d.files[k] + ((d.blobs || {})[k] ? ' · stored' : ' · name only') : d.docs[k] ? 'Received' : 'Not received'}</div>
-              {(d.blobs || {})[k]?.ai ? <div style={{ color: '#22c55e', fontWeight: 700, fontSize: 12, marginTop: 2 }}>✓ Processed by AI{k === 'app' && d.blobs[k].ai.signed === true ? ' · signed' : k === 'app' && d.blobs[k].ai.signed === false ? ' · NOT signed' : ''}</div>
-                : (d.blobs || {})[k] ? <div className="t2" style={{ fontWeight: 600 }}>Not read by AI yet</div> : null}</div>
+              <AiFileLabel d={d} k={k} /></div>
             <span className="row" style={{ flexWrap: 'nowrap' }}>
               {d.files[k] ? <button className="btn sm pri" data-act="doc-view" data-id={d.id} data-k={k}>View</button> : null}
               <button className="btn sm" data-act="attach" data-id={d.id} data-k={k}>{d.files[k] ? 'Replace file' : 'Attach file'}</button>
@@ -397,6 +397,7 @@ export function DealPage({ id }: { id: string }) {
         ))}
       </div>
       <div className="tabs">{tabs.map(([k, l, c]) => <TabBtn key={k} k={k} cur={tab} l={l} c={c} />)}</div>
+      <AiReadBanner d={d} h={h} />
       {body}
     </main>
   );
