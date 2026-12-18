@@ -61,13 +61,14 @@ const lenderOf = (l: any): Lender => ({
 });
 
 /** fillOnly: on an existing deal, only empty fields and missing documents are filled; nothing already there is replaced. */
+/** readOnly: the files are already stored on the deal (uploaded in the CRM); read them, save what Claude found on each document, store nothing again. JotFile.attachmentId carries the doc key. */
 /** New intake files belong to the member marked extra.intakeOwner (Christine); otherwise whoever ran the import. */
 async function intakeOwner(sb: Sb, ws: string): Promise<string | null> {
   const { data } = await sb.from('members').select('id').eq('workspace_id', ws).eq('extra->>intakeOwner', 'true').limit(1).maybeSingle();
   return (data as any)?.id ?? null;
 }
 
-export async function processJotform(sb: Sb, ws: string, memberId: string, getFile: GetFile, m: JotMail, ref?: string, force = false, dealId?: string, fillOnly = false): Promise<JotResult> {
+export async function processJotform(sb: Sb, ws: string, memberId: string, getFile: GetFile, m: JotMail, ref?: string, force = false, dealId?: string, fillOnly = false, readOnly = false): Promise<JotResult> {
   const res: JotResult = { mail: m.id, subject: m.subject, status: 'failed' };
   ref = ref || `JF-${m.submissionId || m.id}`;
   // dealId: the caller already knows the deal (Gmail reader); its files and numbers go there
@@ -182,8 +183,16 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
     return ({ application: 'app', drivers_license: 'dl', voided_check: 'vc', tax_return: 'tax' } as any)[t] || null;
   };
   let stored = 0;
+  if (readOnly) {
+    const keyByName = new Map(m.files.map((f) => [f.name, f.attachmentId || '']));
+    for (const f of got) {
+      const key = keyByName.get(f.name); if (!key) continue;
+      const u = await sb.from('documents').update({ extracted: types.get(f.name) || null }).eq('deal_id', deal.id).eq('doc_key', key);
+      if (u.error) res.fileErrors.push(`${f.name}: ${u.error.message}`); else stored++;
+    }
+  }
   const already = fillOnly ? new Set(have.map((x) => x.doc_key)) : new Set<string>();
-  for (const f of got) {
+  for (const f of readOnly ? [] : got) {
     const key = keyOf(f);
     if (!key) { if (types.get(f.name)?.type === 'bank_statement') res.fileErrors.push(`${f.name}: statement already on file (or 4 already stored)`); continue; }
     if (key === 'app' && oldApp && (oldApp.extracted?.signed === true || fillOnly) && types.get(f.name)?.signed !== true) { res.fileErrors.push(`${f.name}: kept the application already on file`); continue; }

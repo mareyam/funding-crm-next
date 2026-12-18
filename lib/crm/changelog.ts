@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'Files added in the CRM are read by Claude; quieter reload bar; Back to the deal',
+    before: 'Files uploaded on the merchant upload page or the Documents tab were only stored: Overview and Underwriting stayed empty. The "Reload to see" bar showed almost all the time. The upload page had no working way back to the deal.',
+    what: ['About 20 seconds after the last file is added in the CRM, Claude reads the deal\'s stored files: Overview numbers, underwriting verdict, lender match and document check (files are not stored twice)', 'The page now reloads by itself when you have not touched it for 45 seconds; the bar only shows if new data has waited 10+ minutes, and has × to hide it', 'Upload page: "← Back to D-…" button at the top'],
+    commits: [],
+  },
+  {
     date: '2026-12-18', title: 'Home: renewal ranges, December pipeline, New today; renewal import',
     before: 'Renewals showed only the next 30 days. Pipeline by stage counted every open deal. New today counted deals and leads. Fundings before December (Jan–Nov) were not in the CRM.',
     what: ['Upcoming renewals: Today / This week / This month / Next 3 months / All upcoming', 'Pipeline by stage: only this month\'s submissions (December sheet tab + Gmail/Jotform deals), all stages', 'New today: new applications only (Gmail / Jotform)', 'Owner-only renewal import: adds past fundings from SUBMISSION PAGE 2026 through Mark Funded (renewal = 50% of term); existing deals keep their stage'],
