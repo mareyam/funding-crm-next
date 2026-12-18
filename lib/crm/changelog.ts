@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-18', title: 'Claude underwriting on every new application',
+    before: 'Claude read the application and statements (revenue, balance, NSF, positions, red flags, lender matches) but gave no verdict.',
+    what: ['Each application / statements email (Jotform or Gmail) now also gets a Claude verdict: Fundable / Borderline / Likely decline (or waiting for statements), grade A-D', 'Saved on the deal: amount to ask lenders for, most likely to fund, term, estimated factor and daily payment, the reasons, what lenders will ask for, next step', 'Deal → Underwriting tab: "Claude underwriting" card; Deal → Overview: one-line verdict at the top', 'Same Claude read as before (no extra cost per email); a later email without statements never wipes an earlier verdict'],
+    commits: [],
+  },
+  {
     date: '2026-12-18', title: 'Lender points editable on the Lenders page',
     before: 'Points were only in the lender form (Open), not in the lender list.',
     what: ['Lenders page: new Points column; owners type the new % and press Enter (or click away) to save', 'Each change is logged under Lender network → Guideline changes (old % → new %)', 'Other team members see points but cannot change them', 'The lender sheet sync never overwrites points'],

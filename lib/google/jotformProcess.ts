@@ -32,11 +32,20 @@ function prompt(m: JotMail, files: string[]) {
 - FICO and time in business only if stated (application or credit report). Time in business in months, from the business start date to ${new Date().toISOString().slice(0, 10)}.
 - Use null for anything you cannot find. Do not guess.
 3) Say what each attached file is. For an application, signed = true only if it carries the merchant's signature (handwritten, typed e-signature, or a completed DocuSign / Jotform / Adobe signature block); false if the signature line is blank; null if you cannot tell. For other files signed = null.
+4) Underwrite the deal like an MCA / small-business underwriter, using only what you read above:
+- decision: "fundable" (most lenders would fund), "borderline" (some higher-risk lenders), "decline" (unlikely to be funded), or "pending" if there are no bank statements yet.
+- grade: A (strong) to D (weak), null when pending.
+- Usual guidelines: at least $10,000 true monthly revenue and 6+ months in business; more than 5 NSF / negative days in the latest month, 4+ open positions, falling revenue, or a very low average daily balance are serious negatives.
+- max_advance: the most a lender would likely fund. Start from 80-125% of monthly revenue and cut it for each open position, NSFs and falling revenue. Keep the new daily payment plus the existing daily debits at or under about 15-20% of average daily deposits.
+- recommended_amount: what to ask lenders for (at or under max_advance; at or under the amount requested if that is lower).
+- term_months (usually 4-9), est_factor (usually 1.25-1.49), daily_payment = recommended_amount × est_factor ÷ (term_months × 21).
+- reasons: the 2-5 facts that drive the decision, with numbers. conditions: what a lender will ask for before funding (e.g. "MTD statement", "payoff letter for X"). next_step: one short sentence for the broker.
 industry must be one of: ${INDUSTRIES.join('; ')} (or null). product must be one of: ${PRODUCTS.join('; ')} (MCA if unclear). state is the 2-letter code.
 Answer with JSON only, in this shape:
 {"business_name":string|null,"contact_name":string|null,"contact_email":string|null,"contact_phone":string|null,"amount_requested":number|null,"product":string,"industry":string|null,"state":string|null,"city":string|null,"use_of_funds":string|null,
 "months":[{"month":"YYYY-MM","revenue":number,"deposit_count":number,"avg_daily_balance":number|null,"nsf":number,"negative_days":number}],"monthly_revenue":number|null,"avg_daily_balance":number|null,"deposits_per_month":number|null,"nsf":number|null,"fico":number|null,"time_in_business_months":number|null,"open_positions":number|null,"positions":[{"lender":string,"amount":number,"frequency":"daily"|"weekly"|"other"}],
-"documents":[{"file":string,"type":"application"|"bank_statement"|"drivers_license"|"voided_check"|"tax_return"|"other","month":"YYYY-MM"|null,"signed":true|false|null}],"red_flags":[string],"summary":string}
+"documents":[{"file":string,"type":"application"|"bank_statement"|"drivers_license"|"voided_check"|"tax_return"|"other","month":"YYYY-MM"|null,"signed":true|false|null}],"red_flags":[string],"summary":string,
+"underwriting":{"decision":"fundable"|"borderline"|"decline"|"pending","grade":"A"|"B"|"C"|"D"|null,"max_advance":number|null,"recommended_amount":number|null,"term_months":number|null,"est_factor":number|null,"daily_payment":number|null,"reasons":[string],"conditions":[string],"next_step":string}}
 
 ATTACHED FILES: ${files.join(', ') || 'none'}
 
@@ -109,7 +118,12 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
   const product = PRODUCTS.includes(r?.product) ? r.product : 'MCA';
   const industry = INDUSTRIES.includes(r?.industry) ? r.industry : '';
   const state = /^[A-Z]{2}$/.test(String(r?.state || '').toUpperCase()) ? String(r.state).toUpperCase() : '';
-  const ai = { at: Date.now(), from: 'jotform', mail: m.id, summary: String(r?.summary || ''), months: r?.months || [], positions: r?.positions || [], flags: r?.red_flags || [] };
+  const u = r?.underwriting || {};
+  const DEC = ['fundable', 'borderline', 'decline', 'pending'];
+  const uw = { at: Date.now(), by: 'Claude', decision: DEC.includes(u.decision) ? u.decision : 'pending', grade: ['A', 'B', 'C', 'D'].includes(u.grade) ? u.grade : null,
+    maxAdvance: num(u.max_advance), amount: num(u.recommended_amount), termMonths: num(u.term_months), factor: num(u.est_factor), daily: num(u.daily_payment),
+    reasons: (Array.isArray(u.reasons) ? u.reasons : []).map(String).slice(0, 6), conditions: (Array.isArray(u.conditions) ? u.conditions : []).map(String).slice(0, 6), next: String(u.next_step || '').slice(0, 300) };
+  const ai = { at: Date.now(), from: 'jotform', mail: m.id, summary: String(r?.summary || ''), months: r?.months || [], positions: r?.positions || [], flags: r?.red_flags || [], uw };
 
   // Gmail never creates deals: an email about a business that is not in the CRM is logged for review instead.
   if (!deal && ref.startsWith('GM-')) return { ...res, status: 'skipped', business, note: 'Business is not in the CRM. Logged for review; no deal created.' };
@@ -135,7 +149,7 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
     }
     res.status = 'created';
   } else {
-    const fill: any = { extra: { ...(deal.extra || {}), ai: fillOnly && deal.extra?.ai ? deal.extra.ai : ai } };
+    const fill: any = { extra: { ...(deal.extra || {}), ai: fillOnly && deal.extra?.ai ? { ...deal.extra.ai, ...(uw.decision !== 'pending' || !deal.extra.ai.uw ? { uw } : {}) } : ai } };
     for (const [k, v] of Object.entries(fin)) if (v !== null && (!fillOnly || deal[k] === null || deal[k] === undefined)) fill[k] = v; // fresh statement numbers win, unless fillOnly
     if (!deal.industry && industry) fill.industry = industry;
     if (!deal.state && state) fill.state = state;
@@ -199,6 +213,9 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
   const top = ranked.slice(0, 10).map((x) => ({ lender: x.l.name, code: x.l.code, score: x.f.score, ok: x.f.ok, failed: x.f.checks.filter((c) => !c[0]).map((c) => c[1]) }));
   if (!haveNumbers) res.note = 'waiting for bank statements';
   res.topLenders = top.slice(0, 5).map((t) => `${t.lender} ${t.score}%${t.ok ? ' (eligible)' : ''}`);
+  // a later email without statements never wipes an earlier real verdict
+  const prevUw = deal.extra?.ai?.uw;
+  if (uw.decision === 'pending' && prevUw && prevUw.decision !== 'pending') ai.uw = prevUw;
   await sb.from('deals').update({ extra: { ...(deal.extra || {}), ai, matches: { at: Date.now(), top }, lastIn: { by: 'Jotform', at: new Date().toISOString(), what: 'Jotform application' } } }).eq('id', deal.id);
 
   const money = (n: any) => (num(n) === null ? 'n/a' : '$' + Math.round(n).toLocaleString('en-US'));
@@ -207,6 +224,7 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
     body: `Jotform submission read by Claude ("${m.subject}"). ${stored} file${stored === 1 ? '' : 's'} stored. `
       + (haveNumbers ? `Revenue ${money(deal.monthly_revenue)}/mo, ADB ${money(deal.avg_daily_balance)}, NSF ${deal.nsf_count ?? 'n/a'}, positions ${deal.positions ?? 'n/a'}. ${eligible} of the top 10 lenders fully eligible. Best matches: ${top.slice(0, 5).map((t) => `${t.lender} (${t.score}%)`).join(', ')}.`
         : 'No bank statements yet, so lenders are not matched. Matching runs when the statements come in.')
+      + (uw.decision !== 'pending' ? ` Claude underwriting: ${uw.decision.toUpperCase()}${uw.grade ? ` (grade ${uw.grade})` : ''}${uw.amount ? `, ask for ${money(uw.amount)}` : ''}${uw.maxAdvance ? ` (max ${money(uw.maxAdvance)})` : ''}. ${uw.reasons.slice(0, 3).join('; ')}.` : ' Claude underwriting: pending until bank statements arrive.')
       + (ai.flags.length ? ` Red flags: ${ai.flags.join('; ')}.` : '') + (res.fileErrors.length ? ` Files not read: ${res.fileErrors.join('; ')}.` : ''),
     extra: { by: 'Claude', jotform: true } }, { onConflict: 'workspace_id,code' });
   // documents check: 3 bank statements + 1 signed application; Slack alert while anything is missing
