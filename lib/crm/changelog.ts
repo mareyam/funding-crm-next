@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'Offers: factor up to 3 decimals (1.499), term in half months (4.5)',
+    before: 'Factor rate allowed only 2 decimals (1.499 was refused). Term was saved as a whole number, so 4.5 months became 5.',
+    what: ['Factor rate takes 3 decimals, e.g. 1.499, and is saved exactly', 'Term (months) takes decimals, e.g. 4.5, and is saved as 4.5 (database column changed; existing offers unchanged)', 'Same on Add offer, the lender decision form and the lender link page'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'Missing-documents email now goes to Maryam, Christine and Patrick',
     before: 'The missing-documents email went only to Maryam and listed items as "[ ] item".',
     what: ['The email goes to maryam@, christine@ and Patrick (his email from the team list)', 'It starts with "❌ Missing documents: …" (subject and first line), then the deal, the months needed and a link to the deal'],
