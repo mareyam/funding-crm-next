@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'No automatic refresh: "New deals arrived, click to see"',
+    before: 'The page refreshed itself when you paused, and pop-ups said "Reload to see".',
+    what: ['The page never refreshes by itself', 'When new deals arrive, a button at the top says "New deal arrived, click to see" (or "3 new deals arrived…"); it refreshes only when clicked'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'AI only on "Process with AI"; no more "Reload to see" pop-ups',
     before: 'The AI started by itself after uploads, on the deal page and every 15 minutes. Pop-ups kept saying "Reload to see".',
     what: ['The AI runs only when someone presses "✦ Process with AI" on the deal\'s Documents tab (it shows "⏳ Processing by AI…" and then what was filled in)', 'Nothing starts by itself: not after uploads, not on opening a deal, not on the 15-minute check', 'Both "Reload to see" pop-ups are gone; the page refreshes itself quietly when you pause for 45 seconds', 'New Jotform / Gmail applications are still read as they arrive (unchanged)'],
