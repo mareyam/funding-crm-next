@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'Catch-up of old deals paused',
+    before: 'The 15-minute check would read the 37 older deals with no verdict.',
+    what: ['Paused: older deals are not read for now', 'Files added from now on are still read automatically (backup in case the page was closed before the 20-second read)'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'Every deal gets the full Claude read automatically',
     before: 'Deals read before Dec 18 (e.g. D-1109) had numbers but no Claude underwriting verdict, and files that arrived later (e.g. a month-to-date statement) were stored but never read.',
     what: ['Every 15 minutes the server finds deals with an unread file or no underwriting verdict and has Claude read them (2 per run): verdict, lender match, document check', 'Numbers someone already typed are kept; only empty fields are filled', 'The 37 deals missing this are caught up by the 15-minute check, 2 at a time'],

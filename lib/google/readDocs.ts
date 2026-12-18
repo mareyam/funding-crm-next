@@ -20,6 +20,7 @@ export async function readDealDocs(adm: any, ws: string, memberId: string, dealI
   `UP-${deal.code}`, true, deal.id, keep, true);
 }
 
+const BACKLOG_ON = false, PAUSED_AT = Date.parse('2026-12-18T19:20:00Z');
 const UW_START = Date.parse('2026-12-18T17:10:00Z');
 
 /** Safety net, every 15 minutes: any deal with a stored file Claude has not read yet, or no underwriting verdict, gets read (2 deals per run). */
@@ -30,7 +31,9 @@ export async function unreadDocsJob(adm: any, ws: string, memberId: string, max 
   for (const r of rows || []) {
     // no verdict: only deals read before the underwriting step existed (or never read); a recent read that ended 'pending' is not repeated
     const ai = r.deals?.extra?.ai, noUw = (!ai?.uw || ai.uw.decision === 'pending') && (!ai?.at || ai.at < UW_START);
-    if (!r.extracted || noUw) need.set(r.deal_id, true);
+    // backlog paused (user, 12/19): only files added from now on are read here; older deals wait until BACKLOG_ON
+    if (!BACKLOG_ON && Date.parse(r.updated_at) < PAUSED_AT) continue;
+    if (!r.extracted || (BACKLOG_ON && noUw)) need.set(r.deal_id, true);
   }
   const out: any[] = [];
   for (const id of [...need.keys()].slice(0, max)) {
