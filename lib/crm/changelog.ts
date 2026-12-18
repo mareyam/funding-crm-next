@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-19', title: 'Offers: factor up to 3 decimals (1.499), term in half months (4.5)',
     before: 'Factor rate allowed only 2 decimals (1.499 was refused). Term was saved as a whole number, so 4.5 months became 5.',
     what: ['Factor rate takes 3 decimals, e.g. 1.499, and is saved exactly', 'Term (months) takes decimals, e.g. 4.5, and is saved as 4.5 (database column changed; existing offers unchanged)', 'Same on Add offer, the lender decision form and the lender link page'],
-    commits: [],
+    commits: ['fc5f79e'],
   },
   {
     date: '2026-12-19', title: 'Missing-documents email now goes to Maryam, Christine and Patrick',
