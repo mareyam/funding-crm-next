@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-19', title: 'Upload page: logo top-left and Back button',
     before: 'The upload page showed an old note ("runs from a file on your computer") and only a small "Back to the deal" link; the earlier button fix went to an unused copy of the page.',
     what: ['"Funding CRM · Secure document upload" now sits top-left, above the blue note', '"← Back to deal D-…" button top-right', 'Blue note updated: files added here go to the Documents tab and are read by the AI'],
-    commits: [],
+    commits: ['28fc548'],
   },
   {
     date: '2026-12-19', title: 'Catch-up of old deals paused',
