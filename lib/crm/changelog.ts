@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-19', title: 'Test copy of a lender submission email to Maryam',
     before: 'There was no way to see a submission email before it went to a lender.',
     what: ['A test copy of a deal\'s submission email (new design, files attached) can be sent only to maryam@allstatefundpros.com, marked [TEST], with no BCC', 'Nothing is recorded on the deal and no lender gets it'],
-    commits: [],
+    commits: ['b9a1083'],
   },
   {
     date: '2026-12-19', title: 'Offer term shows months: "4.5 months · 19 weekly payments"',
