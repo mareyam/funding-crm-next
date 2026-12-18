@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-18', title: 'Claude underwriting on every new application',
     before: 'Claude read the application and statements (revenue, balance, NSF, positions, red flags, lender matches) but gave no verdict.',
     what: ['Each application / statements email (Jotform or Gmail) now also gets a Claude verdict: Fundable / Borderline / Likely decline (or waiting for statements), grade A-D', 'Saved on the deal: amount to ask lenders for, most likely to fund, term, estimated factor and daily payment, the reasons, what lenders will ask for, next step', 'Deal → Underwriting tab: "Claude underwriting" card; Deal → Overview: one-line verdict at the top', 'Same Claude read as before (no extra cost per email); a later email without statements never wipes an earlier verdict'],
-    commits: [],
+    commits: ['53d5cc4'],
   },
   {
     date: '2026-12-18', title: 'Lender points editable on the Lenders page',
