@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-19', title: 'Offer term shows months: "4.5 months · 19 weekly payments"',
     before: 'A term typed in months showed as a number of payments ("4.5 weekly payments").',
     what: ['Offers added with Add offer (or a lender decision) keep the term in months and show "4.5 months · 19 weekly payments"', 'Payments are worked out from the months: x21 daily, x4.33 weekly, x2.17 bi-weekly, x1 monthly', 'Offers already in the CRM (from Gmail and the sheet) show the same as before'],
-    commits: [],
+    commits: ['4a24f45'],
   },
   {
     date: '2026-12-19', title: 'New email design for lender submissions and merchant follow-ups',
