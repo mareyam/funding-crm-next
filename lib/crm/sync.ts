@@ -391,6 +391,7 @@ export function createSync(ctx: SyncCtx, maps: Maps, onStatus: (s: SyncStatus) =
   }
 
   async function run() {
+    timer = null; // the 400 ms wait is over (left set, busy() stayed true forever and every page exit warned "Changes may not be saved")
     if (running || !pending) return;
     running = true;
     const S = pending; pending = null;

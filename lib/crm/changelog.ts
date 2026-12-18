@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'No more false "Changes you made may not be saved" warning',
+    before: 'After the first save, the CRM always thought a save was still waiting, so the browser warned on every page exit or reload even though everything was saved.',
+    what: ['The warning now only shows if a save is really still in progress (a second or less after a change)'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'Claude only: OpenAI backup turned off',
     before: 'If Claude failed and an OpenAI key was set, OpenAI answered instead.',
     what: ['All AI reading, sorting and underwriting uses Claude only', 'If Claude fails, the job retries (5 times over ~5 hours) and then shows in Dead letters; nothing goes to OpenAI'],
