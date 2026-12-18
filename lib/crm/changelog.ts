@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-19', title: 'No more false "Changes you made may not be saved" warning',
     before: 'After the first save, the CRM always thought a save was still waiting, so the browser warned on every page exit or reload even though everything was saved.',
     what: ['The warning now only shows if a save is really still in progress (a second or less after a change)'],
-    commits: [],
+    commits: ['4c5fd2a'],
   },
   {
     date: '2026-12-19', title: 'Claude only: OpenAI backup turned off',
