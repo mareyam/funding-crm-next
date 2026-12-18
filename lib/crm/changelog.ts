@@ -8,13 +8,13 @@ export const CHANGES: Change[] = [
     date: '2026-12-19', title: 'Missing-documents email now goes to Maryam, Christine and Patrick',
     before: 'The missing-documents email went only to Maryam and listed items as "[ ] item".',
     what: ['The email goes to maryam@, christine@ and Patrick (his email from the team list)', 'It starts with "❌ Missing documents: …" (subject and first line), then the deal, the months needed and a link to the deal'],
-    commits: [],
+    commits: ['ef1bfa2'],
   },
   {
     date: '2026-12-19', title: 'Unchecked pages switched off; Google connect only for info@ and christine@',
     before: 'Every sidebar page was clickable, and any owner could see "Google Sheets & Gmail".',
     what: ['Intake, Leads, Documents, Dialer, Automations, Run log and Dead letters are greyed out in the sidebar and cannot be clicked; hovering shows "not verified"', '"Google Sheets & Gmail" (connect to Google) shows only for info@allstatefundpros.com and christine@allstatefundpros.com, and its page is locked for everyone else'],
-    commits: [],
+    commits: ['d15a2ce'],
   },
   {
     date: '2026-12-19', title: 'No automatic refresh: "New deals arrived, click to see"',
