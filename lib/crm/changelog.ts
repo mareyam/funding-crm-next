@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'Decimals allowed in every number field',
+    before: 'Number fields only took whole numbers (or 0.25 / 0.01 steps), e.g. Monthly revenue 19675.9 was refused with "Please enter a valid value".',
+    what: ['Every number box in the CRM now accepts any decimal (revenue, balances, amounts, points, factor rates, settings)', 'Counts (deposits, NSFs, FICO, months in business, positions) are still saved as whole numbers'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'Bold "Processed by AI" labels',
     before: 'Nothing showed whether Claude had read a file.',
     what: ['Documents tab: bold green "✓ Processed by AI" under each file Claude has read (application also shows signed / NOT signed); "Not read by AI yet" otherwise', 'Overview → Financial profile: bold "✓ Processed by AI on <date>"'],

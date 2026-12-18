@@ -7,6 +7,7 @@ import { Topbar } from './Topbar';
 import { MobileNav, Overlays } from './Overlays';
 import { RouterBridge } from './RouterBridge';
 import { FitScroll } from './FitScroll';
+import { AnyStep } from './AnyStep';
 import { SessionProvider, type Session } from '@/components/auth/SessionProvider';
 
 // The app frame: React sidebar, top bar and phone menu around the page area.
@@ -29,6 +30,7 @@ export function CrmShell({ children, session }: { children: React.ReactNode; ses
       <Suspense fallback={null}>
         <RouterBridge />
         <FitScroll />
+        <AnyStep />
       </Suspense>
       <DataBoot />
       <GmailAutoSync />
