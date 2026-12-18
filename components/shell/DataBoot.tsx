@@ -82,8 +82,8 @@ export function DataBoot() {
     <>
       {phase === 'ready' || phase === 'importing' ? (
         <>
-          <Script id="crm-table-labels" src="/legacy/table-labels.js" strategy="afterInteractive" />
-          <Script id="crm-engine" src="/legacy/crm-engine.js" strategy="afterInteractive" />
+          <Script id="crm-table-labels" src={"/legacy/table-labels.js?v=" + process.env.NEXT_PUBLIC_BUILD} strategy="afterInteractive" />
+          <Script id="crm-engine" src={"/legacy/crm-engine.js?v=" + process.env.NEXT_PUBLIC_BUILD} strategy="afterInteractive" />
         </>
       ) : null}
       {phase === 'loading' && <Banner>Loading your CRM data…</Banner>}
