@@ -7,8 +7,8 @@ export const CHANGES: Change[] = [
   {
     date: '2026-12-19', title: 'Every deal gets the full Claude read automatically',
     before: 'Deals read before Dec 18 (e.g. D-1109) had numbers but no Claude underwriting verdict, and files that arrived later (e.g. a month-to-date statement) were stored but never read.',
-    what: ['Every 15 minutes the server finds deals with an unread file or no underwriting verdict and has Claude read them (2 per run): verdict, lender match, document check', 'Numbers someone already typed are kept; only empty fields are filled', 'The 37 deals missing this were read now'],
-    commits: [],
+    what: ['Every 15 minutes the server finds deals with an unread file or no underwriting verdict and has Claude read them (2 per run): verdict, lender match, document check', 'Numbers someone already typed are kept; only empty fields are filled', 'The 37 deals missing this are caught up by the 15-minute check, 2 at a time'],
+    commits: ['a9c77f3'],
   },
   {
     date: '2026-12-19', title: 'Big "Back to deal" button on the upload page',
