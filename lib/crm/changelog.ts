@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-19', title: 'AI statement numbers come out the same every time',
     before: 'Claude worked out the averages itself, so the same 4 files gave monthly revenue of $19,676, $16,585 and $6,572 on different reads.',
     what: ['Claude now only copies figures off each statement: printed total deposits, every non-revenue credit (transfers, MCA/loan funding, refunds) with its amount, printed average balance, NSF and negative days', 'The CRM does the maths: revenue per month = total deposits minus those credits; then plain averages over full months (month-to-date left out)', 'Open positions = each lender counted once; NSF = latest month'],
-    commits: [],
+    commits: ['9827991'],
   },
   {
     date: '2026-12-19', title: 'AI starts by itself on the deal page, with live status',
