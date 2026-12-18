@@ -11,7 +11,7 @@ export function HomePage() {
   const crm = useCrm();
   const mine = useMine();
   const router = useRouter();
-  const [renP, setRenP] = useState<'day' | 'week' | 'month'>('month');
+  const [renP, setRenP] = useState<'day' | 'week' | 'month' | 'm3' | 'all'>('month');
   if (!crm) return <Loading />;
   const { S, h } = crm;
   const me = S.settings.user;
@@ -23,7 +23,7 @@ export function HomePage() {
   const pipeDeals = deals.filter(d => ['OFR', 'ACC', 'ONA'].includes(d.stage)); const pipe = pipeDeals.reduce((a, d) => a + offerValue(d), 0); const wComm = od.reduce((a, d) => a + h.estComm(d) * h.stage(d.stage).prob, 0);
   const mStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
   const fundedM: any[] = C.fundingRowsOf(deals).filter((d: any) => d.funding.date >= mStart); // one row per funding
-  const newToday = deals.filter(d => d.created >= today).length + S.leads.filter((l: any) => l.created >= today).length;
+  const newToday = deals.filter(d => d.created >= today).length; // applications in from Gmail / Jotform today
   const offersWaiting = od.filter(d => d.stage === 'OFR');
   const missingDocs = od.filter(d => h.missing(d).length && h.sIdx(d.stage) >= h.sIdx('APP'));
   const ready = od.filter(d => d.stage === 'RDY');
@@ -42,11 +42,13 @@ export function HomePage() {
   ].filter(Boolean) as [string, string, string][];
 
   const myTasks = tasks.filter(t => !t.done).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 6);
-  const byStage = S.stages.filter((st: any) => st.type === 'open').map((st: any) => ({ st, ds: od.filter(d => d.stage === st.id) }));
+  // this month's submissions: rows from the submission sheet's month tab (ref GS-…, some dated late last month) plus Gmail / Jotform deals created this month
+  const monthDeals = deals.filter(d => String((d as any).ref || '').startsWith('GS-') || d.created >= mStart);
+  const byStage = S.stages.map((st: any) => ({ st, ds: monthDeals.filter(d => d.stage === st.id) })).filter((x: any) => x.st.type === 'open' || x.ds.length);
   const maxV = Math.max(1, ...byStage.map((x: any) => x.ds.reduce((a: number, d: Deal) => a + d.amount, 0)));
   const kpis: [string, string | number, string][] = [
     ['Pipeline value', h.short(pipe), pipeDeals.length + ' approved deals not closed'],
-    ['New today', newToday, 'deals and leads'],
+    ['New today', newToday, 'new applications (Gmail / Jotform)'],
     ['Funded this month', h.short(fundedM.reduce((a, d) => a + d.funding.amount, 0)), h.pl(fundedM.length, 'funding') + ', ' + h.pl(C.merchantCount(fundedM), 'merchant')],
     ['Commission this month', h.money(fundedM.reduce((a, d) => a + d.funding.commission, 0)), 'one figure per funding'],
   ];
@@ -75,11 +77,11 @@ export function HomePage() {
         <div className="grid">
           {(() => {
             const lname = (lid: string) => (S.lenders.find((l: any) => l.id === lid) || { name: lid || '—' }).name;
-            const max = renP === 'day' ? 0 : renP === 'week' ? 7 : 30;
-            const all = deals.map((d: Deal) => ({ d, r: C.renewalOf(d) })).filter((x: any) => x.r && x.r.days >= 0 && x.r.days <= 30).sort((a: any, b: any) => a.r.days - b.r.days);
+            const LIM = { day: 0, week: 7, month: 30, m3: 90, all: 100000 } as const; const max = LIM[renP];
+            const all = deals.map((d: Deal) => ({ d, r: C.renewalOf(d) })).filter((x: any) => x.r && x.r.days >= 0).sort((a: any, b: any) => a.r.days - b.r.days);
             const ren = all.filter((x: any) => x.r.days <= max);
             const n = (m: number) => all.filter((x: any) => x.r.days <= m).length;
-            const P: [typeof renP, string, number][] = [['day', 'Today', n(0)], ['week', 'This week', n(7)], ['month', 'This month', n(30)]];
+            const P: [typeof renP, string, number][] = [['day', 'Today', n(0)], ['week', 'This week', n(7)], ['month', 'This month', n(30)], ['m3', 'Next 3 months', n(90)], ['all', 'All upcoming', n(100000)]];
             return (
               <div className="tw">
                 <div style={{ padding: '14px 16px 6px', gap: 8, flexWrap: 'wrap' }} className="row">
@@ -98,14 +100,14 @@ export function HomePage() {
                         <td>{lname(r.lender)}</td>
                         <td><Av crm={crm} id={d.owner} /></td>
                       </tr>
-                    )) : <tr><td colSpan={5} className="empty">No renewals {renP === 'day' ? 'today' : renP === 'week' ? 'in the next 7 days' : 'in the next 30 days'}.</td></tr>}
+                    )) : <tr><td colSpan={5} className="empty">No renewals {({ day: 'today', week: 'in the next 7 days', month: 'in the next 30 days', m3: 'in the next 3 months', all: 'coming up' } as const)[renP]}.</td></tr>}
                   </tbody>
                 </table>
               </div>
             );
           })()}
           <div className="card">
-            <div className="hd"><h2>Pipeline by stage</h2><Link className="btn sm ghost" href="/deals?mode=board">Board →</Link></div>
+            <div className="hd"><h2>Pipeline by stage <span className="mute" style={{ fontWeight: 500 }}>{new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' })} · {monthDeals.length} deals</span></h2><Link className="btn sm ghost" href="/deals?mode=board">Board →</Link></div>
             {byStage.map(({ st, ds }: any) => {
               const v = ds.reduce((a: number, d: Deal) => a + d.amount, 0);
               return (
