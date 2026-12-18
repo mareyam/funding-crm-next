@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-19', title: 'AI statement numbers come out the same every time',
+    before: 'Claude worked out the averages itself, so the same 4 files gave monthly revenue of $19,676, $16,585 and $6,572 on different reads.',
+    what: ['Claude now only copies figures off each statement: printed total deposits, every non-revenue credit (transfers, MCA/loan funding, refunds) with its amount, printed average balance, NSF and negative days', 'The CRM does the maths: revenue per month = total deposits minus those credits; then plain averages over full months (month-to-date left out)', 'Open positions = each lender counted once; NSF = latest month'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'AI starts by itself on the deal page, with live status',
     before: 'After uploading files and going back to the deal, the files said "Not read by AI yet" and nothing showed whether the AI was working.',
     what: ['Opening a deal with unread files starts the AI read right away (also ~8 s after an upload)', 'Each file shows "⏳ Processing by AI…" while it runs, then "✓ Processed by AI"', 'When done, the page refreshes and a green box lists what was filled: revenue, balance, NSF, positions, deposits, time in business, Claude verdict, documents, top lenders', 'If it fails: red message with Try again'],

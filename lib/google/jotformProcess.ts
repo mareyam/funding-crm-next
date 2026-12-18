@@ -3,6 +3,7 @@
 // the files go to deal storage, the underwriting numbers fill the deal, and active lenders are ranked
 // with the CRM's own fit rules (lib/crm/calc.ts). Nothing is sent to lenders; matching is a list to act on.
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { statementNumbers } from './statementMath';
 import { askJson, type Doc, type Img } from '@/lib/claude/server';
 import { BUCKET } from '@/lib/crm/bucket';
 import { fit, type Deal, type Lender } from '@/lib/crm/calc';
@@ -23,12 +24,15 @@ const must = <T,>(r: { data: T; error: any }, what: string): T => { if (r.error)
 function prompt(m: JotMail, files: string[]) {
   return `You work at a small-business funding broker (MCA, loans). A merchant filled in a Jotform application. Below is the notification email with their answers; the uploaded files are attached.
 1) Read the application answers.
-2) Read the bank statements as an underwriter:
-- Monthly revenue = average of true business deposits per month. Leave out transfers between the merchant's own accounts, loan or MCA funding deposits, and refunds/reversals.
-- Average daily balance = average of each month's average daily balance (use the statement's figure if it shows one).
-- Deposits per month = average count of deposits.
-- NSF = total NSF / returned items / overdraft fees plus negative-balance days, for the most recent month.
-- Open positions = number of different MCA or loan lenders taking recurring daily or weekly debits. List each one.
+2) Read the bank statements exactly. Copy figures from the statements; do not estimate or round. The CRM does the averaging, so give one entry in "months" per statement (per account per month):
+- month: the statement period's month (YYYY-MM). partial: true if it is a month-to-date / partial statement.
+- beginning_balance and ending_balance: as printed in the statement summary.
+- total_deposits: the statement's own "Total deposits / credits / additions" summary figure, exactly as printed. If there is no summary line, add up every credit line.
+- excluded: each credit that is NOT business revenue, with its amount as printed: transfers from the merchant's own accounts, loan or MCA funding deposits (lender names such as OnDeck, Kapitus, Bizfund, any "funding"/"capital"/"advance" deposit), refunds/reversals, returned-item credits. List every one; give an empty list if there are none.
+- deposit_count: the number of credit lines that are business revenue (all credits minus the excluded ones).
+- avg_daily_balance: the statement's printed average daily / average ledger balance. If it does not print one, the average of the daily ending balances in its daily-balance table. If there is no table either, null.
+- nsf: count of NSF / returned-item / overdraft fees in that month. negative_days: count of days that ended below zero.
+- Open positions: every MCA or loan lender taking recurring daily or weekly debits, once per lender, with its usual debit amount.
 - FICO and time in business only if stated (application or credit report). Time in business in months, from the business start date to ${new Date().toISOString().slice(0, 10)}.
 - Use null for anything you cannot find. Do not guess.
 3) Say what each attached file is. For an application, signed = true only if it carries the merchant's signature (handwritten, typed e-signature, or a completed DocuSign / Jotform / Adobe signature block); false if the signature line is blank; null if you cannot tell. For other files signed = null.
@@ -43,7 +47,7 @@ function prompt(m: JotMail, files: string[]) {
 industry must be one of: ${INDUSTRIES.join('; ')} (or null). product must be one of: ${PRODUCTS.join('; ')} (MCA if unclear). state is the 2-letter code.
 Answer with JSON only, in this shape:
 {"business_name":string|null,"contact_name":string|null,"contact_email":string|null,"contact_phone":string|null,"amount_requested":number|null,"product":string,"industry":string|null,"state":string|null,"city":string|null,"use_of_funds":string|null,
-"months":[{"month":"YYYY-MM","revenue":number,"deposit_count":number,"avg_daily_balance":number|null,"nsf":number,"negative_days":number}],"monthly_revenue":number|null,"avg_daily_balance":number|null,"deposits_per_month":number|null,"nsf":number|null,"fico":number|null,"time_in_business_months":number|null,"open_positions":number|null,"positions":[{"lender":string,"amount":number,"frequency":"daily"|"weekly"|"other"}],
+"months":[{"month":"YYYY-MM","partial":boolean,"beginning_balance":number|null,"ending_balance":number|null,"total_deposits":number,"excluded":[{"description":string,"amount":number}],"deposit_count":number,"avg_daily_balance":number|null,"nsf":number,"negative_days":number}],"fico":number|null,"time_in_business_months":number|null,"open_positions":number|null,"positions":[{"lender":string,"amount":number,"frequency":"daily"|"weekly"|"other"}],
 "documents":[{"file":string,"type":"application"|"bank_statement"|"drivers_license"|"voided_check"|"tax_return"|"other","month":"YYYY-MM"|null,"signed":true|false|null}],"red_flags":[string],"summary":string,
 "underwriting":{"decision":"fundable"|"borderline"|"decline"|"pending","grade":"A"|"B"|"C"|"D"|null,"max_advance":number|null,"recommended_amount":number|null,"term_months":number|null,"est_factor":number|null,"daily_payment":number|null,"reasons":[string],"conditions":[string],"next_step":string}}
 
@@ -112,9 +116,11 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
       deal = recent.find((d) => bkey(d.business) && bkey(d.business) === bkey(name)) || null;
     }
   }
+  const st = statementNumbers(r);
+  if (r) r.months = st.months; // keeps each month's revenue as worked out here
   const fin = {
-    monthly_revenue: num(r?.monthly_revenue), avg_daily_balance: num(r?.avg_daily_balance), monthly_deposits: int(r?.deposits_per_month), nsf_count: int(r?.nsf),
-    fico: int(r?.fico), tib_months: int(r?.time_in_business_months), positions: int(r?.open_positions),
+    monthly_revenue: st.revenue, avg_daily_balance: st.adb, monthly_deposits: st.deposits, nsf_count: st.nsf,
+    fico: int(r?.fico), tib_months: int(r?.time_in_business_months), positions: st.positions ?? int(r?.open_positions),
   };
   const product = PRODUCTS.includes(r?.product) ? r.product : 'MCA';
   const industry = INDUSTRIES.includes(r?.industry) ? r.industry : '';
