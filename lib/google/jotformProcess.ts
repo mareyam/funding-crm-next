@@ -32,7 +32,7 @@ function prompt(m: JotMail, files: string[]) {
 - deposit_count: the number of credit lines that are business revenue (all credits minus the excluded ones).
 - avg_daily_balance: the statement's printed average daily / average ledger balance. If it does not print one, the average of the daily ending balances in its daily-balance table. If there is no table either, null.
 - nsf: count of NSF / returned-item / overdraft fees in that month. negative_days: count of days that ended below zero.
-- Open positions: every MCA or loan lender taking recurring daily or weekly debits, once per lender, with its usual debit amount.
+- Open positions: every MCA / business-funding lender taking recurring daily or weekly debits, once per lender, with its usual debit amount. Monthly consumer loans, credit cards, car loans, mortgages and rent are NOT positions: list them only as "other" if at all.
 - FICO and time in business only if stated (application or credit report). Time in business in months, from the business start date to ${new Date().toISOString().slice(0, 10)}.
 - Use null for anything you cannot find. Do not guess.
 3) Say what each attached file is. For an application, signed = true only if it carries the merchant's signature (handwritten, typed e-signature, or a completed DocuSign / Jotform / Adobe signature block); false if the signature line is blank; null if you cannot tell. For other files signed = null.
