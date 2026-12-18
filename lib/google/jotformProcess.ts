@@ -187,7 +187,7 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
     const keyByName = new Map(m.files.map((f) => [f.name, f.attachmentId || '']));
     for (const f of got) {
       const key = keyByName.get(f.name); if (!key) continue;
-      const u = await sb.from('documents').update({ extracted: types.get(f.name) || null }).eq('deal_id', deal.id).eq('doc_key', key);
+      const u = await sb.from('documents').update({ extracted: types.get(f.name) || { type: 'other', read: true } }).eq('deal_id', deal.id).eq('doc_key', key);
       if (u.error) res.fileErrors.push(`${f.name}: ${u.error.message}`); else stored++;
     }
   }
