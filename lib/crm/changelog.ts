@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-19', title: 'New email design for lender submissions and merchant follow-ups',
     before: 'Lender submissions and follow-up emails were plain text signed "Alex, AllStateFundPros".',
     what: ['Lender submissions: "Allstate Fund Pros · Submission" card with the business and amount as the title, Our ask, Merchant, Total deposits by month, Positions, Attached and Next steps; the deal\'s files are still attached', 'Merchant follow-ups (Nurture): "Let\'s take another look, <name>" card with the email text and a "What I need" box (last 3 months of statements as PDF + this month to date, screenshot OK)', 'Both signed Patrick Stuart, Allstate Fund Pros, call or text (516) 321-0910; a plain-text copy goes with each email'],
-    commits: [],
+    commits: ['d7f69c1'],
   },
   {
     date: '2026-12-19', title: 'Offers: factor up to 3 decimals (1.499), term in half months (4.5)',
