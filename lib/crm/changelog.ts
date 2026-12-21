@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-21', title: 'B2 lenders: own tab on Lenders and a separate B2 table in matching',
     before: 'There was no record of which lenders are in the B2 system.',
     what: ['Lenders page: new "B2 lenders" tab and a B2 column', 'Deal Lender match tab: lenders in B2 get a B2 badge, and a separate "B2 lenders" table shows how every B2 lender fits the deal', 'Lender fit page: new "B2 eligible" count', '56 lenders already in the CRM tagged B2 (their criteria not changed); 97 new B2 lenders added inactive with B2\'s criteria, no send-to email, so they are never emailed and normal matching is unchanged'],
-    commits: [],
+    commits: ['7cdf429'],
   },
   {
     date: '2026-12-19', title: 'AI read: average monthly ending balance; only MCA positions counted',
