@@ -8,8 +8,8 @@ import { sendSlack } from './slack';
 import { MAIL_FROM, sendMime } from '@/lib/google/outbox';
 import { workspaceToken } from '@/lib/google/server';
 
-// Missing-documents email (user, 12/19): goes to Maryam, Christine and Patrick (no BCC) whenever something is missing; once per deal per missing list.
-// Patrick's address is read from the team list (members.email) at send time.
+// Missing-documents email (user, 12/19): goes to Maryam and Christine whenever something is missing; once per deal per missing list.
+// Patrick removed from it (user, 12/21).
 const ALERT_TO = ['maryam@allstatefundpros.com', 'christine@allstatefundpros.com'];
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthName = (ym: string) => MON[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
@@ -62,15 +62,14 @@ export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: {
     sent = await sendSlack(sb, ws, `:page_facing_up: *Missing documents: ${deal.business}* (${deal.code})\nMissing: ${st.missing.join('; ')}\nFrom the email "${check.lastEmail!.subject}" (${check.lastEmail!.from})\n${APP_URL}/deals/${encodeURIComponent(deal.code)}`);
     if (sent) { check.alerted = [...alerted, mail.id].slice(-30); check.alertedAt = check.at; }
   }
-  // email Maryam, Christine and Patrick: once per deal for each different missing list (a new email only when the list changes)
+  // email Maryam and Christine: once per deal for each different missing list (a new email only when the list changes)
   const key = st.missing.join('|');
   if (!st.complete && (prev as any)?.emailedKey !== key) {
     try {
       const { token } = await workspaceToken(sb, ws);
       const b64 = (t: string) => Buffer.from(t).toString('base64');
       const link = `${APP_URL}/deals/${encodeURIComponent(deal.code)}`;
-      const { data: pat } = await sb.from('members').select('email').eq('workspace_id', ws).eq('active', true).ilike('name', 'patrick%').not('email', 'is', null).limit(1).maybeSingle();
-      const to = [...new Set([...ALERT_TO, String((pat as any)?.email || '').toLowerCase()].filter(Boolean))];
+      const to = [...new Set(ALERT_TO)];
       const body = `❌ Missing documents: ${st.missing.join('; ')}\n\n`
         + `Deal: ${deal.business} (${deal.code})\n`
         + `Statements needed: ${st.months.map(monthName).join(', ')} (the 3 months before the deal came in).\n`

@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-21', title: 'Missing-documents email: Patrick removed',
+    before: 'The "Missing documents" alert email went to Maryam, Christine and Patrick.',
+    what: ['The "Missing documents" alert email now goes only to Maryam and Christine'],
+    commits: [],
+  },
+  {
     date: '2026-12-21', title: 'Google sign-in always asks which account',
     before: 'Google sign-in reused the last Google account without asking.',
     what: ['"Continue with Google" and "Connect Google" now always show Google\'s account picker'],
