@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-21', title: 'Kick Advance emails CC Belle automatically',
     before: 'Emails to Kick Advance went only to their submission address.',
     what: ['Any CRM email (send or Gmail draft) addressed to a @kickadvance.com address now CCs belle@kickadvance.com', 'Not added twice if she is already on it; other lenders unchanged'],
-    commits: [],
+    commits: ['5aaf9c1'],
   },
   {
     date: '2026-12-21', title: 'Stage emails: 5 automations (Missing Bank Statements, Offer Not Accepted, Under review, Offer Accepted, Funded)',
@@ -17,7 +17,7 @@ export const CHANGES: Change[] = [
       'Missing Bank Statements + Offer Not Accepted: 1 email a weekday for 7 days; Under review + Offer Accepted: 1 email (asks for the driver\'s license if missing); Funded: days 1, 7, 30, 60, 90',
       'Stops when the deal moves stage, documents arrive, a reply comes in or they opt out; anyone already running in another sequence is skipped', 'Offer Accepted creates a "Prepare the contract" task',
       'Offer Not Accepted left the bank-statements sequence (7 groups now)', 'New-workspace stage names: Missing Bank Statements, Submitted / In Underwriting'],
-    commits: [],
+    commits: ['eb729d0'],
   },
   {
     date: '2026-12-21', title: '"Temp sheets for claude": filled from every email since Friday 12/18, 12 PM EST',
