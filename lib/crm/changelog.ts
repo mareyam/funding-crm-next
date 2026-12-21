@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-21', title: '"Temp sheets for claude": filled from every email since Friday 12/18, 12 PM EST',
     before: 'The inbox log only started from today\'s emails.',
     what: ['Every run reads ALL emails since the last run (the first run starts at Friday 12/18 12:00 PM EST)', 'Each email edits the matching business + lender row in Sheet1, otherwise adds a row', 'Nothing in the sheet is cleared or deleted; a very large backlog carries on in the next run from the last email done'],
-    commits: [],
+    commits: ['6ea2d64'],
   },
   {
     date: '2026-12-21', title: 'Missing-documents email: new recipient list',
