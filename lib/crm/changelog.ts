@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-21', title: 'Duplicate lenders merged: Nexi, Fratello, NewCo',
     before: 'NEXI, FREATELLO, NEWCO CAPITAL GROUP and NEWCO were separate copies of lenders already in the CRM; three of them were active and showed in matching with no email.',
     what: ['NEXI merged into NEXI / FUNDAMENTAL REVERSE (now 47 submissions)', 'FREATELLO merged into FRATELLO (now 52 submissions)', 'NEWCO CAPITAL GROUP and NEWCO merged into NewCo Capital Group LOC (now 37 submissions)', 'Old names kept as other names so emails and sheets still match; no submission lost; 256 lenders, 65 active'],
-    commits: [],
+    commits: ['6613d0e'],
   },
   {
     date: '2026-12-21', title: 'Lenders page: B2 and Praxis moved to their own "Group" filter row',
