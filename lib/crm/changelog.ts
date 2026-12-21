@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-21', title: '"Temp sheets for claude": filled from every email since Friday 12/18, 12 PM EST',
+    before: 'The inbox log only started from today\'s emails.',
+    what: ['Every inbox email from Friday 12/18 12:00 PM EST onwards is read into Sheet1 (edit matching business + lender rows, otherwise add)', 'Worked through oldest first, 100 emails per run, then keeps up with each new email', 'Nothing in the sheet is cleared or deleted'],
+    commits: [],
+  },
+  {
     date: '2026-12-21', title: 'Missing-documents email: new recipient list',
     before: 'The "Missing documents" alert email went to Maryam, Christine and Patrick.',
     what: ['Now goes to Jean, Mae, Vanessa, Judy and Christine', 'Maryam gets a BCC copy; Patrick removed'],

@@ -7,6 +7,7 @@ import { getMails, listIds } from '@/lib/google/jotform';
 // where the inbox log goes: the "Temp sheets for claude" spreadsheet, Sheet1. Rows are only ADDED at the bottom (user, 12/21).
 export const INBOX_SHEET = { id: '1J0MjRrgFgpQsljPLPYQxRe1I6umgU7_FumtRTVhh0LE', gid: 0, title: 'Sheet1 (Temp sheets for claude)' };
 const COUNT = 100;
+const FROM = '2026-12-18T17:00:00Z'; // Friday 12/18, 12:00 PM EST
 
 // "temp sheet for claude" from the newest 100 emails in the connected inbox (Christine's), in the December-tab layout.
 // Gmail is only READ; the CRM's data is not changed (deals are only looked up for contact, rep and stage).
@@ -88,22 +89,19 @@ export async function buildInboxRows(sb: any, ws: string, count = 50) {
 }
 
 // Keeps "Temp sheets for claude" Sheet1 up to date from NEW deal-related emails (user, 12/21: update, edit, add):
-// same business + lender already on the sheet -> that row is edited; otherwise a row is added at the bottom. Never clears, deletes or formats. Emails already added are remembered (last 1000 ids), so nothing is added twice.
-// First run (nothing remembered yet): only today's emails (New York time).
+// same business + lender already on the sheet -> that row is edited; otherwise a row is added at the bottom. Never clears, deletes or formats. Emails already added are remembered (last 5000 ids), so nothing is added twice.
+// Covers every email from Friday 12/18 12:00 PM EST; a backlog is worked through 100 emails per run, oldest first.
 // Row: DATE | DEAL (business) | LENDER | STATUS (where it stands) | LENDER ANSWER | CRM stage | email subject
 export async function writeInboxSheet(sb: any, ws: string, opts: { dryRun?: boolean } = {}) {
   const { token } = await workspaceToken(sb, ws);
   const { data: st } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', 'inbox_sheet_out').maybeSingle();
   const seenList: string[] = Array.isArray((st?.config as any)?.seen) ? (st?.config as any).seen : [];
   const seen = new Set(seenList);
-  let q = 'in:inbox -in:chats newer_than:2d';
-  if (!seenList.length) {
-    const ny = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
-    const offset = Date.now() - ny.getTime(); // NY midnight in real time
-    ny.setHours(0, 0, 0, 0);
-    q = `in:inbox -in:chats after:${Math.floor((ny.getTime() + offset) / 1000)}`;
-  }
-  const fresh = (await listIds(token, q, COUNT)).filter((id) => !seen.has(id)).slice(0, COUNT);
+  // every inbox email from Friday 12/18 12:00 PM New York time onwards (user, 12/21); oldest first, 100 per run,
+  // so a backlog is worked through over the next runs and new emails follow right after it
+  const q = `in:inbox -in:chats after:${Math.floor(Date.parse(FROM) / 1000)}`;
+  const all = await listIds(token, q, 3000); // newest first
+  const fresh = all.filter((id) => !seen.has(id)).reverse().slice(0, COUNT);
   if (!fresh.length) return { skipped: 'no new email' };
   const mails = (await getMails(token, fresh)).sort((a, b) => a.date - b.date); // oldest first, so the sheet reads top to bottom
   const [{ data: lenders }, { data: deals }, { data: stages }] = await Promise.all([
@@ -151,7 +149,7 @@ export async function writeInboxSheet(sb: any, ws: string, opts: { dryRun?: bool
     (opts as any).result = { updated: edits.size, added: adds.length };
   }
   // remember these emails only after the rows were added
-  const keep = [...fresh, ...seenList].slice(0, 1000);
+  const keep = [...fresh, ...seenList].slice(0, 5000);
   await sb.from('integrations').upsert({ workspace_id: ws, key: 'inbox_sheet_out', connected: true, config: { seen: keep, at: new Date().toISOString(), ...((opts as any).result || {}), emails: mails.length } }, { onConflict: 'workspace_id,key' });
   return { ...((opts as any).result || { updated: 0, added: 0 }), emails: mails.length };
 }
