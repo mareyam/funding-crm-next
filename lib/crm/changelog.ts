@@ -10,7 +10,7 @@ export const CHANGES: Change[] = [
       'Updated 105 B2 lenders and 48 Praxis lenders with email, phone, and contact name from CSV data — these lenders now show Submit buttons instead of "B2 only" / "Praxis only"',
       'Dashboard KPI cards (Pipeline value, New today, Funded this month, Commission) are now clickable links that navigate to the relevant page',
     ],
-    commits: [],
+    commits: ["ca34f57"],
   },
   {
     date: '2026-12-22', title: 'Dialer page + Lender Match filters',
