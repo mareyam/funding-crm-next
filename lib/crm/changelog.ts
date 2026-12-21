@@ -10,7 +10,7 @@ export const CHANGES: Change[] = [
     what: ['Contacted (0 deals) renamed Contract Signed; Offers Received → Offer Received', 'Added Contract Sent, Final Review (after Contract Signed) and Waiting Review',
       'Order: New, Application Received, Documents Pending, Ready for Matching, Submitted, Lender Review, Offer Received, Offer Accepted, Contract Sent, Contract Signed, Final Review, Funded, Declined, Withdrawn, Waiting Review',
       'Kept (not deleted): Not Approved, Offer Not Accepted, Killed in Finals, Renewals', 'Colours: Submitted/Lender Review yellow, Offer Accepted purple, contract stages blue, Funded green', 'No deal changed stage'],
-    commits: [],
+    commits: ['472c04c'],
   },
   {
     date: '2026-12-21', title: 'Kick Advance emails CC Belle automatically',
