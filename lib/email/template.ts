@@ -107,11 +107,16 @@ export function submissionEmail(d: any, l: any, docs: { doc_key?: string; file_n
   const what = (d.industry || 'Small').trim();
   const subtitle = [`${what} business${d.state ? ' in ' + d.state : ''}${since ? ' since ' + since.slice(3) : ''}`, nPos ? `${nPos} open position${nPos > 1 ? 's' : ''}` : '']
     .filter(Boolean).join(', ') + '. Full file attached.';
-  const stmts = docs.filter((x) => String(x.doc_key || '').startsWith('bs')).length;
+  const bsDocs = docs.filter((x) => /^bs\d+$/.test(String(x.doc_key || '')));
+  const byAcct = new Map<string, number>();
+  for (const x of bsDocs) { const a = (x as any).extracted?.account || (x as any).extracted?.account_last4 || 'unknown'; byAcct.set(a, (byAcct.get(a) || 0) + 1); }
+  const stmtDesc = byAcct.size <= 1
+    ? (bsDocs.length ? [`${bsDocs.length} month${bsDocs.length > 1 ? 's' : ''} of bank statements`] : [])
+    : [...byAcct].map(([a, n]) => `${n} month${n > 1 ? 's' : ''} Account ${a}`);
   const attached = [
     ...docs.filter((x) => DOC_LABEL[String(x.doc_key)]).map((x) => DOC_LABEL[String(x.doc_key)]),
-    ...(stmts ? [`${stmts} month${stmts > 1 ? 's' : ''} of bank statements`] : []),
-    ...docs.filter((x) => !DOC_LABEL[String(x.doc_key)] && !String(x.doc_key || '').startsWith('bs')).map((x) => String(x.file_name || x.doc_key)),
+    ...stmtDesc,
+    ...docs.filter((x) => !DOC_LABEL[String(x.doc_key)] && !/^bs\d+$/.test(String(x.doc_key || ''))).map((x) => String(x.file_name || x.doc_key)),
   ];
   const months = (Array.isArray(ai.months) ? ai.months : []).filter((m: any) => m?.month && +m.total_deposits)
     .sort((a: any, b: any) => String(a.month).localeCompare(String(b.month)));

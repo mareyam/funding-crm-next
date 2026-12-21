@@ -17,7 +17,8 @@ type Sb = SupabaseClient<any, any, any>;
 type Obj = Record<string, any>;
 export type SyncStatus = { state: 'idle' | 'saving' | 'saved' | 'error'; message?: string; at?: number };
 
-const DOC_KEYS = ['app', 'bs1', 'bs2', 'bs3', 'dl', 'vc', 'eq', 'tax', 'pl', 'ds', 'ar'];
+const DOC_KEYS = ['app', 'bs1', 'bs2', 'bs3', 'dl', 'vc', 'eq', 'tax', 'pl', 'ds', 'ar', 'stips'];
+const isBsKey = (k: string) => /^bs[0-9]+$/.test(k);
 const KNOWN_TOP = ['v', 'settings', 'team', 'stages', 'lenders', 'deals', 'leads', 'tasks', 'intake', 'convos', 'calls',
   'voicemails', 'campaigns', 'ads', 'workflows', 'runs', 'rules', 'integrations', 'webhooks', 'audit', 'contacts', 'glog',
   'dnc', 'dialSet', 'numbers', 'setupFlags', 'notifRead', 'extraProducts', 'prodSet', 'imported', 'pdocs'];
@@ -243,7 +244,8 @@ const SPECS: Spec[] = [
   { table: 'deals', conflict: 'workspace_id,code', key: 'code',
     rows: (S, m, c) => (S.deals || []).map((d: Obj, pos: number) => {
       const ct = d.contact || {}, fn = d.fin || {};
-      const docsRest = rest(d.docs || {}, DOC_KEYS), filesRest = rest(d.files || {}, DOC_KEYS), blobsRest = rest(d.blobs || {}, DOC_KEYS);
+      const docAllKeys = [...DOC_KEYS, ...Object.keys(d.docs || {}).filter(isBsKey), ...Object.keys(d.files || {}).filter(isBsKey), ...Object.keys(d.blobs || {}).filter(isBsKey)];
+      const docsRest = rest(d.docs || {}, docAllKeys), filesRest = rest(d.files || {}, docAllKeys), blobsRest = rest(d.blobs || {}, docAllKeys);
       const subsUnlinked = (d.subs || []).map((s: Obj, i: number) => ({ ...s, pos: i })).filter((s: Obj) => !m.lender.has(s.lender));
       const offersUnlinked = (d.offers || []).map((o: Obj, i: number) => ({ ...o, pos: i })).filter((o: Obj) => !m.lender.has(o.lender));
       return { workspace_id: c.ws, code: d.id, business: str(d.business) || 'Deal', industry: str(d.industry), product: str(d.product) || 'MCA', amount: num(d.amount) ?? 0, use_of_funds: str(d.use),
@@ -270,7 +272,7 @@ const SPECS: Spec[] = [
       extra: { ...rest(f, ['id', 'amount', 'points', 'date', 'paid', 'commission', 'termCount', 'termUnit', 'freq', 'type', 'renewalDate', 'markedBy', 'markedAt', 'rep', 'repName', 'psf', 'source']), ...(m.lender.has(f.lender) ? {} : { lender: f.lender ?? null }) } }))) },
   { table: 'documents', conflict: 'deal_id,doc_key', key: 'code',
     rows: (S, m, c) => (S.deals || []).filter((d: Obj) => m.deal.has(d.id)).flatMap((d: Obj) => {
-      const keys = [...new Set([...Object.keys(d.docs || {}), ...Object.keys(d.files || {})])].filter((k) => DOC_KEYS.includes(k));
+      const keys = [...new Set([...Object.keys(d.docs || {}), ...Object.keys(d.files || {})])].filter((k) => DOC_KEYS.includes(k) || isBsKey(k));
       return keys.map((k) => ({ workspace_id: c.ws, code: `${d.id}:${k}`, deal_id: m.deal.get(d.id), doc_key: k, received: !!(d.docs || {})[k], file_name: (d.files || {})[k] != null ? String(d.files[k]) : null,
         storage_path: (d.blobs || {})[k]?.id ?? null, mime_type: (d.blobs || {})[k]?.type || null, size_bytes: int((d.blobs || {})[k]?.size) ?? null }));
     }) },

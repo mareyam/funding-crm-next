@@ -42,14 +42,41 @@ export function docsFor(S: Pick<State, 'pdocs'> | null, p: string): string[] {
   return p === 'Equipment Financing' ? [...BASE_DOCS, 'eq'] : p === 'SBA Loan' ? [...BASE_DOCS, 'tax', 'pl', 'ds']
     : (p === 'Term Loan' || p === 'Line of Credit') ? [...BASE_DOCS, 'tax'] : p === 'Invoice Factoring' ? [...BASE_DOCS, 'ar'] : BASE_DOCS;
 }
+/** All doc keys on a deal: required ones + any extra bsN slots the deal already has. */
+export function allDocKeys(S: Pick<State, 'pdocs'> | null, d: { product: string; docs: Record<string, any>; files?: Record<string, any> }): string[] {
+  const base = docsFor(S, d.product);
+  const extra = [...new Set([...Object.keys(d.docs || {}), ...Object.keys(d.files || {})])].filter((k) => /^bs[0-9]+$/.test(k) && !base.includes(k)).sort((a, b) => +a.slice(2) - +b.slice(2));
+  return [...base, ...extra];
+}
+/** Next available bsN slot for a new statement upload. */
+export function nextBsSlot(d: { docs: Record<string, any>; files?: Record<string, any> }): string {
+  const used = new Set([...Object.keys(d.docs || {}), ...Object.keys(d.files || {})].filter((k) => /^bs[0-9]+$/.test(k)));
+  for (let i = 1; ; i++) if (!used.has('bs' + i)) return 'bs' + i;
+}
+/** Label for a bank statement key, using the AI-extracted account+month if available. */
+export function bsLabel(d: any, k: string): string {
+  const b = (d.blobs || {})[k];
+  const ai = b?.ai || {};
+  const acct = ai.account ? 'Account ' + ai.account : '';
+  const mo = ai.month && /^\d{4}-\d{2}$/.test(ai.month) ? fmtMonth(ai.month) : '';
+  if (acct && mo) return acct + ' · ' + mo;
+  if (acct) return acct;
+  if (mo) return 'Bank statement · ' + mo;
+  const n = +k.slice(2);
+  return 'Bank statement, month ' + n;
+}
+const fmtMonth = (ym: string) => { const [y, m] = String(ym).split('-').map(Number); const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']; return y && m ? MON[m - 1] + ' ' + y : String(ym); };
 export const stage = (S: State, id: string): Stage => S.stages.find((s) => s.id === id) || { id, name: id, type: 'open', prob: 0 };
 export const sIdx = (S: State, id: string) => S.stages.findIndex((s) => s.id === id);
 export const isOpen = (S: State, d: Deal) => stage(S, d.stage).type === 'open';
-export const need = (S: State, d: Deal) => docsFor(S, d.product);
+export const need = (S: State, d: Deal) => allDocKeys(S, d);
 /** ID and voided check are asked for at contract time, so they only count as missing from Offer Accepted on. */
 export const LATE_DOCS = ['dl', 'vc'];
 const lateStage = (S: State, d: Deal) => { const a = sIdx(S, 'ACC'); return a >= 0 && sIdx(S, d.stage) >= a; };
-export const missing = (S: State, d: Deal) => need(S, d).filter((k) => !d.docs[k] && (!LATE_DOCS.includes(k) || lateStage(S, d)));
+export const missing = (S: State, d: Deal) => {
+  const base = new Set(docsFor(S, d.product));
+  return need(S, d).filter((k) => !d.docs[k] && base.has(k) && (!LATE_DOCS.includes(k) || lateStage(S, d)));
+};
 // ---------- fundings: a deal can have several (e.g. two lenders on the same merchant) ----------
 export const fundsOf = (d: Deal): Funding[] => (d.fundings?.length ? d.fundings : d.funding ? [d.funding] : []);
 /** The deal's next renewal: the newest funding that has a renewal date (date, whole days left, the funder's lender id). */
@@ -251,7 +278,7 @@ export const THEN = ['Needs information', 'Manual review', 'Not eligible'];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function rval(f: string, d: any): any {
   const x = d.fin || {};
-  return f === 'ratio' ? (x.revenue ? d.amount / x.revenue : Infinity) : f === 'amount' ? d.amount : f === 'bank' ? (['bs1', 'bs2', 'bs3'].every((k) => d.docs[k]) ? 1 : 0) : f === 'industry' ? d.industry : f === 'state' ? d.state : +x[f] || 0;
+  return f === 'ratio' ? (x.revenue ? d.amount / x.revenue : Infinity) : f === 'amount' ? d.amount : f === 'bank' ? (Object.keys(d.docs || {}).filter((k: string) => /^bs\d+$/.test(k) && d.docs[k]).length >= 3 ? 1 : 0) : f === 'industry' ? d.industry : f === 'state' ? d.state : +x[f] || 0;
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function ruleHit(r: any, d: any): boolean {

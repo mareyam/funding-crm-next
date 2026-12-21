@@ -8,7 +8,7 @@ import { askJson, ClaudeError } from '@/lib/claude/server';
 // also writes the audit log). GET lists pending, POST scans new emails (owner), PATCH decides.
 export const maxDuration = 300;
 const KINDS = ['new_lead', 'files', 'offer', 'stage', 'task'];
-const DOC_KEYS = ['app', 'bs1', 'bs2', 'bs3', 'dl', 'vc', 'eq', 'tax', 'pl', 'ds', 'ar'];
+const DOC_KEYS = ['app', 'bs1', 'bs2', 'bs3', 'bs4', 'bs5', 'bs6', 'bs7', 'bs8', 'bs9', 'bs10', 'bs11', 'bs12', 'dl', 'vc', 'eq', 'tax', 'pl', 'ds', 'ar'];
 const err = (message: string, status: number, code = 'error') => NextResponse.json({ error: { code, message } }, { status });
 const db = (sb: unknown) => sb as any;   // email_suggestions is newer than the generated types
 

@@ -34,21 +34,37 @@ export async function docStatus(sb: any, dealId: string) {
     sb.from('deals').select('created_at').eq('id', dealId).single(),
   ]);
   const rows = (data || []) as any[];
-  // bank statements: one for each of the 3 months before the month the deal came in. A statement Claude could not
-  // date counts toward a missing month (so an undated file never makes a month look missing twice).
   const need = neededMonths(dl?.created_at || Date.now());
-  const bs = rows.filter((r) => /^bs\d$/.test(r.doc_key));
-  const have = new Set(bs.map((r) => String(r.extracted?.month || '')).filter((m) => need.includes(m)));
-  let undated = bs.filter((r) => !/^\d{4}-\d{2}$/.test(String(r.extracted?.month || ''))).length;
-  const missingMonths = need.filter((m) => { if (have.has(m)) return false; if (undated > 0) { undated--; return false; } return true; });
-  const statements = need.length - missingMonths.length;
+  const bs = rows.filter((r) => /^bs\d+$/.test(r.doc_key));
+  const accounts = new Map<string, typeof bs>();
+  for (const r of bs) {
+    const acct = String(r.extracted?.account || r.extracted?.account_last4 || 'unknown');
+    if (!accounts.has(acct)) accounts.set(acct, []);
+    accounts.get(acct)!.push(r);
+  }
+  const missing: string[] = [];
+  let totalStatements = 0;
+  if (accounts.size === 0) {
+    for (const m of need) missing.push(`bank statement for ${monthName(m)}`);
+  } else {
+    for (const [acct, stmts] of accounts) {
+      const have = new Set(stmts.map((r: any) => String(r.extracted?.month || '')).filter((m: string) => need.includes(m)));
+      const partial = new Set(stmts.filter((r: any) => r.extracted?.partial === true).map((r: any) => String(r.extracted?.month || '')));
+      let undated = stmts.filter((r: any) => !/^\d{4}-\d{2}$/.test(String(r.extracted?.month || ''))).length;
+      for (const m of need) {
+        if (have.has(m) && !partial.has(m)) { totalStatements++; continue; }
+        if (undated > 0) { undated--; totalStatements++; continue; }
+        const label = acct === 'unknown' ? '' : ` (Account ${acct})`;
+        missing.push(`bank statement for ${monthName(m)}${label}`);
+      }
+    }
+  }
+  const statements = (accounts.size || 1) * need.length - missing.filter((m) => m.startsWith('bank')).length;
   const app = rows.find((r) => r.doc_key === 'app');
   const signedApp = app?.extracted?.signed === true;
-  const missing: string[] = [];
-  for (const m of missingMonths) missing.push(`bank statement for ${monthName(m)}`);
   if (!app) missing.push('signed application');
   else if (!signedApp) missing.push(app.extracted?.signed === false ? 'signed application (the application received is not signed)' : 'signed application (could not confirm a signature)');
-  return { months: need, missingMonths, statements, signedApp, appUnsigned: !!app && !signedApp, missing, complete: missing.length === 0 };
+  return { months: need, missingMonths: missing.filter((m) => m.startsWith('bank')).map((m) => m.replace(/bank statement for /, '').replace(/ \(Account.*/, '')), statements, signedApp, appUnsigned: !!app && !signedApp, missing, complete: missing.length === 0 };
 }
 
 /** Check the deal after an application email; alert on Slack if anything is missing. */

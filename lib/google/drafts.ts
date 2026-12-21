@@ -36,9 +36,16 @@ export async function makeDrafts(sb: Sb, ws: string, token: string, me: string, 
     const dl = await sb.storage.from(BUCKET).download(doc.storage_path);
     if (dl.error || !dl.data) { skipped.push(`${doc.file_name || doc.doc_key}: could not be read`); continue; }
     const data = Buffer.from(await dl.data.arrayBuffer());
-    if (size + data.length > 24e6) { skipped.push(`${doc.file_name || doc.doc_key}: too big to attach`); continue; }
     size += data.length;
     files.push({ name: doc.file_name || `${doc.doc_key}.pdf`, type: doc.mime_type || 'application/pdf', data });
+  }
+  if (size > 24e6) {
+    const over: string[] = [];
+    let running = 0;
+    for (const f of files) { running += f.data.length; if (running > 24e6) over.push(f.name); }
+    return { deal: dealCode, business: (d as any).business, direct: false, files: files.map((f) => f.name), skipped,
+      oversize: true, oversizeFiles: over, totalMB: Math.round(size / 1e6),
+      drafts: [{ lender: '', name: '', to: '', ok: false, error: `Total attachments are ${Math.round(size / 1e6)} MB (limit 24 MB). These files do not fit: ${over.join(', ')}` }] };
   }
   const direct = await directOn(sb, ws);
   const out: DraftResult[] = [];

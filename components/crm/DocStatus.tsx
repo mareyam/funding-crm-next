@@ -7,7 +7,7 @@
 export function docState(d: any) {
   if (d?.docCheck) return { statements: d.docCheck.statements as number, signed: d.docCheck.signedApp ? 'yes' : 'no', missing: d.docCheck.missing as string[], complete: !!d.docCheck.complete, checked: true };
   const docs = d?.docs || {};
-  const statements = ['bs1', 'bs2', 'bs3', 'bs4'].filter((k) => docs[k]).length;
+  const statements = Object.keys(docs).filter((k) => /^bs\d+$/.test(k) && docs[k]).length;
   const signed: string = docs.app ? 'unknown' : 'no';
   const missing: string[] = [];
   if (statements < 3) missing.push(`${3 - statements} bank statement${3 - statements === 1 ? '' : 's'}`);

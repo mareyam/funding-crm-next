@@ -35,7 +35,7 @@ function prompt(m: JotMail, files: string[]) {
 - Open positions: every MCA / business-funding lender taking recurring daily or weekly debits, once per lender, with its usual debit amount. Monthly consumer loans, credit cards, car loans, mortgages and rent are NOT positions: list them only as "other" if at all.
 - FICO and time in business only if stated (application or credit report). Time in business in months, from the business start date to ${new Date().toISOString().slice(0, 10)}.
 - Use null for anything you cannot find. Do not guess.
-3) Say what each attached file is. For an application, signed = true only if it carries the merchant's signature (handwritten, typed e-signature, or a completed DocuSign / Jotform / Adobe signature block); false if the signature line is blank; null if you cannot tell. For other files signed = null.
+3) Say what each attached file is. For bank statements, also give account_last4: the last 4 digits of the bank account number shown on the statement. For an application, signed = true only if it carries the merchant's signature (handwritten, typed e-signature, or a completed DocuSign / Jotform / Adobe signature block); false if the signature line is blank; null if you cannot tell. For other files signed = null.
 4) Underwrite the deal like an MCA / small-business underwriter, using only what you read above:
 - decision: "fundable" (most lenders would fund), "borderline" (some higher-risk lenders), "decline" (unlikely to be funded), or "pending" if there are no bank statements yet.
 - grade: A (strong) to D (weak), null when pending.
@@ -48,7 +48,7 @@ industry must be one of: ${INDUSTRIES.join('; ')} (or null). product must be one
 Answer with JSON only, in this shape:
 {"business_name":string|null,"contact_name":string|null,"contact_email":string|null,"contact_phone":string|null,"amount_requested":number|null,"product":string,"industry":string|null,"state":string|null,"city":string|null,"use_of_funds":string|null,
 "months":[{"month":"YYYY-MM","partial":boolean,"beginning_balance":number|null,"ending_balance":number|null,"total_deposits":number,"excluded":[{"description":string,"amount":number}],"deposit_count":number,"avg_daily_balance":number|null,"nsf":number,"negative_days":number}],"fico":number|null,"time_in_business_months":number|null,"open_positions":number|null,"positions":[{"lender":string,"amount":number,"frequency":"daily"|"weekly"|"other"}],
-"documents":[{"file":string,"type":"application"|"bank_statement"|"drivers_license"|"voided_check"|"tax_return"|"other","month":"YYYY-MM"|null,"signed":true|false|null}],"red_flags":[string],"summary":string,
+"documents":[{"file":string,"type":"application"|"bank_statement"|"drivers_license"|"voided_check"|"tax_return"|"other","month":"YYYY-MM"|null,"account_last4":string|null,"signed":true|false|null}],"red_flags":[string],"summary":string,
 "underwriting":{"decision":"fundable"|"borderline"|"decline"|"pending","grade":"A"|"B"|"C"|"D"|null,"max_advance":number|null,"recommended_amount":number|null,"term_months":number|null,"est_factor":number|null,"daily_payment":number|null,"reasons":[string],"conditions":[string],"next_step":string}}
 
 ATTACHED FILES: ${files.join(', ') || 'none'}
@@ -168,22 +168,25 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
 
   // store files; bank statements newest first as bs1..bs3
   const types = new Map<string, any>((Array.isArray(r?.documents) ? r.documents : []).map((d: any) => [String(d.file), d]));
-  // what the deal already has: statements from earlier emails are kept (new ones take the next free slot bs1..bs4,
-  // the same month is never stored twice) and a signed application is never replaced by an unsigned one
+  // what the deal already has: statements from earlier emails are kept (new ones take the next free slot bs1..bsN,
+  // the same account+month is never stored twice) and a signed application is never replaced by an unsigned one
   const have = must(await sb.from('documents').select('doc_key, file_name, extracted').eq('deal_id', deal.id).eq('received', true), 'documents') as any[];
-  const haveBs = have.filter((x) => /^bs\d$/.test(x.doc_key));
+  const haveBs = have.filter((x) => /^bs\d+$/.test(x.doc_key));
   const usedBs = new Set(haveBs.map((x) => x.doc_key));
-  const months = new Set(haveBs.map((x) => x.extracted?.month).filter(Boolean));
+  const acctMonths = new Set(haveBs.map((x) => `${x.extracted?.account || ''}|${x.extracted?.month || ''}`).filter((x) => x !== '|'));
   const names = new Set(haveBs.map((x) => x.file_name));
   const oldApp = have.find((x) => x.doc_key === 'app');
+  const nextSlot = () => { for (let i = 1; ; i++) if (!usedBs.has('bs' + i)) return 'bs' + i; };
   const keyOf = (f: { name: string }) => {
     const t = types.get(f.name)?.type;
     if (t === 'bank_statement') {
       const mo = types.get(f.name)?.month;
-      if ((mo && months.has(mo)) || names.has(f.name)) return null; // already on file
-      const slot = ['bs1', 'bs2', 'bs3', 'bs4'].find((k) => !usedBs.has(k));
-      if (!slot) return null;
-      usedBs.add(slot); if (mo) months.add(mo); names.add(f.name);
+      const acct = types.get(f.name)?.account_last4 || '';
+      const key = `${acct}|${mo || ''}`;
+      if (key !== '|' && acctMonths.has(key)) return null;
+      if (names.has(f.name)) return null;
+      const slot = nextSlot();
+      usedBs.add(slot); if (key !== '|') acctMonths.add(key); names.add(f.name);
       return slot;
     }
     return ({ application: 'app', drivers_license: 'dl', voided_check: 'vc', tax_return: 'tax' } as any)[t] || null;
@@ -200,7 +203,7 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
   const already = fillOnly ? new Set(have.map((x) => x.doc_key)) : new Set<string>();
   for (const f of readOnly ? [] : got) {
     const key = keyOf(f);
-    if (!key) { if (types.get(f.name)?.type === 'bank_statement') res.fileErrors.push(`${f.name}: statement already on file (or 4 already stored)`); continue; }
+    if (!key) { if (types.get(f.name)?.type === 'bank_statement') res.fileErrors.push(`${f.name}: statement already on file (same account + month)`); continue; }
     if (key === 'app' && oldApp && (oldApp.extracted?.signed === true || fillOnly) && types.get(f.name)?.signed !== true) { res.fileErrors.push(`${f.name}: kept the application already on file`); continue; }
     if (already.has(key) && !(key === 'app' && types.get(f.name)?.signed === true && oldApp?.extracted?.signed !== true)) { res.fileErrors.push(`${f.name}: deal already has ${key}, kept the existing file`); continue; }
     const path = `${ws}/${deal.id}/${key}-${Date.now()}-${safe(f.name)}`;
@@ -214,7 +217,7 @@ export async function processJotform(sb: Sb, ws: string, memberId: string, getFi
   if (stored && deal.stage === 'APP') {
     const have = must(await sb.from('documents').select('doc_key').eq('deal_id', deal.id).eq('received', true), 'documents') as any[];
     const keys = new Set(have.map((x) => x.doc_key));
-    const next = ['app', 'bs1', 'bs2', 'bs3'].every((k) => keys.has(k)) ? 'RDY' : 'DOC';
+    const bsCount = [...keys].filter(k => /^bs\d+$/.test(k)).length; const next = keys.has('app') && bsCount >= 3 ? 'RDY' : 'DOC';
     await sb.from('deals').update({ stage: next }).eq('id', deal.id);
   }
 

@@ -5,6 +5,19 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-22', title: 'Multi-bank-account statements',
+    before: 'Up to 4 bank statements, no account labelling, missing months checked overall, lender emails sent partial if >24 MB.',
+    what: [
+      'Unlimited uploads: "+ Add Statement" button on Documents and merchant upload page',
+      'Labels: each statement shows "Account XXXX · Month YYYY" from AI-extracted data',
+      'Lender emails: include every statement; if total >24 MB, stop and show which files are missing',
+      'Jotform: keep all statements including multiple accounts for the same month; dedup by account+month',
+      'Missing documents: check each bank account separately and report which months are missing per account',
+      'MTD (partial) statements are not counted as missing',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-21', title: 'Pipeline: new stages, new order, stage colours',
     before: 'Stages: New, Contacted, Application Received, ... Offers Received, Offer Accepted, Funded. No contract stages, no colours.',
     what: ['Contacted (0 deals) renamed Contract Signed; Offers Received → Offer Received', 'Added Contract Sent, Final Review (after Contract Signed) and Waiting Review',

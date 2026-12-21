@@ -71,8 +71,9 @@ export async function stipFollowup(sb: Sb, ws: string, token: string | null) {
       const lname = (l as any)?.name || 'the lender';
       // documents uploaded to the deal after the request
       const docs = must(await sb.from('documents').select('doc_key, file_name, storage_path, mime_type, updated_at').eq('deal_id', s.deal_id).eq('received', true).gt('updated_at', s.asked_at), 'docs') as any[];
+      const wantsBs = (s.items as string[]).some((i) => i.toLowerCase().includes('bank') || i.toLowerCase().includes('statement'));
       const wanted = new Set((s.items as string[]).flatMap((i) => DOC_FOR[i] || []));
-      const fresh = wanted.size ? docs.filter((x) => wanted.has(x.doc_key)) : docs;
+      const fresh = wanted.size || wantsBs ? docs.filter((x) => wanted.has(x.doc_key) || (wantsBs && /^bs\d+$/.test(x.doc_key))) : docs;
       if (fresh.length && token) {
         // claim it: only one run writes this reply
         const { data: mine } = await sb.from('stip_requests').update({ status: 'drafting', drafting_at: new Date().toISOString() }).eq('id', s.id).eq('status', 'open').select('id').maybeSingle();

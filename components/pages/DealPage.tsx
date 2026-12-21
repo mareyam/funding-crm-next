@@ -249,7 +249,7 @@ export function DealPage({ id }: { id: string }) {
         <div className="list">{C.need(S, d).map((k: string) => (
           <div key={k} style={{ alignItems: 'center' }}>
             <button className={'check' + (d.docs[k] ? ' on' : '')} data-act="doc" data-id={d.id} data-k={k} aria-label="Received">{d.docs[k] ? '✓' : ''}</button>
-            <div style={{ flex: 1 }}><div className="t1">{crm.c.DOCS[k]}</div><div className="t2">{d.files[k] ? 'File: ' + d.files[k] + ((d.blobs || {})[k] ? ' · stored' : ' · name only') : d.docs[k] ? 'Received' : 'Not received'}</div>
+            <div style={{ flex: 1 }}><div className="t1">{/^bs\d+$/.test(k) ? C.bsLabel(d, k) : crm.c.DOCS[k]}</div><div className="t2">{d.files[k] ? 'File: ' + d.files[k] + ((d.blobs || {})[k] ? ' · stored' : ' · name only') : d.docs[k] ? 'Received' : 'Not received'}</div>
               <AiFileLabel d={d} k={k} /></div>
             <span className="row" style={{ flexWrap: 'nowrap' }}>
               {d.files[k] ? <button className="btn sm pri" data-act="doc-view" data-id={d.id} data-k={k}>View</button> : null}
@@ -257,6 +257,7 @@ export function DealPage({ id }: { id: string }) {
             </span>
           </div>
         ))}</div>
+        <div style={{ margin: '12px 0' }}><button className="btn sm" data-act="add-statement" data-id={d.id}>+ Add Statement</button></div>
         <p className="note">Attached files are stored privately with your CRM, so you can open them with <b>View</b>. Files attached before Dec 11 only saved their name: attach them again to store them. <b>✦ Process with AI</b> reads bank statements and the application and fills in the Underwriting tab for you to check.</p>
       </div>
     );
@@ -312,7 +313,7 @@ export function DealPage({ id }: { id: string }) {
         </div>
         <div className="grid">
           <div className="card"><h2 style={{ marginBottom: 8 }}>Shared files</h2>
-            {shared.length ? shared.map((k: string) => <div key={k} className="t2" style={{ padding: '3px 0' }}>✓ {crm.c.DOCS[k]}{d.files[k] ? ' · ' + d.files[k] : ''}</div>) : <p className="mute">None yet.</p>}
+            {shared.length ? shared.map((k: string) => <div key={k} className="t2" style={{ padding: '3px 0' }}>✓ {/^bs\d+$/.test(k) ? C.bsLabel(d, k) : crm.c.DOCS[k]}{d.files[k] ? ' · ' + d.files[k] : ''}</div>) : <p className="mute">None yet.</p>}
           </div>
           <div className="card"><h2 style={{ marginBottom: 8 }}>Need words?</h2><button className="btn" data-act="cop-draft" data-id={d.id}>✦ Draft a follow-up</button></div>
         </div>

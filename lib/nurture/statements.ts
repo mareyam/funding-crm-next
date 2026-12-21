@@ -152,7 +152,7 @@ export async function hasApplication(sb: Sb, m: any) {
 /** Bank statements received on the linked deal since the sequence started. */
 export async function statementsArrived(sb: Sb, m: any) {
   if (!m.deal_id || !m.started_at) return false;
-  const { data } = await sb.from('documents').select('id').eq('deal_id', m.deal_id).in('doc_key', ['bs1', 'bs2', 'bs3']).eq('received', true).gt('updated_at', m.started_at).limit(1);
+  const { data } = await sb.from('documents').select('id').eq('deal_id', m.deal_id).like('doc_key', 'bs%').eq('received', true).gt('updated_at', m.started_at).limit(1);
   return !!(data && (data as any[]).length);
 }
 
