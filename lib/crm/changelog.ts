@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-21', title: 'Home overview: commission figures only for info@ and maryam@',
     before: 'Everyone saw the "Commission this month" box and the weighted commission line on the Home overview.',
     what: ['"Commission this month" box shows only for info@ and maryam@allstatefundpros.com', 'Daily briefing hides the "probability-weighted commission" amount for everyone else'],
-    commits: [],
+    commits: ['0481396'],
   },
   {
     date: '2026-12-21', title: 'Commissions tab: only info@ and maryam@ can see it',
