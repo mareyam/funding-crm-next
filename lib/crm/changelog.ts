@@ -5,6 +5,15 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-21', title: 'Stage emails: 5 automations (Missing Bank Statements, Offer Not Accepted, Under review, Offer Accepted, Funded)',
+    before: 'Only the offer, bank-statements and renewal sequences existed. Deals in these stages got no automatic emails.',
+    what: ['New page Nurture Sequence → Stage emails, with a chip per automation', 'Deals that reach a stage are added by themselves with their emails written (templates, no AI); NOTHING is sent before Approve',
+      'Missing Bank Statements + Offer Not Accepted: 1 email a weekday for 7 days; Under review + Offer Accepted: 1 email (asks for the driver\'s license if missing); Funded: days 1, 7, 30, 60, 90',
+      'Stops when the deal moves stage, documents arrive, a reply comes in or they opt out; Funded stops every other sequence', 'Offer Accepted creates a "Prepare the contract" task',
+      'Offer Not Accepted left the bank-statements sequence (7 groups now)', 'New-workspace stage names: Missing Bank Statements, Submitted / In Underwriting'],
+    commits: [],
+  },
+  {
     date: '2026-12-21', title: '"Temp sheets for claude": filled from every email since Friday 12/18, 12 PM EST',
     before: 'The inbox log only started from today\'s emails.',
     what: ['Every run reads ALL emails since the last run (the first run starts at Friday 12/18 12:00 PM EST)', 'Each email edits the matching business + lender row in Sheet1, otherwise adds a row', 'Nothing in the sheet is cleared or deleted; a very large backlog carries on in the next run from the last email done'],

@@ -11,6 +11,7 @@ import { isWeekend, statementSchedule } from './schedule';
 import { gmailFinders, recoverSending } from '@/lib/jobs/recover';
 import { RENEW_STEPS, renewalStop } from '@/lib/crm/renewalSequence';
 import { writeRenewal } from './renewal';
+import { enrollStages, isStageSeq, stageEmails, stageSchedule, stageSeq, stageStop } from './stages';
 
 // Nurture Sequence engine. Every step is safe to run again:
 //  - merchants are keyed by email address (one sequence per person, never enrolled twice)
@@ -44,8 +45,8 @@ const STATUS_FOR: Record<string, string> = {
 };
 const SIGN = 'Thanks,\nPatrick'; // the HTML card adds the full signature (Patrick Stuart, phone)
 /** Sequence 1 (offer follow-up, 6 emails / 14 days) or Sequence 2 (get bank statements, 8 emails / 4 weeks). */
-export const stepsOf = (m: any) => (m?.sequence === 'statements' ? STMT_STEPS : m?.sequence === 'renewal' ? RENEW_STEPS : STEPS);
-const LABEL: Record<string, string> = { statements: 'Statements', renewal: 'Renewal' };
+export const stepsOf = (m: any) => (m?.sequence === 'statements' ? STMT_STEPS : m?.sequence === 'renewal' ? RENEW_STEPS : stageSeq(m?.sequence)?.steps || STEPS);
+const LABEL: Record<string, string> = { statements: 'Statements', renewal: 'Renewal', stage_docs: 'Missing documents', stage_ona: 'Offer not accepted', stage_review: 'Under review', stage_accepted: 'Offer accepted', stage_funded: 'Funded' };
 const digits = (s: string) => String(s || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
 const must = <T,>(r: { data: T; error: any }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
 const key = (x: string) => String(x || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(llc|l l c|inc|incorporated|corp|corporation|co|company|ltd|pc|pllc|the|dba)\b|[^a-z0-9]/g, '');
@@ -127,7 +128,8 @@ export async function generate(sb: Sb, ws: string, ids: string[]) {
   for (let i = 0; i < todo.length; i += 3) {
     await Promise.all(todo.slice(i, i + 3).map(async (m) => {
       try {
-        const g = m.sequence === 'statements'
+        const g = isStageSeq(m.sequence) ? { summary: '', next: 'Read the emails, then Approve (nothing is sent before that)', emails: stageEmails(m.sequence, m, m.extra?.need || []) }
+          : m.sequence === 'statements'
           ? await writeStatements(m, await hasApplication(sb, m), String((await sb.from('nurture_settings').select('application_url').eq('workspace_id', ws).maybeSingle()).data?.application_url || ''), SIGN)
           : m.sequence === 'renewal' ? await writeRenewal(m, SIGN) : await writeSequence(m);
         const done = new Set((must(await sb.from('nurture_emails').select('step, status').eq('merchant_id', m.id), 'emails') as any[]).filter((e) => e.status !== 'draft').map((e) => e.step));
@@ -149,7 +151,7 @@ const b64 = (s: string) => Buffer.from(s).toString('base64');
 const b64url = (s: string) => b64(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 // Branded HTML card (lib/email/template.ts, user 12/19) around the Claude-written text, with a plain-text copy.
 function rfc822(m: any, subject: string, body: string) {
-  return `${OUT_HEADERS}To: ${m.email}\r\nSubject: =?UTF-8?B?${b64(subject)}?=\r\n` + mimeBody(merchantEmail(m.sequence, m.contact_name, subject, body));
+  return `${OUT_HEADERS}To: ${m.email}\r\nSubject: =?UTF-8?B?${b64(subject)}?=\r\n` + mimeBody(merchantEmail(m.sequence, m.contact_name, subject, body, new Date(), m.extra?.need));
 }
 async function gmail(token: string, method: string, path: string, body?: any) {
   const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, {
@@ -202,7 +204,7 @@ export async function approve(sb: Sb, ws: string, merchantIds: string[], emailId
     const emails = must(await sb.from('nurture_emails').select('*').eq('merchant_id', id).order('step'), 'emails') as any[];
     if (!emails.length) continue;
     const start = m.started_at ? new Date(m.started_at) : new Date(); // Day 1 goes out right away (sequence 2: next weekday)
-    const plan = m.sequence === 'statements' ? statementSchedule(start, STMT_STEPS.length) : null;
+    const plan = m.sequence === 'statements' ? statementSchedule(start, STMT_STEPS.length) : isStageSeq(m.sequence) ? stageSchedule(m.sequence, start) : null;
     for (const e of emails) {
       if (e.status !== 'draft' || (emailIds && !emailIds.includes(e.id))) continue;
       const due = plan ? plan[e.step - 1] : new Date(start.getTime() + (e.day - 1) * 864e5);
@@ -273,6 +275,14 @@ export async function sendDue(sb: Sb, ws: string, token: string, from: string, s
       if (m.deal_id) {
         const { data: d } = await sb.from('deals').select('stage').eq('id', m.deal_id).maybeSingle();
         if (d && (d as any).stage !== (m.extra?.stageAtStart ?? (d as any).stage)) { await stop(`Deal moved to ${(d as any).stage}: a person handles it now`); continue; }
+      }
+    } else if (isStageSeq(m.sequence)) {
+      if (stageSeq(m.sequence)!.daily && isWeekend(Date.now())) { res.skipped++; continue; } // daily ones: weekdays only
+      const why = await stageStop(sb, ws, m);
+      if (why) {
+        await sb.from('nurture_merchants').update({ status: why === 'On Do Not Call' ? 'opted_out' : 'completed', next_action: why }).eq('id', m.id);
+        await sb.from('nurture_emails').update({ status: 'skipped', error: why }).eq('merchant_id', m.id).in('status', ['draft', 'approved']);
+        res.skipped++; continue;
       }
     } else if (m.sequence === 'renewal') {
       // latest state before every send: renewed, deal moved on, or Do Not Call → stop
@@ -415,6 +425,8 @@ export async function tick(sb: Sb, ws: string, token: string, from: string, stop
         await sb.from('nurture_settings').upsert({ workspace_id: ws, statements_imported_at: new Date().toISOString() });
       } catch (e) { out.statementsError = (e as Error).message; }
     }
+    // stage emails: deals that qualify are added with their emails written (drafts). Nothing is sent before Approve.
+    try { out.stages = await enrollStages(sb, ws); } catch (e) { out.stagesError = (e as Error).message; }
     // replies first, so a merchant who just wrote back is paused before anything is sent
     const since = (st as any)?.replies_checked_at ? new Date((st as any).replies_checked_at) : new Date(Date.now() - 3 * 864e5);
     const started = new Date();

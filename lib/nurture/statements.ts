@@ -8,12 +8,12 @@ import { NURTURE_SHEET } from './sheet';
 
 // Nurture Sequence 2: "Get bank statements". Email only. One person (email address) is in one sequence only:
 // anyone already in the 14-day offer sequence is left there. Sources (read only):
-//   CRM deals in Not Approved / Killed in Finals / Offer Not Accepted, CRM leads from the web or Facebook,
+//   CRM deals in Not Approved / Killed in Finals, CRM leads from the web or Facebook,
 //   "ALL FUNDED DEALS 2026" (Status RENEWAL SCREEN = Renewal, TERM ENDED = Win-back),
 //   month tabs January–December 2026 (lead source line "Fundly" or "Tycoon").
 type Sb = SupabaseClient<any>;
 
-export const SEGMENTS = ['Renewal', 'Win-back', 'Not Approved', 'Killed in Finals', 'Offer Not Accepted', 'Web/FB lead', 'Tycoon', 'Fundly'] as const;
+export const SEGMENTS = ['Renewal', 'Win-back', 'Not Approved', 'Killed in Finals', 'Web/FB lead', 'Tycoon', 'Fundly'] as const;
 export const STMT_STEPS = [
   { step: 1, day: 1, purpose: 'Check in and ask for their latest business bank statements' },
   { step: 2, day: 4, purpose: 'Short reminder: which statements and how to send them' },
@@ -24,7 +24,8 @@ export const STMT_STEPS = [
   { step: 7, day: 22, purpose: 'Ask if later is better timing' },
   { step: 8, day: 25, purpose: 'Last friendly note: the door stays open' },
 ];
-const STAGE_SEGMENT: Record<string, string> = { NAP: 'Not Approved', KIF: 'Killed in Finals', ONA: 'Offer Not Accepted' };
+// Offer Not Accepted has its own daily stage sequence now (user, 12/21), so ONA deals are no longer added here.
+const STAGE_SEGMENT: Record<string, string> = { NAP: 'Not Approved', KIF: 'Killed in Finals' };
 const ANGLE: Record<string, string> = {
   'Renewal': 'They are funded with us now and paying it down; they may qualify for a renewal or more working capital. Latest statements let us check.',
   'Win-back': 'We funded them before and that term has ended. Ask if they could use working capital again; latest statements let us look.',
@@ -53,7 +54,10 @@ export async function importStatements(sb: Sb, ws: string, token: string) {
   const deals = must(await sb.from('deals').select('id, code, business, contact_email, contact_name, contact_phone, stage, agent_name, amount, created_at').eq('workspace_id', ws).limit(5000), 'deals') as any[];
   const kinds = new Map((must(await sb.from('pipeline_stages').select('key, kind').eq('workspace_id', ws), 'stages') as any[]).map((s) => [s.key, s.kind]));
   const dnc = new Set((must(await sb.from('do_not_call').select('phone').eq('workspace_id', ws), 'dnc') as any[]).map((x) => digits(x.phone)));
-  const existing = new Map((must(await sb.from('nurture_merchants').select('id, source_key, sequence, status').eq('workspace_id', ws), 'nurture') as any[]).map((m) => [m.source_key, m]));
+  const allMs = must(await sb.from('nurture_merchants').select('id, source_key, sequence, status, email').eq('workspace_id', ws), 'nurture') as any[];
+  const existing = new Map(allMs.map((m) => [m.source_key, m]));
+  // people in a running stage sequence (Missing docs, Offer not accepted, Funded, ...) stay there: one sequence per person
+  const inStage = new Set(allMs.filter((m) => /^stage_/.test(m.sequence) && ['drafts_ready', 'active', 'replied', 'interested', 'negotiating', 'ready', 'follow_up', 'paused'].includes(m.status)).map((m) => String(m.email || '').toLowerCase()));
   const byMail = new Map<string, any>(), byKey = new Map<string, any>();
   for (const d of deals) { if (mail(d.contact_email)) byMail.set(mail(d.contact_email), d); if (d.business) byKey.set(businessKey(d.business), d); }
 
@@ -110,6 +114,7 @@ export async function importStatements(sb: Sb, ws: string, token: string) {
   for (const [email, x] of cands) {
     const old = existing.get(email);
     if (old && old.sequence !== 'statements') { inOffer++; continue; } // already in the 14-day offer sequence
+    if (inStage.has(email)) { inOffer++; continue; } // in a stage sequence
     const deal = x.dealId ? deals.find((d) => d.id === x.dealId) : byMail.get(email) || byKey.get(businessKey(x.business)) || null;
     const kind = deal ? kinds.get(deal.stage) : null;
     let excluded: string | null = null;

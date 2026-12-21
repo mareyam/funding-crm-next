@@ -146,13 +146,16 @@ export function submissionEmail(d: any, l: any, docs: { doc_key?: string; file_n
   };
 }
 
-const KICKER: Record<string, string> = { statements: 'Your funding file', renewal: 'Renewal check', followup: 'New look at your file' };
-const HEAD: Record<string, string> = { statements: "Let's get your file moving", renewal: 'You may qualify for more', followup: "Let's take another look" };
+const KICKER: Record<string, string> = { statements: 'Your funding file', renewal: 'Renewal check', followup: 'New look at your file',
+  stage_docs: 'Your funding file', stage_ona: 'Your offer', stage_review: 'File under review', stage_accepted: 'Offer accepted', stage_funded: 'Funded' };
+const HEAD: Record<string, string> = { statements: "Let's get your file moving", renewal: 'You may qualify for more', followup: "Let's take another look",
+  stage_docs: "Let's finish your file", stage_ona: "Let's find a better fit", stage_review: 'Your file is in review', stage_accepted: 'Congratulations', stage_funded: 'Congratulations' };
 
 /** Merchant follow-up (nurture): the Claude-written text inside the card, with the "What I need" box. */
-export function merchantEmail(sequence: string, contactName: string, subject: string, body: string, now = new Date()): EmailSpec {
+export function merchantEmail(sequence: string, contactName: string, subject: string, body: string, now = new Date(), need?: string[]): EmailSpec {
   const first = String(contactName || '').trim().split(/\s+/)[0];
-  const seq = sequence === 'statements' || sequence === 'renewal' ? sequence : 'followup';
+  const stage = /^stage_/.test(sequence);
+  const seq = sequence === 'statements' || sequence === 'renewal' || stage ? sequence : 'followup';
   // drop the old sign-off ("Thanks,\nAlex\nAllStateFundPros") and the greeting; the card adds its own
   const lines = String(body || '').replace(/\r/g, '').trim().split('\n');
   while (lines.length && /^(thanks,?|thank you,?|best,?|alex|patrick( stuart)?|allstatefundpros|allstate fund pros|)$/i.test(lines[lines.length - 1].trim())) lines.pop();
@@ -167,10 +170,11 @@ export function merchantEmail(sequence: string, contactName: string, subject: st
   return {
     kicker: KICKER[seq], title: `💡 ${HEAD[seq]}${first ? ', ' + first : ''}`, subtitle: subject,
     greeting: `Hi ${first || 'there'},`, paragraphs,
-    box: { title: '📋 WHAT I NEED', rows: [
+    // stage emails: the box lists only the documents still missing (none = no box)
+    box: stage ? { title: '📋 WHAT I NEED', rows: (need || []).map((x) => ({ icon: '📄', label: x, value: 'PDF or photo' })) } : { title: '📋 WHAT I NEED', rows: [
       { icon: '📄', label: `${mon(3)}–${mon(1)} statements`, value: 'PDF' },
       { icon: '📅', label: `${MONTHS[m0]} to date`, value: 'Screenshot OK' },
     ] },
-    closing: 'Just reply here with the PDFs.',
+    closing: stage && !(need || []).length ? 'Just reply here with any questions.' : 'Just reply here with the PDFs.',
   };
 }
