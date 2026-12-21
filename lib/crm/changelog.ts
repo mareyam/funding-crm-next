@@ -5,6 +5,14 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-21', title: 'Pipeline: new stages, new order, stage colours',
+    before: 'Stages: New, Contacted, Application Received, ... Offers Received, Offer Accepted, Funded. No contract stages, no colours.',
+    what: ['Contacted (0 deals) renamed Contract Signed; Offers Received → Offer Received', 'Added Contract Sent, Final Review (after Contract Signed) and Waiting Review',
+      'Order: New, Application Received, Documents Pending, Ready for Matching, Submitted, Lender Review, Offer Received, Offer Accepted, Contract Sent, Contract Signed, Final Review, Funded, Declined, Withdrawn, Waiting Review',
+      'Kept (not deleted): Not Approved, Offer Not Accepted, Killed in Finals, Renewals', 'Colours: Submitted/Lender Review yellow, Offer Accepted purple, contract stages blue, Funded green', 'No deal changed stage'],
+    commits: [],
+  },
+  {
     date: '2026-12-21', title: 'Kick Advance emails CC Belle automatically',
     before: 'Emails to Kick Advance went only to their submission address.',
     what: ['Any CRM email (send or Gmail draft) addressed to a @kickadvance.com address now CCs belle@kickadvance.com', 'Not added twice if she is already on it; other lenders unchanged'],

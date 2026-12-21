@@ -38,9 +38,13 @@ export function Av({ crm, id }: { crm: Crm; id: string }) {
   return <span className="av" style={{ background: u.color }} title={u.name}>{crm.h.initials(u.name)}</span>;
 }
 
+// Stage colours (user, 12/21): submission yellow, offer accepted purple, contract blue, funded green.
+export const STAGE_COLOR: Record<string, string> = { SUB: '#d4a017', REV: '#d4a017', ACC: '#8b5cf6', CTS: '#2f6bff', CON: '#2f6bff', FRV: '#2f6bff', FND: '#16a34a' };
 export function StageBadge({ crm, id }: { crm: Crm; id: string }) {
   const s = crm.h.stage(id);
-  const cls = s.type === 'won' ? 'b-good' : s.type === 'lost' ? '' : ['OFR', 'ACC'].includes(id) ? 'b-warn' : id === 'RDY' ? 'b-acc' : '';
+  const col = STAGE_COLOR[id];
+  if (col) return <span className="badge" style={{ color: col, borderColor: col, background: col + '1f' }}>{s.name}</span>;
+  const cls = s.type === 'won' ? 'b-good' : s.type === 'lost' ? '' : id === 'OFR' ? 'b-warn' : id === 'RDY' ? 'b-acc' : '';
   return <span className={'badge ' + cls}>{s.name}</span>;
 }
 

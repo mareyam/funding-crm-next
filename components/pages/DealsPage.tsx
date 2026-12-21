@@ -7,7 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import { setMine, useCrm, useMine, type Deal } from '@/lib/crm/store';
 import { GmailBoard } from '@/components/crm/GmailBoard';
 import { useSession } from '@/components/auth/SessionProvider';
-import { Av, DocBar, Loading, Options, PageHead, PaperBadge, ScopeSeg, StageBadge } from '@/components/crm/ui';
+import { Av, DocBar, Loading, Options, PageHead, PaperBadge, ScopeSeg, StageBadge, STAGE_COLOR } from '@/components/crm/ui';
 
 type Mode = 'list' | 'board' | 'funnel';
 const QUICK: [string, string][] = [['today', 'Created today'], ['docs', 'Missing documents'], ['stalled', 'Stalled'], ['lenders', 'With lenders'], ['offers', 'Offers waiting']];
@@ -134,8 +134,8 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
           {cols.map((s: any) => {
             const ds = rows.filter(d => d.stage === s.id);
             return (
-              <div key={s.id} className="col" data-drop={s.id}>
-                <h3>{s.name} <small>{ds.length} · {h.short(ds.reduce((a, d) => a + C.dealAmount(d).v, 0))}</small></h3>
+              <div key={s.id} className="col" data-drop={s.id} style={STAGE_COLOR[s.id] ? { borderTop: `3px solid ${STAGE_COLOR[s.id]}` } : undefined}>
+                <h3 style={STAGE_COLOR[s.id] ? { color: STAGE_COLOR[s.id] } : undefined}>{s.name} <small>{ds.length} · {h.short(ds.reduce((a, d) => a + C.dealAmount(d).v, 0))}</small></h3>
                 {ds.map(d => (
                   <div key={d.id} className="kc" draggable="true" data-drag={d.id} data-go={'deal-' + d.id}>
                     <div className="t1">{d.business}{((d as any).tags || []).map((t: string) => <span key={t} style={{ background: 'var(--accent-soft, #e0ecff)', color: 'var(--accent, #2563eb)', padding: '1px 7px', borderRadius: 999, marginLeft: 4, fontSize: 11, fontWeight: 600 }}>{t}</span>)}</div>
