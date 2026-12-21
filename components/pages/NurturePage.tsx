@@ -41,9 +41,11 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState('');
   const f = 'all';
-  const [grp, setGrp] = useState('');
+  const [grp, setGrp] = useState(() => typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('grp') || '' : '');
   const [app, setApp] = useState<string | null>(null);
   const ST = seq === 'statements', RN = seq === 'renewal', SG = seq === 'stages';
+  const STAGE_NAMES: Record<string, string> = { stage_docs: 'Missing Bank Statements', stage_ona: 'Offer Not Accepted', stage_review: 'In Underwriting', stage_accepted: 'Offer Accepted', stage_funded: 'Funded' };
+  const stageName = grp && SG ? STAGE_NAMES[grp] || '' : '';
   const inSeq = useCallback((m: any) => (SG ? /^stage_/.test(m.sequence || '') && (!grp || m.sequence === grp) : (m.sequence || 'offer') === seq && (!ST || !grp || m.segment === grp)), [seq, ST, SG, grp]);
   const [q, setQ] = useState('');
   const pg = usePager();
@@ -92,7 +94,7 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
 
   return (
     <main className="view" style={{ maxWidth: 'none' }}>
-      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / {SG ? 'Stage emails' : ST ? 'Get bank statements' : RN ? 'Renewal follow-up' : 'Offer follow-up'}</>} title={SG ? 'Stage emails (5 automations)' : ST ? 'Get bank statements (4 weeks)' : RN ? 'Renewal follow-up (14 days)' : 'Offer follow-up (14 days)'}
+      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / {SG ? (stageName || 'Stage emails') : ST ? 'Get bank statements' : RN ? 'Renewal follow-up' : 'Offer follow-up'}</>} title={SG ? (stageName || 'Stage emails (5 automations)') : ST ? 'Get bank statements (4 weeks)' : RN ? 'Renewal follow-up (14 days)' : 'Offer follow-up (14 days)'}
         sub={SG ? 'Deals are added by themselves when they reach a stage, with their emails already written. NOTHING is sent until you open a merchant and press Approve. Missing Bank Statements and Offer Not Accepted: 1 email a weekday for 7 days. Under review and Offer Accepted: 1 email. Funded: days 1, 7, 30, 60, 90. Stops when the deal moves to another stage, documents arrive, a reply comes in or they opt out.'
           : ST ? 'Get bank statements: 8 emails over 4 weeks (max 2 a week, weekdays) for 7 groups. Stops on reply, statements or opt-out.'
           : RN ? 'Funded merchants who reached their renewal date (50% of the term) are added here by themselves. 5 emails over 14 days. Nothing is sent until you press Approve. Stops on reply, renewal or opt-out.'

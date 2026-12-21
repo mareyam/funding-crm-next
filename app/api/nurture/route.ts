@@ -47,8 +47,9 @@ export async function GET() {
       negative: merchants.filter((m) => m.last_reply_at && NEGATIVE.has(m.reply_category)).length, ready: merchants.filter((m) => m.status === 'ready').length,
     }; };
     const stage = (m: any) => /^stage_/.test(m.sequence);
-    const stats = { offer: statsOf(merchants.filter((m) => !['statements', 'renewal'].includes(m.sequence) && !stage(m))), statements: statsOf(merchants.filter((m) => m.sequence === 'statements')),
+    const stats: Record<string, any> = { offer: statsOf(merchants.filter((m) => !['statements', 'renewal'].includes(m.sequence) && !stage(m))), statements: statsOf(merchants.filter((m) => m.sequence === 'statements')),
       renewal: statsOf(merchants.filter((m) => m.sequence === 'renewal')), stages: statsOf(merchants.filter(stage)) };
+    for (const sq of STAGE_SEQS) stats[sq.key] = statsOf(merchants.filter((m) => m.sequence === sq.key));
     return Response.json({ sheet: NURTURE_SHEET, segments: SEGMENTS, stageSeqs: STAGE_SEQS.map((x) => ({ key: x.key, name: x.name, steps: x.steps.length, daily: x.daily })), settings: st.data || { send_enabled: false }, stats, merchants });
   } catch (e) { return fail(e); }
 }
