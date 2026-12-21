@@ -9,6 +9,7 @@ import { runImport, type Source } from '@/lib/google/importer';
 import { claudeConfigured } from '@/lib/claude/server';
 import { processNew } from '@/lib/jotform/auto';
 import { deadline } from '@/lib/jobs/queue';
+import { writeInboxSheet } from '@/lib/google/inboxSheet';
 
 // Jobs that run with no browser open (webhooks and the daily timer). They use the service-role key,
 // so they act for the workspace owner without a signed-in session.
@@ -51,8 +52,9 @@ export async function gmailJob(sb: any, ws: string, stopAt = deadline(240_000)) 
   if (stopAt - Date.now() > 30_000) { try { stips = await stipFollowup(sb, ws, token); } catch (e) { g.errors.push('stips: ' + (e as Error).message); } }
   const total = { checked: g.checked, processed: g.processed, changes: g.changes.length, errors: g.errors.length, waiting: g.remaining, queue: g.queue, stips };
   // "temp sheet for claude" tab = the newest 50 inbox emails in the December layout (only that tab; only when a new email came in)
-  // The CRM no longer writes the "Temp sheets for claude" inbox log: the user's own scheduler
-  // ("WEBOOK: update submission sheet with gmails") owns that sheet (user, 12/18).
+  // "Temp sheets for claude" Sheet1 = the newest 100 inbox emails, replaced whenever a new email arrives (user, 12/21).
+  // Skips when the inbox's newest emails are unchanged; never fails the Gmail job.
+  try { (total as any).sheetOut = await writeInboxSheet(sb, ws); } catch (e) { (total as any).sheetOut = { error: (e as Error).message }; }
   await mark(sb, ws, 'gmail', total);
   return total;
 }

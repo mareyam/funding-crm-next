@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-21', title: 'Inbox log back on: "Temp sheets for claude" updates on every new email',
+    before: 'Since 12/18 the CRM did not write the inbox log to "Temp sheets for claude".',
+    what: ['Each time a new email lands in the connected inbox, Sheet1 of "Temp sheets for claude" is replaced with the newest 100 emails (December layout)', 'Only Sheet1 is touched; nothing is written when no new email came in', 'Runs from the Gmail push alert, with the hourly check as backup'],
+    commits: [],
+  },
+  {
     date: '2026-12-21', title: 'Home overview: commission figures only for info@ and maryam@',
     before: 'Everyone saw the "Commission this month" box and the weighted commission line on the Home overview.',
     what: ['"Commission this month" box shows only for info@ and maryam@allstatefundpros.com', 'Daily briefing hides the "probability-weighted commission" amount for everyone else'],
