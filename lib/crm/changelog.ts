@@ -8,13 +8,13 @@ export const CHANGES: Change[] = [
     date: '2026-12-21', title: 'Google sign-in always asks which account',
     before: 'Google sign-in reused the last Google account without asking.',
     what: ['"Continue with Google" and "Connect Google" now always show Google\'s account picker'],
-    commits: [],
+    commits: ['32488cd'],
   },
   {
     date: '2026-12-21', title: 'Inbox log back on: "Temp sheets for claude" updated from every new email',
     before: 'Since 12/18 the CRM did not write the inbox log to "Temp sheets for claude".',
     what: ['Each new deal-related email updates Sheet1: if that business + lender already has a row, the row is edited; otherwise a row is added at the bottom', 'Columns: date, business, lender, status, lender answer, CRM stage, subject; blank new values never wipe old ones', 'Nothing is cleared, deleted or reformatted; first run uses only today\'s emails; runs on the Gmail push alert, hourly check as backup'],
-    commits: [],
+    commits: ['32488cd'],
   },
   {
     date: '2026-12-21', title: 'Home overview: commission figures only for info@ and maryam@',
