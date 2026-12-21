@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-21', title: 'Praxis Lenders: own tab, Group column and their own heading in matching',
     before: 'B2 was the only lender group with its own section.',
     what: ['Lenders page: new "Praxis Lenders" tab; the B2 column is now "Group" and shows B2 and/or Praxis', 'Deal Lender match tab: a separate "Praxis Lenders" table under its own heading, next to "B2 lenders"', 'Lender fit page: new "Praxis eligible" count', '48 Praxis lenders added inactive with no email (so never emailed and normal matching unchanged); none were already in the CRM'],
-    commits: [],
+    commits: ['bef212d'],
   },
   {
     date: '2026-12-21', title: 'B2 lenders: own tab on Lenders and a separate B2 table in matching',
