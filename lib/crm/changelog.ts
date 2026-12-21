@@ -9,7 +9,7 @@ export const CHANGES: Change[] = [
     before: 'Only the offer, bank-statements and renewal sequences existed. Deals in these stages got no automatic emails.',
     what: ['New page Nurture Sequence → Stage emails, with a chip per automation', 'Deals that reach a stage are added by themselves with their emails written (templates, no AI); NOTHING is sent before Approve',
       'Missing Bank Statements + Offer Not Accepted: 1 email a weekday for 7 days; Under review + Offer Accepted: 1 email (asks for the driver\'s license if missing); Funded: days 1, 7, 30, 60, 90',
-      'Stops when the deal moves stage, documents arrive, a reply comes in or they opt out; Funded stops every other sequence', 'Offer Accepted creates a "Prepare the contract" task',
+      'Stops when the deal moves stage, documents arrive, a reply comes in or they opt out; anyone already running in another sequence is skipped', 'Offer Accepted creates a "Prepare the contract" task',
       'Offer Not Accepted left the bank-statements sequence (7 groups now)', 'New-workspace stage names: Missing Bank Statements, Submitted / In Underwriting'],
     commits: [],
   },

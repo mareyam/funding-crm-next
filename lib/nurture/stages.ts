@@ -6,7 +6,8 @@ import { docStatus } from '@/lib/alerts/docCheck';
 // Stage emails (user, 12/21): 5 email sequences that follow a deal's pipeline stage.
 //  - Deals that qualify are added by themselves (every background run) and their emails are written from fixed
 //    templates (no AI). NOTHING is sent until a person presses Approve on the Nurture page.
-//  - One sequence per merchant: a deal moving to another stage stops the old stage's unsent emails.
+//  - One sequence per merchant: a deal moving to another stage stops the old stage's unsent emails; anyone already
+//    running in another sequence is skipped (not stopped).
 //  - Daily sequences send on weekdays only (New York time).
 type Sb = SupabaseClient<any, any, any>;
 
@@ -125,12 +126,13 @@ export async function enrollStages(sb: Sb, ws: string, { dryRun = false } = {}) 
       if (!f) { skip('No funding recorded'); continue; }
       if (Date.now() - Date.parse(f.funded_at) > 90 * 864e5) { skip('Funded more than 90 days ago'); continue; }
     }
+    // one sequence per person: someone already running in another sequence is left there (never stopped from here;
+    // the offer, statements and renewal sequences stop themselves when the deal changes stage)
+    const other = ms.find((m) => RUNNING.has(m.status) && !(isStageSeq(m.sequence) && moved.some((x) => x.id === m.id)) && (String(m.email).toLowerCase() === email || (m.deal_id && m.deal_id === d.id)));
+    if (other) { skip(`Already in the ${other.sequence} sequence (${other.status})`); continue; }
     seen.add(email);
     out.list.push({ code: d.code, business: d.business, seq: sq.name });
     if (dryRun) continue;
-    // one sequence per person: other sequences' unsent emails stop (Funded stops all follow-up and marketing)
-    const others = ms.filter((m) => m.source_key !== key && RUNNING.has(m.status) && (String(m.email).toLowerCase() === email || (m.deal_id && m.deal_id === d.id)));
-    await stopRows(sb, others.map((m) => m.id), `Moved to the ${sq.name} sequence`);
     const need = await needFor(sb, sq.key, d.id);
     const row = { workspace_id: ws, source_key: key, sequence: sq.key, segment: sq.name, deal_id: d.id, business: String(d.business || '').slice(0, 200),
       contact_name: d.contact_name || '', email, phone: d.contact_phone || '', lender: sq.key === 'stage_funded' ? f?.lenders?.name || '' : '',
