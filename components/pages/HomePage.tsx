@@ -49,12 +49,13 @@ export function HomePage() {
   const monthDeals = deals.filter(d => String((d as any).ref || '').startsWith('GS-') || d.created >= mStart);
   const byStage = S.stages.map((st: any) => ({ st, ds: monthDeals.filter(d => d.stage === st.id) })).filter((x: any) => x.st.type === 'open' || x.ds.length);
   const maxV = Math.max(1, ...byStage.map((x: any) => x.ds.reduce((a: number, d: Deal) => a + d.amount, 0)));
-  const kpis: [string, string | number, string][] = [
+  const seeComm = canSeeCommissions(ses?.email);
+  const kpis = ([
     ['Pipeline value', h.short(pipe), pipeDeals.length + ' approved deals not closed'],
     ['New today', newToday, 'new applications (Gmail / Jotform)'],
     ['Funded this month', h.short(fundedM.reduce((a, d) => a + d.funding.amount, 0)), h.pl(fundedM.length, 'funding') + ', ' + h.pl(C.merchantCount(fundedM), 'merchant')],
-    ['Commission this month', h.money(fundedM.reduce((a, d) => a + d.funding.commission, 0)), 'one figure per funding'],
-  ];
+    seeComm ? ['Commission this month', h.money(fundedM.reduce((a, d) => a + d.funding.commission, 0)), 'one figure per funding'] : null,
+  ] as ([string, string | number, string] | null)[]).filter(Boolean) as [string, string | number, string][];
 
   return (
     <main className="view">
@@ -66,7 +67,7 @@ export function HomePage() {
       />
       <div className="brief">
         <h2>Daily briefing</h2>
-        <p>{od.length} open deals worth {h.short(pipe)}, with {h.money(wComm)} in probability-weighted commission. {newToday} new applications and leads today.</p>
+        <p>{od.length} open deals worth {h.short(pipe)}{seeComm ? <>, with {h.money(wComm)} in probability-weighted commission</> : null}. {newToday} new applications and leads today.</p>
         <ul>
           {items.length ? items.map(([href, c, t]) => (
             <li key={t}><Link href={href}><span className={'dot ' + c} /><span>{t}</span></Link></li>
