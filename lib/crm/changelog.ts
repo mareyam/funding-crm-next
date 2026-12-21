@@ -5,9 +5,9 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
-    date: '2026-12-21', title: 'Deals page: "Today\'s emails" panel removed; Google sign-in always asks which account',
-    before: 'Owners saw a temporary "Today\'s emails" panel under Deals that had Claude re-read 50 emails every 3 minutes. Google sign-in reused the last account without asking.',
-    what: ['"Today\'s emails" panel removed from the Deals page (no more AI reads every 3 minutes)', '"Continue with Google" and "Connect Google" now always show Google\'s account picker'],
+    date: '2026-12-21', title: 'Google sign-in always asks which account',
+    before: 'Google sign-in reused the last Google account without asking.',
+    what: ['"Continue with Google" and "Connect Google" now always show Google\'s account picker'],
     commits: [],
   },
   {
