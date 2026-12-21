@@ -19,8 +19,24 @@ export async function setDirect(sb: any, ws: string, on: boolean, by: string) {
   if (r.error) throw new Error(r.error.message);
 }
 
+// Automatic CC by the recipient's domain (user, 12/21): any email to Kick Advance also goes to Belle.
+export const AUTO_CC: Record<string, string> = { 'kickadvance.com': 'belle@kickadvance.com' };
+/** Adds the Cc line when a To address is at a domain in AUTO_CC (headers only; the body is never touched). */
+export function withAutoCc(raw: string) {
+  const end = raw.indexOf('\r\n\r\n');
+  const head = end < 0 ? raw : raw.slice(0, end);
+  const to = (head.match(/^To:([^\r\n]*)/im) || [])[1] || '';
+  const cc = [...new Set(Object.entries(AUTO_CC).filter(([d]) => new RegExp(`@${d.replace(/\./g, '\\.')}\\b`, 'i').test(to)).map(([, a]) => a))]
+    .filter((a) => !new RegExp(a.replace(/\./g, '\\.'), 'i').test(head));
+  if (!cc.length) return raw;
+  const at = head.search(/^To:/im), eol = head.indexOf('\r\n', at);
+  const line = `Cc: ${cc.join(', ')}\r\n`;
+  return eol < 0 ? raw.slice(0, head.length) + '\r\n' + line.trimEnd() + raw.slice(head.length) : raw.slice(0, eol + 2) + line + raw.slice(eol + 2);
+}
+
 /** Save a full MIME message as a Gmail draft (switch off). */
 export async function draftMime(token: string, raw: string, threadId?: string | null) {
+  raw = withAutoCc(raw);
   const b64url = Buffer.from(raw).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/drafts', {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -33,6 +49,7 @@ export async function draftMime(token: string, raw: string, threadId?: string | 
 
 /** Send a full MIME message (text, not base64) straight away. Returns Gmail's {id, threadId}. */
 export async function sendMime(token: string, raw: string, threadId?: string | null) {
+  raw = withAutoCc(raw);
   const b64url = Buffer.from(raw).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },

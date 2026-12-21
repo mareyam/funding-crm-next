@@ -2,7 +2,7 @@ import 'server-only';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { BUCKET } from '@/lib/crm/bucket';
-import { MAIL_FROM, MAIL_TEST, OUT_HEADERS, directOn, sendMime } from './outbox';
+import { MAIL_FROM, MAIL_TEST, OUT_HEADERS, directOn, sendMime, withAutoCc } from './outbox';
 import { mimeBody, submissionEmail, type EmailSpec } from '@/lib/email/template';
 
 // Lender submissions ("Email to lenders"): one email per lender with the deal's stored documents attached,
@@ -57,7 +57,7 @@ export async function makeDrafts(sb: Sb, ws: string, token: string, me: string, 
       const raw = mime(to, subject, spec, files);
       if (to && direct) { const s = await sendMime(token, raw); out.push({ lender: code, name: l.name, to, ok: true, sent: true, messageId: s.id }); continue; }
       const r = await fetch('https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media', {
-        method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'message/rfc822' }, body: raw, signal: AbortSignal.timeout(120_000),
+        method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'message/rfc822' }, body: withAutoCc(raw), signal: AbortSignal.timeout(120_000),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j?.error?.message || r.statusText);

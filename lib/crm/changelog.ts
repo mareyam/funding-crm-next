@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-21', title: 'Kick Advance emails CC Belle automatically',
+    before: 'Emails to Kick Advance went only to their submission address.',
+    what: ['Any CRM email (send or Gmail draft) addressed to a @kickadvance.com address now CCs belle@kickadvance.com', 'Not added twice if she is already on it; other lenders unchanged'],
+    commits: [],
+  },
+  {
     date: '2026-12-21', title: 'Stage emails: 5 automations (Missing Bank Statements, Offer Not Accepted, Under review, Offer Accepted, Funded)',
     before: 'Only the offer, bank-statements and renewal sequences existed. Deals in these stages got no automatic emails.',
     what: ['New page Nurture Sequence → Stage emails, with a chip per automation', 'Deals that reach a stage are added by themselves with their emails written (templates, no AI); NOTHING is sent before Approve',
