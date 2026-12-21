@@ -1,0 +1,94 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import 'server-only';
+import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@/lib/supabase/server';
+import { HttpError } from '@/lib/google/server';
+
+const VAPI_BASE = 'https://api.vapi.ai';
+const VAPI_KEY = process.env.VAPI_PRIVATE_KEY || '';
+const VAPI_ASSISTANT_ID = process.env.VAPI_ASSISTANT_ID || '';
+const VAPI_PHONE_ID = process.env.VAPI_PHONE_ID || '';
+
+function json(d: unknown, s = 200) { return NextResponse.json(d, { status: s }); }
+
+async function memberContext() {
+  const sb = await createClient();
+  const { data: { user } } = await sb.auth.getUser();
+  if (!user) throw new HttpError(401, 'Please log in again.');
+  const { data: m } = await sb.from('members').select('id, workspace_id, role, name').eq('user_id', user.id).eq('active', true).maybeSingle();
+  if (!m) throw new HttpError(403, 'Not part of a workspace.');
+  return { sb: sb as any, memberId: m.id as string, ws: m.workspace_id as string };
+}
+
+async function vapiRequest(path: string, method = 'GET', body?: any) {
+  const opts: RequestInit = {
+    method,
+    headers: { Authorization: `Bearer ${VAPI_KEY}`, 'Content-Type': 'application/json' },
+  };
+  if (body) opts.body = JSON.stringify(body);
+  const r = await fetch(`${VAPI_BASE}${path}`, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data?.message || data?.error || `VAPI error ${r.status}`);
+  return data;
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    await memberContext();
+    const body = await req.json();
+    const { action } = body;
+
+    if (action === 'make_call') {
+      if (!VAPI_KEY) return json({ error: 'VAPI not configured — missing VAPI_PRIVATE_KEY' }, 500);
+      const phone = String(body.phone || '').replace(/\D/g, '');
+      if (phone.length < 10) return json({ error: 'Invalid phone number' }, 400);
+      const e164 = phone.length === 10 ? `+1${phone}` : phone.startsWith('1') && phone.length === 11 ? `+${phone}` : `+${phone}`;
+
+      const payload: any = {
+        assistantId: VAPI_ASSISTANT_ID,
+        phoneNumberId: VAPI_PHONE_ID,
+        customer: { number: e164 },
+      };
+      if (body.name) {
+        payload.assistantOverrides = {
+          variableValues: { customerName: body.name, businessName: body.business || '' },
+        };
+      }
+
+      const result = await vapiRequest('/call/phone', 'POST', payload);
+      return json({ ok: true, callId: result.id, status: result.status });
+    }
+
+    if (action === 'get_call') {
+      if (!VAPI_KEY) return json({ error: 'VAPI not configured' }, 500);
+      const result = await vapiRequest(`/call/${body.callId}`);
+      return json({
+        id: result.id,
+        status: result.status,
+        duration: result.duration,
+        endedReason: result.endedReason,
+        startedAt: result.startedAt,
+        endedAt: result.endedAt,
+        transcript: result.transcript,
+        summary: result.summary,
+        cost: result.cost,
+      });
+    }
+
+    if (action === 'end_call') {
+      if (!VAPI_KEY) return json({ error: 'VAPI not configured' }, 500);
+      try {
+        await vapiRequest(`/call/${body.callId}`, 'PATCH', { status: 'ended' });
+      } catch { /* call may already be ended */ }
+      return json({ ok: true });
+    }
+
+    if (action === 'list_calls') {
+      if (!VAPI_KEY) return json({ error: 'VAPI not configured' }, 500);
+      const result = await vapiRequest('/call?limit=50');
+      return json({ calls: result });
+    }
+
+    return json({ error: `Unknown action: ${action}` }, 400);
+  } catch (e: any) { return json({ error: e.message }, e.status || 500); }
+}

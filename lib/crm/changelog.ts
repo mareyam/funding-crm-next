@@ -5,6 +5,17 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-22', title: 'Dialer connected to VAPI for real outbound calls',
+    what: [
+      'Replaced simulated calling with real VAPI outbound calls — dials real phone numbers via Twilio through VAPI AI assistant',
+      'VAPI assistant "Qualifying Bot New" handles qualifying conversations, books strategy calls, and captures lead info',
+      'Live call status polling shows Dialing → Ringing → Connected → Ended states in real time',
+      'Call transcript, summary, and cost displayed after each call ends',
+      'Webhook endpoint added for VAPI status updates',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-22', title: 'B2 & Praxis lender contacts + clickable dashboard',
     what: [
       'Updated 105 B2 lenders and 48 Praxis lenders with email, phone, and contact name from CSV data — these lenders now show Submit buttons instead of "B2 only" / "Praxis only"',

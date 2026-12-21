@@ -54,6 +54,14 @@ export function DialerPage() {
   const [callbackDate, setCallbackDate] = useState('');
   const [qualification, setQualification] = useState<any>({});
 
+  // VAPI state
+  const [vapiCallId, setVapiCallId] = useState<string | null>(null);
+  const [vapiStatus, setVapiStatus] = useState('');
+  const [vapiTranscript, setVapiTranscript] = useState('');
+  const [vapiSummary, setVapiSummary] = useState('');
+  const [vapiCost, setVapiCost] = useState<number | null>(null);
+  const vapiPollRef = useRef<any>(null);
+
   // Filters for lists
   const [listName, setListName] = useState('');
   const [filters, setFilters] = useState<any>({ source: '', state: '', industry: '', owner: '', status: '' });
@@ -87,29 +95,72 @@ export function DialerPage() {
     fn().then((m) => { setMsg(m); setBusy(''); load(); }).catch((e) => { setMsg(`Error: ${e.message}`); setBusy(''); });
   };
 
-  // Simulated calling
-  const simulateCall = useCallback((lead: any, lineIdx: number) => {
-    setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Dialing'; return n; });
-    setTimeout(() => {
-      setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Ringing'; return n; });
-      setTimeout(() => {
-        const outcomes = ['Connected', 'Connected', 'Connected', 'Voicemail', 'No Answer', 'Busy'];
-        const outcome = outcomes[Math.floor(Math.random() * outcomes.length)];
-        setLineStates((prev) => { const n = [...prev]; n[lineIdx] = outcome; return n; });
-        if (outcome === 'Connected') {
-          setActiveLead(lead);
-          setCallTimer(0);
-          setTab('calling');
-          timerRef.current = setInterval(() => setCallTimer((t) => t + 1), 1000);
-        } else {
-          setTimeout(() => {
-            setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Idle'; return n; });
-            call('log_call', { phone: lead.contact_phone || lead.phone, name: lead.contact_name || lead.name || lead.business, dealId: lead.id, outcome: outcome === 'Voicemail' ? 'voicemail' : outcome === 'Busy' ? 'busy' : 'no_answer', duration: 0 });
-          }, 1500);
+  const vapiCall = async (action: string, body: any = {}) => {
+    const r = await fetch('/api/vapi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...body }) });
+    return r.json();
+  };
+
+  const pollVapiStatus = useCallback((callId: string) => {
+    if (vapiPollRef.current) clearInterval(vapiPollRef.current);
+    vapiPollRef.current = setInterval(async () => {
+      try {
+        const r = await vapiCall('get_call', { callId });
+        if (r.error) return;
+        setVapiStatus(r.status || '');
+        if (r.status === 'ringing') setLineStates((prev) => { const n = [...prev]; n[0] = 'Ringing'; return n; });
+        if (r.status === 'in-progress') setLineStates((prev) => { const n = [...prev]; n[0] = 'Connected'; return n; });
+        if (r.status === 'ended' || r.status === 'failed') {
+          clearInterval(vapiPollRef.current);
+          vapiPollRef.current = null;
+          setLineStates((prev) => prev.map(() => 'Idle'));
+          if (r.transcript) setVapiTranscript(r.transcript);
+          if (r.summary) setVapiSummary(r.summary);
+          if (r.cost != null) setVapiCost(r.cost);
+          if (r.duration != null) setCallTimer(Math.round(r.duration));
+          const reason = r.endedReason || '';
+          if (!callOutcome) {
+            if (reason === 'customer-did-not-answer') setCallOutcome('no_answer');
+            else if (reason === 'voicemail') setCallOutcome('voicemail');
+            else if (reason === 'customer-busy') setCallOutcome('busy');
+          }
         }
-      }, 1500 + Math.random() * 2000);
-    }, 1000 + Math.random() * 1000);
-  }, []);
+      } catch { /* ignore poll errors */ }
+    }, 2000);
+  }, [callOutcome]);
+
+  useEffect(() => { return () => { if (vapiPollRef.current) clearInterval(vapiPollRef.current); }; }, []);
+
+  const makeVapiCall = useCallback(async (lead: any, lineIdx: number) => {
+    const phone = lead.contact_phone || lead.phone;
+    if (!phone) { setMsg('No phone number for this lead.'); return; }
+    setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Dialing'; return n; });
+    setActiveLead(lead);
+    setCallTimer(0);
+    setVapiCallId(null);
+    setVapiStatus('');
+    setVapiTranscript('');
+    setVapiSummary('');
+    setVapiCost(null);
+    setTab('calling');
+    try {
+      const r = await vapiCall('make_call', { phone, name: lead.contact_name || lead.name || '', business: lead.business || '' });
+      if (r.error) {
+        setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Idle'; return n; });
+        setMsg(`VAPI error: ${r.error}`);
+        setActiveLead(null);
+        return;
+      }
+      setVapiCallId(r.callId);
+      setVapiStatus(r.status || 'queued');
+      setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Ringing'; return n; });
+      timerRef.current = setInterval(() => setCallTimer((t) => t + 1), 1000);
+      pollVapiStatus(r.callId);
+    } catch (e: any) {
+      setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Idle'; return n; });
+      setMsg(`Call failed: ${e.message}`);
+      setActiveLead(null);
+    }
+  }, [pollVapiStatus]);
 
   const startSession = () => {
     run('Starting session…', async () => {
@@ -129,11 +180,13 @@ export function DialerPage() {
     if (queueIdx >= queue.length) { setMsg('Queue complete — all leads dialed.'); return; }
     const lead = queue[queueIdx];
     setQueueIdx((i) => i + 1);
-    simulateCall(lead, 0);
+    makeVapiCall(lead, 0);
   };
 
   const endCall = () => {
     if (timerRef.current) clearInterval(timerRef.current);
+    if (vapiPollRef.current) { clearInterval(vapiPollRef.current); vapiPollRef.current = null; }
+    if (vapiCallId) vapiCall('end_call', { callId: vapiCallId }).catch(() => {});
     setLineStates((prev) => prev.map(() => 'Idle'));
     if (activeLead && callOutcome) {
       call('log_call', {
@@ -152,10 +205,18 @@ export function DialerPage() {
     setCallbackDate('');
     setQualification({});
     setCallTimer(0);
+    setVapiCallId(null);
+    setVapiStatus('');
+    setVapiTranscript('');
+    setVapiSummary('');
+    setVapiCost(null);
   };
 
   const stopSession = () => {
     if (timerRef.current) clearInterval(timerRef.current);
+    if (vapiPollRef.current) { clearInterval(vapiPollRef.current); vapiPollRef.current = null; }
+    if (vapiCallId) vapiCall('end_call', { callId: vapiCallId }).catch(() => {});
+    setVapiCallId(null); setVapiStatus(''); setVapiTranscript(''); setVapiSummary(''); setVapiCost(null);
     if (session) call('update_session', { sessionId: session.id, status: 'stopped', callsMade: queueIdx, callsConnected: 0 });
     setSession(null);
     setActiveLead(null);
@@ -256,7 +317,7 @@ export function DialerPage() {
       </div>
 
       {data && tab === 'dashboard' && <Dashboard data={data} stats={stats} session={session} mode={mode} setMode={setMode} lines={lines} setLines={setLines} queue={queue} queueIdx={queueIdx} lineStates={lineStates} startSession={startSession} dialNext={dialNext} callable={callable} />}
-      {data && tab === 'calling' && <CallingScreen lead={activeLead} callTimer={callTimer} callNotes={callNotes} setCallNotes={setCallNotes} callOutcome={callOutcome} setCallOutcome={setCallOutcome} callbackDate={callbackDate} setCallbackDate={setCallbackDate} qualification={qualification} setQualification={setQualification} endCall={endCall} lineStates={lineStates} queue={queue} queueIdx={queueIdx} dialNext={dialNext} data={data} />}
+      {data && tab === 'calling' && <CallingScreen lead={activeLead} callTimer={callTimer} callNotes={callNotes} setCallNotes={setCallNotes} callOutcome={callOutcome} setCallOutcome={setCallOutcome} callbackDate={callbackDate} setCallbackDate={setCallbackDate} qualification={qualification} setQualification={setQualification} endCall={endCall} lineStates={lineStates} queue={queue} queueIdx={queueIdx} dialNext={dialNext} data={data} vapiCallId={vapiCallId} vapiStatus={vapiStatus} vapiTranscript={vapiTranscript} vapiSummary={vapiSummary} vapiCost={vapiCost} />}
       {data && tab === 'lists' && <Lists data={data} callable={callable} filters={filters} setFilters={setFilters} sources={sources} states={states} industries={industries} listName={listName} setListName={setListName} run={run} call={call} load={load} importData={importData} handleCSV={handleCSV} saveImport={saveImport} />}
       {data && tab === 'history' && <History history={histPage} histQ={histQ} setHistQ={setHistQ} histOutcome={histOutcome} setHistOutcome={setHistOutcome} bar={histBar} total={history.length} />}
       {data && tab === 'numbers' && <Numbers data={data} />}
@@ -344,7 +405,7 @@ function Dashboard({ data, stats, session, mode, setMode, lines, setLines, queue
   </>;
 }
 
-function CallingScreen({ lead, callTimer, callNotes, setCallNotes, callOutcome, setCallOutcome, callbackDate, setCallbackDate, qualification, setQualification, endCall, lineStates, queue, queueIdx, dialNext, data }: any) {
+function CallingScreen({ lead, callTimer, callNotes, setCallNotes, callOutcome, setCallOutcome, callbackDate, setCallbackDate, qualification, setQualification, endCall, lineStates, queue, queueIdx, dialNext, data, vapiCallId, vapiStatus, vapiTranscript, vapiSummary, vapiCost }: any) {
   const prevCalls = useMemo(() => lead ? (data.calls || []).filter((c: any) => c.phone === (lead.contact_phone || lead.phone)).slice(0, 10) : [], [lead, data]);
   const qf = (key: string, label: string) => (
     <label key={key} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0' }}>
@@ -379,7 +440,8 @@ function CallingScreen({ lead, callTimer, callNotes, setCallNotes, callOutcome, 
           </div>
           <div style={{ textAlign: 'right' }}>
             <div style={{ fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{Math.floor(callTimer / 60)}:{String(callTimer % 60).padStart(2, '0')}</div>
-            <span className="badge b-good" style={{ fontSize: 13 }}>Connected (simulated)</span>
+            <span className="badge b-good" style={{ fontSize: 13 }}>{vapiStatus === 'in-progress' ? 'Connected (VAPI)' : vapiStatus === 'ringing' ? 'Ringing…' : vapiStatus === 'queued' ? 'Queued…' : vapiStatus === 'ended' || vapiStatus === 'failed' ? `Ended` : vapiCallId ? `VAPI: ${vapiStatus}` : 'Connected'}</span>
+            {vapiCallId && <div className="mute" style={{ fontSize: 11, marginTop: 2 }}>ID: {vapiCallId.slice(0, 8)}…</div>}
           </div>
         </div>
       </div>
@@ -449,6 +511,14 @@ function CallingScreen({ lead, callTimer, callNotes, setCallNotes, callOutcome, 
         <h3 style={{ marginTop: 0 }}>Deal Info</h3>
         <div><span className="mute">Amount:</span> ${Number(lead.amount).toLocaleString()}</div>
         {lead.code && <div><span className="mute">Code:</span> <Link href={`/deals/${lead.code}`}>{lead.code}</Link></div>}
+      </div>}
+
+      {vapiCallId && <div className="card" style={{ padding: 16, margin: '0 0 14px' }}>
+        <h3 style={{ marginTop: 0 }}>VAPI Call Info</h3>
+        <div style={{ marginBottom: 6 }}><span className="mute">Status:</span> <span className="badge">{vapiStatus}</span></div>
+        {vapiCost != null && <div style={{ marginBottom: 6 }}><span className="mute">Cost:</span> ${vapiCost.toFixed(4)}</div>}
+        {vapiSummary && <div style={{ marginBottom: 6 }}><span className="mute">Summary:</span> <div style={{ padding: 8, background: 'var(--hover)', borderRadius: 6, marginTop: 4, fontSize: 13, lineHeight: 1.5 }}>{vapiSummary}</div></div>}
+        {vapiTranscript && <div><span className="mute">Transcript:</span> <div style={{ padding: 8, background: 'var(--hover)', borderRadius: 6, marginTop: 4, fontSize: 12, lineHeight: 1.5, maxHeight: 200, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{typeof vapiTranscript === 'string' ? vapiTranscript : JSON.stringify(vapiTranscript, null, 2)}</div></div>}
       </div>}
     </div>
   </div>;
