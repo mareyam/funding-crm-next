@@ -4,6 +4,8 @@ import { useState } from 'react';
 import * as C from '@/lib/crm/calc';
 import { useRouter } from 'next/navigation';
 import { setMine, useCrm, useMine, type Deal, type Task } from '@/lib/crm/store';
+import { useSession } from '@/components/auth/SessionProvider';
+import { canSeeCommissions } from '@/lib/crm/access';
 import { Av, Loading, PageHead, ScopeSeg, StBadge, TaskRow, dealHref } from '@/components/crm/ui';
 
 const offerValue = (d: Deal) => { const os = ((d as any).offers || []).filter((o: any) => o.status !== 'Declined' && o.status !== 'Revised'); const acc = os.find((o: any) => o.status === 'Accepted'); return acc ? acc.amount || 0 : os.length ? Math.max(...os.map((o: any) => o.amount || 0)) : d.amount || 0; }; // Pipeline value: approved deals not closed (Offers Received, Offer Accepted, Offer Not Accepted), best live offer each. Home dashboard: same sections, numbers and wording as the original home() + My view scope.
@@ -11,6 +13,7 @@ export function HomePage() {
   const crm = useCrm();
   const mine = useMine();
   const router = useRouter();
+  const ses = useSession();
   const [renP, setRenP] = useState<'day' | 'week' | 'month' | 'm3' | 'all'>('month');
   if (!crm) return <Loading />;
   const { S, h } = crm;
@@ -38,7 +41,7 @@ export function HomePage() {
     missingDocs.length && ['/documents', 'a', `${missingDocs.length} applications blocked on documents (${missingDocs.reduce((a, d) => a + h.missing(d).length, 0)} items outstanding).`],
     stl.length && ['/deals', 'r', `${stl.length} open deal${s(stl.length, ' has', 's have')} had no activity for 3+ days.`],
     overdue.length && ['/tasks', 'r', `${overdue.length} task${s(overdue.length, ' is', 's are')} overdue.`],
-    fundedM.length && ['/commissions', 'g', `${fundedM.length} funding${s(fundedM.length, '', 's')} (${C.merchantCount(fundedM)} merchant${s(C.merchantCount(fundedM), '', 's')}) this month for ${h.money(fundedM.reduce((a, d) => a + d.funding.amount, 0))}.`],
+    fundedM.length && canSeeCommissions(ses?.email) && ['/commissions', 'g', `${fundedM.length} funding${s(fundedM.length, '', 's')} (${C.merchantCount(fundedM)} merchant${s(C.merchantCount(fundedM), '', 's')}) this month for ${h.money(fundedM.reduce((a, d) => a + d.funding.amount, 0))}.`],
   ].filter(Boolean) as [string, string, string][];
 
   const myTasks = tasks.filter(t => !t.done).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 6);

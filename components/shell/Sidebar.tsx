@@ -4,6 +4,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useCrm, type Crm } from '@/lib/crm/store';
 import { IC } from '@/lib/crm/icons';
 import { useSession } from '@/components/auth/SessionProvider';
+import { canSeeCommissions } from '@/lib/crm/access';
 
 // Left sidebar, rebuilt in React from the original navHTML(): same groups, order, icons,
 // live badge counts, product Spaces and the day/night switch.
@@ -94,7 +95,7 @@ export function Sidebar() {
             {session?.role === 'owner' ? it('nurture', 'Nurture Sequence', 'marketing') : null}
             {it('contacts', 'Contacts', 'leads')}
             {it('calendar', 'Calendar', 'tasks')}
-            {it('commissions', 'Commissions', 'commissions')}
+            {canSeeCommissions(session?.email) ? it('commissions', 'Commissions', 'commissions') : null}
             {it('reports', 'Reports', 'reports')}
             <div className="grp">Workflows</div>
             {it('workflows', 'Automations', 'workflows')}

@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useCrm } from '@/lib/crm/store';
 import { useSession } from '@/components/auth/SessionProvider';
+import { canSeeCommissions } from '@/lib/crm/access';
 import { SignOutButton } from '@/components/auth/SignOutButton';
 
 // Phone menu: the original MOB list (same order and short labels), active item scrolled into the middle.
@@ -15,6 +16,8 @@ const MOB: [string, string][] = [
 ];
 
 export function MobileNav() {
+  const ses = useSession();
+  const items = MOB.filter(([k]) => k !== 'commissions' || canSeeCommissions(ses?.email));
   const pathname = usePathname();
   const cur = pathname === '/' ? 'home' : pathname.split('/')[1];
   const ref = useRef<HTMLElement>(null);
@@ -24,7 +27,7 @@ export function MobileNav() {
   }, [cur]);
   return (
     <nav className="mobnav" id="mobnav" ref={ref}>
-      {MOB.map(([h, l]) => (
+      {items.map(([h, l]) => (
         <Link key={h} href={h === 'home' ? '/' : '/' + h} className={cur === h ? 'on' : ''}>{l}</Link>
       ))}
     </nav>

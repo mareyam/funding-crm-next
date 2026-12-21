@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-21', title: 'Commissions tab: only info@ and maryam@ can see it',
+    before: 'Every signed-in user saw Commissions in the sidebar and could open the page.',
+    what: ['Sidebar and phone menu show Commissions only for info@ and maryam@allstatefundpros.com', 'Opening /commissions as anyone else shows a "no access" note instead of the figures', 'Home page funding line links to Commissions only for those two'],
+    commits: [],
+  },
+  {
     date: '2026-12-21', title: 'Duplicate lenders merged: Nexi, Fratello, NewCo',
     before: 'NEXI, FREATELLO, NEWCO CAPITAL GROUP and NEWCO were separate copies of lenders already in the CRM; three of them were active and showed in matching with no email.',
     what: ['NEXI merged into NEXI / FUNDAMENTAL REVERSE (now 47 submissions)', 'FREATELLO merged into FRATELLO (now 52 submissions)', 'NEWCO CAPITAL GROUP and NEWCO merged into NewCo Capital Group LOC (now 37 submissions)', 'Old names kept as other names so emails and sheets still match; no submission lost; 256 lenders, 65 active'],
