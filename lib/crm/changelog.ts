@@ -5,9 +5,15 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
-    date: '2026-12-21', title: 'Inbox log back on: "Temp sheets for claude" gets a new row for every new email',
+    date: '2026-12-21', title: 'Deals page: "Today\'s emails" panel removed; Google sign-in always asks which account',
+    before: 'Owners saw a temporary "Today\'s emails" panel under Deals that had Claude re-read 50 emails every 3 minutes. Google sign-in reused the last account without asking.',
+    what: ['"Today\'s emails" panel removed from the Deals page (no more AI reads every 3 minutes)', '"Continue with Google" and "Connect Google" now always show Google\'s account picker'],
+    commits: [],
+  },
+  {
+    date: '2026-12-21', title: 'Inbox log back on: "Temp sheets for claude" updated from every new email',
     before: 'Since 12/18 the CRM did not write the inbox log to "Temp sheets for claude".',
-    what: ['Each new deal-related email in the connected inbox adds one row at the bottom of Sheet1: date, business, lender, status, lender answer, CRM stage, subject', 'Nothing in the sheet is cleared, overwritten or reformatted; each email is added once', 'First run adds only today\'s emails; runs from the Gmail push alert, with the hourly check as backup'],
+    what: ['Each new deal-related email updates Sheet1: if that business + lender already has a row, the row is edited; otherwise a row is added at the bottom', 'Columns: date, business, lender, status, lender answer, CRM stage, subject; blank new values never wipe old ones', 'Nothing is cleared, deleted or reformatted; first run uses only today\'s emails; runs on the Gmail push alert, hourly check as backup'],
     commits: [],
   },
   {

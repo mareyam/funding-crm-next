@@ -5,7 +5,6 @@ import { SourceTags } from '@/components/crm/SourceTags';
 import * as C from '@/lib/crm/calc';
 import { useSearchParams } from 'next/navigation';
 import { setMine, useCrm, useMine, type Deal } from '@/lib/crm/store';
-import { GmailBoard } from '@/components/crm/GmailBoard';
 import { useSession } from '@/components/auth/SessionProvider';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, ScopeSeg, StageBadge } from '@/components/crm/ui';
 
@@ -150,7 +149,6 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
           })}
         </div>
         <p className="note">Drag a card to another column to move its stage.</p>
-        {session?.role === 'owner' ? <GmailBoard /> : null}
       </main>
     );
   }
@@ -175,7 +173,6 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
             </div>
           ))}
         </div>
-        {session?.role === 'owner' ? <GmailBoard /> : null}
       </main>
     );
   }
@@ -205,7 +202,6 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
         </table>
         {pager(pg, rows).bar}
       </div>
-      {session?.role === 'owner' ? <GmailBoard /> : null}
     </main>
   );
 }

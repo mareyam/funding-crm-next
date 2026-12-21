@@ -96,7 +96,8 @@ export function GoogleButton({ label, next = '/' }: { label: string; next?: stri
       }
       const { error } = await createClient().auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
+        // always show Google's account picker, so the right allstatefundpros.com account can be chosen
+        options: { redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`, queryParams: { prompt: 'select_account' } },
       });
       if (error) { setMsg({ kind: 'err', text: friendly(error.message) }); setBusy(false); }
     } catch {

@@ -56,7 +56,7 @@ export function authUrl(origin: string, state: string) {
   const c = googleConfig();
   const p = new URLSearchParams({
     client_id: c.id, redirect_uri: `${origin}/auth/google/callback`, response_type: 'code', scope: SCOPES.join(' '),
-    access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state,
+    access_type: 'offline', prompt: 'select_account consent', include_granted_scopes: 'true', state,
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${p}`;
 }

@@ -87,8 +87,8 @@ export async function buildInboxRows(sb: any, ws: string, count = 50) {
   return { rows, dealRows, emails: mails.length, relevant: facts.length, deals: blocks.size, ids };
 }
 
-// Adds one row per NEW deal-related email to the bottom of "Temp sheets for claude" Sheet1 (user, 12/21: "just keep adding").
-// Never clears, overwrites or formats anything. Emails already added are remembered (last 1000 ids), so nothing is added twice.
+// Keeps "Temp sheets for claude" Sheet1 up to date from NEW deal-related emails (user, 12/21: update, edit, add):
+// same business + lender already on the sheet -> that row is edited; otherwise a row is added at the bottom. Never clears, deletes or formats. Emails already added are remembered (last 1000 ids), so nothing is added twice.
 // First run (nothing remembered yet): only today's emails (New York time).
 // Row: DATE | DEAL (business) | LENDER | STATUS (where it stands) | LENDER ANSWER | CRM stage | email subject
 export async function writeInboxSheet(sb: any, ws: string, opts: { dryRun?: boolean } = {}) {
@@ -126,14 +126,32 @@ export async function writeInboxSheet(sb: any, ws: string, opts: { dryRun?: bool
   }
   if (opts.dryRun) return { emails: mails.length, rows: rows.length, preview: rows.slice(0, 40) };
   if (rows.length) {
-    const range = encodeURIComponent('Sheet1!A:G');
-    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${INBOX_SHEET.id}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ values: rows }), cache: 'no-store',
-    });
-    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(`Google Sheets said: ${j?.error?.message || r.statusText}`); }
+    // update or add: a row with the same business (B) and lender (C) is edited in place (blank new values keep the old ones);
+    // anything else is added at the bottom. Nothing is cleared or deleted.
+    const base = `https://sheets.googleapis.com/v4/spreadsheets/${INBOX_SHEET.id}/values`;
+    const call = async (url: string, method: string, body?: unknown) => {
+      const r = await fetch(url, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`Google Sheets said: ${j?.error?.message || r.statusText}`);
+      return j;
+    };
+    const cur: string[][] = (await call(`${base}/${encodeURIComponent('Sheet1!A:G')}`, 'GET')).values || [];
+    const at = new Map<string, number>(); // business|lender -> row index (0-based)
+    cur.forEach((r, i) => { const k = key(r[1] || '') && key(r[2] || '') ? key(r[1]) + '|' + key(r[2]) : ''; if (k) at.set(k, i); });
+    const edits = new Map<number, string[]>(), adds: string[][] = [], addAt = new Map<string, number>();
+    for (const r of rows) {
+      const k = key(r[1]) && key(r[2]) ? key(r[1]) + '|' + key(r[2]) : '';
+      const merge = (old: string[]) => r.map((v, c) => (v ? v : old[c] || ''));
+      if (k && at.has(k)) { const i = at.get(k)!; edits.set(i, merge(edits.get(i) || cur[i] || [])); }
+      else if (k && addAt.has(k)) { const i = addAt.get(k)!; adds[i] = merge(adds[i]); }
+      else { if (k) addAt.set(k, adds.length); adds.push(r); }
+    }
+    if (edits.size) await call(`${base}:batchUpdate`, 'POST', { valueInputOption: 'RAW', data: [...edits].map(([i, v]) => ({ range: `Sheet1!A${i + 1}:G${i + 1}`, values: [v] })) });
+    if (adds.length) await call(`${base}/${encodeURIComponent('Sheet1!A:G')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, 'POST', { values: adds });
+    (opts as any).result = { updated: edits.size, added: adds.length };
   }
   // remember these emails only after the rows were added
   const keep = [...fresh, ...seenList].slice(0, 1000);
-  await sb.from('integrations').upsert({ workspace_id: ws, key: 'inbox_sheet_out', connected: true, config: { seen: keep, at: new Date().toISOString(), added: rows.length, emails: mails.length } }, { onConflict: 'workspace_id,key' });
-  return { added: rows.length, emails: mails.length };
+  await sb.from('integrations').upsert({ workspace_id: ws, key: 'inbox_sheet_out', connected: true, config: { seen: keep, at: new Date().toISOString(), ...((opts as any).result || {}), emails: mails.length } }, { onConflict: 'workspace_id,key' });
+  return { ...((opts as any).result || { updated: 0, added: 0 }), emails: mails.length };
 }
