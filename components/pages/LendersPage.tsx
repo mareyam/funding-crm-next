@@ -10,7 +10,9 @@ import * as C from '@/lib/crm/calc';
 // Lender network (original lenders() + the tab wrapper: Directory, Compare credit boxes, Performance,
 // Guideline changes). Opening, adding and switching lenders on/off keep the original actions (data-act).
 type Tab = 'directory' | 'compare' | 'performance' | 'changes';
-const CHIPS: [string, string][] = [['all', 'All'], ['1', 'Stage 1'], ['2', 'Stage 2'], ['3', 'Stage 3'], ['4', 'Stage 4'], ['5', 'Stage 5'], ['6', 'Stage 6'], ['none', 'No stage'], ['inactive', 'Inactive'], ['b2', 'B2 lenders'], ['praxis', 'Praxis Lenders']];
+const CHIPS: [string, string][] = [['all', 'All'], ['1', 'Stage 1'], ['2', 'Stage 2'], ['3', 'Stage 3'], ['4', 'Stage 4'], ['5', 'Stage 5'], ['6', 'Stage 6'], ['none', 'No stage'], ['inactive', 'Inactive']];
+// Lender groups: a separate filter row, combined with the stage chips above
+const GROUPS: [string, string][] = [['all', 'All lenders'], ['crm', 'CRM lenders'], ['b2', 'B2 lenders'], ['praxis', 'Praxis Lenders']];
 const fdate = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
 export function LendersPage() {
@@ -20,6 +22,7 @@ export function LendersPage() {
   const owner = me?.role === 'owner';
   const [tab, setTab] = useState<Tab>('directory');
   const [lenStage, setLenStage] = useState('all');
+  const [lenGroup, setLenGroup] = useState('all');
   const [q, setQ] = useState('');
   const [cmpProd, setCmpProd] = useState('');
   if (!crm) return <Loading />;
@@ -36,16 +39,22 @@ export function LendersPage() {
   const lname = (id: string) => (S.lenders.find((l: any) => l.id === id) || { name: 'Unknown lender' }).name;
 
   if (tab === 'directory') {
-    const inStage = (l: any, st: string) => st === 'all' ? true : st === 'b2' ? l.b2 === true : st === 'praxis' ? l.praxis === true : st === 'inactive' ? l.active === false : st === 'none' ? (l.active !== false && !l.stage) : (l.active !== false && String(l.stage) === st);
+    const inStage = (l: any, st: string) => st === 'all' ? true : st === 'inactive' ? l.active === false : st === 'none' ? (l.active !== false && !l.stage) : (l.active !== false && String(l.stage) === st);
+    // CRM lenders = in neither group, plus group lenders that are also active in the CRM
+    const inGroup = (l: any, g: string) => g === 'all' ? true : g === 'crm' ? (!l.b2 && !l.praxis) || l.active !== false : l[g] === true;
     const ql = q.toLowerCase();
-    const rows = S.lenders.filter((l: any) => inStage(l, lenStage) && (!ql || (l.name + ' ' + (l.contact || '') + ' ' + (l.email || '')).toLowerCase().includes(ql)))
+    const rows = S.lenders.filter((l: any) => inGroup(l, lenGroup) && inStage(l, lenStage) && (!ql || (l.name + ' ' + (l.contact || '') + ' ' + (l.email || '')).toLowerCase().includes(ql)))
       .sort((a: any, b: any) => (+(a.active === false) - +(b.active === false)) || C.lstg(a) - C.lstg(b) || a.name.localeCompare(b.name));
     return (
       <main className="view">
         <PageHead crumb="Lending" title="Lender network" extra={tabs} actions={addBtn}
           sub={`${S.lenders.filter((l: any) => l.active !== false).length} active of ${S.lenders.length} lenders. Stage 1 is sent first. Every guideline here drives Lender fit.`} />
         <div className="filters">
-          {CHIPS.map(([v, t]) => <button key={v} className={'chip' + (lenStage === v ? ' on' : '')} onClick={() => setLenStage(v)}>{t} · {S.lenders.filter((l: any) => inStage(l, v)).length}</button>)}
+          {CHIPS.map(([v, t]) => <button key={v} className={'chip' + (lenStage === v ? ' on' : '')} onClick={() => setLenStage(v)}>{t} · {S.lenders.filter((l: any) => inGroup(l, lenGroup) && inStage(l, v)).length}</button>)}
+        </div>
+        <div className="filters" style={{ marginTop: -4 }}>
+          <span className="mute" style={{ alignSelf: 'center', marginRight: 4 }}>Group:</span>
+          {GROUPS.map(([v, t]) => <button key={v} className={'chip' + (lenGroup === v ? ' on' : '')} onClick={() => setLenGroup(v)}>{t} · {S.lenders.filter((l: any) => inGroup(l, v)).length}</button>)}
           <input className="inp" placeholder="Search lenders" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginLeft: 'auto', maxWidth: 220 }} aria-label="Search lenders" />
         </div>
         <div className="tw">

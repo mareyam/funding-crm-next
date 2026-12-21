@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-21', title: 'Lenders page: B2 and Praxis moved to their own "Group" filter row',
+    before: 'B2 lenders and Praxis Lenders were chips in the same row as the stages.',
+    what: ['Stage chips (All, Stage 1–6, No stage, Inactive) stay in the first row', 'New second row "Group": All lenders, CRM lenders, B2 lenders, Praxis Lenders', 'The two rows work together (e.g. B2 lenders + Stage 1); stage counts follow the chosen group'],
+    commits: [],
+  },
+  {
     date: '2026-12-21', title: 'Praxis Lenders: own tab, Group column and their own heading in matching',
     before: 'B2 was the only lender group with its own section.',
     what: ['Lenders page: new "Praxis Lenders" tab; the B2 column is now "Group" and shows B2 and/or Praxis', 'Deal Lender match tab: a separate "Praxis Lenders" table under its own heading, next to "B2 lenders"', 'Lender fit page: new "Praxis eligible" count', '48 Praxis lenders added inactive with no email (so never emailed and normal matching unchanged); none were already in the CRM'],
