@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-21', title: 'Missing-documents email: new recipient list',
     before: 'The "Missing documents" alert email went to Maryam, Christine and Patrick.',
     what: ['Now goes to Jean, Mae, Vanessa, Judy and Christine', 'Maryam gets a BCC copy; Patrick removed'],
-    commits: [],
+    commits: ['c5cfdb7'],
   },
   {
     date: '2026-12-21', title: 'Google sign-in always asks which account',
