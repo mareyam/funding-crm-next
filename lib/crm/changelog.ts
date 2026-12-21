@@ -5,9 +5,9 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
-    date: '2026-12-21', title: 'Missing-documents email: Patrick removed',
+    date: '2026-12-21', title: 'Missing-documents email: new recipient list',
     before: 'The "Missing documents" alert email went to Maryam, Christine and Patrick.',
-    what: ['The "Missing documents" alert email now goes only to Maryam and Christine'],
+    what: ['Now goes to Jean, Mae, Vanessa, Judy and Christine', 'Maryam gets a BCC copy; Patrick removed'],
     commits: [],
   },
   {

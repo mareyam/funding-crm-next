@@ -8,9 +8,11 @@ import { sendSlack } from './slack';
 import { MAIL_FROM, sendMime } from '@/lib/google/outbox';
 import { workspaceToken } from '@/lib/google/server';
 
-// Missing-documents email (user, 12/19): goes to Maryam and Christine whenever something is missing; once per deal per missing list.
-// Patrick removed from it (user, 12/21).
-const ALERT_TO = ['maryam@allstatefundpros.com', 'christine@allstatefundpros.com'];
+// Missing-documents email: goes to Jean, Mae, Vanessa, Judy and Christine (BCC Maryam) whenever something is missing;
+// once per deal per missing list. Patrick removed (user, 12/21).
+// Missing-documents email recipients (user, 12/21). Maryam gets a BCC copy (all CRM email BCCs maryam@).
+const ALERT_TO = ['jean@allstatefundpros.com', 'mae@allstatefundpros.com', 'vanessa@allstatefundpros.com', 'judy@allstatefundpros.com', 'christine@allstatefundpros.com'];
+const ALERT_BCC = 'maryam@allstatefundpros.com';
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthName = (ym: string) => MON[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
 /** The 3 full months before the month the deal came in (New York time), oldest first. */
@@ -62,7 +64,7 @@ export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: {
     sent = await sendSlack(sb, ws, `:page_facing_up: *Missing documents: ${deal.business}* (${deal.code})\nMissing: ${st.missing.join('; ')}\nFrom the email "${check.lastEmail!.subject}" (${check.lastEmail!.from})\n${APP_URL}/deals/${encodeURIComponent(deal.code)}`);
     if (sent) { check.alerted = [...alerted, mail.id].slice(-30); check.alertedAt = check.at; }
   }
-  // email Maryam and Christine: once per deal for each different missing list (a new email only when the list changes)
+  // email the team list (ALERT_TO, BCC Maryam): once per deal for each different missing list (a new email only when the list changes)
   const key = st.missing.join('|');
   if (!st.complete && (prev as any)?.emailedKey !== key) {
     try {
@@ -74,7 +76,7 @@ export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: {
         + `Deal: ${deal.business} (${deal.code})\n`
         + `Statements needed: ${st.months.map(monthName).join(', ')} (the 3 months before the deal came in).\n`
         + `Open the deal: ${link}\n`;
-      const raw = `From: Allstate Fund Pros <${MAIL_FROM}>\r\nTo: ${to.join(', ')}\r\nSubject: =?UTF-8?B?${b64(`❌ Missing documents: ${deal.business} (${deal.code})`)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body)}`;
+      const raw = `From: Allstate Fund Pros <${MAIL_FROM}>\r\nTo: ${to.join(', ')}\r\nBcc: ${ALERT_BCC}\r\nSubject: =?UTF-8?B?${b64(`❌ Missing documents: ${deal.business} (${deal.code})`)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body)}`;
       await sendMime(token, raw);
       (check as any).emailedKey = key; (check as any).emailedAt = check.at;
     } catch (e) { console.error('[missing docs email]', (e as Error).message); (check as any).emailedKey = (prev as any)?.emailedKey; }
