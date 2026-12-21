@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-21', title: 'Lenders page: B2 and Praxis moved to their own "Group" filter row',
     before: 'B2 lenders and Praxis Lenders were chips in the same row as the stages.',
     what: ['Stage chips (All, Stage 1–6, No stage, Inactive) stay in the first row', 'New second row "Group": All lenders, CRM lenders, B2 lenders, Praxis Lenders', 'The two rows work together (e.g. B2 lenders + Stage 1); stage counts follow the chosen group'],
-    commits: [],
+    commits: ['f6d36be'],
   },
   {
     date: '2026-12-21', title: 'Praxis Lenders: own tab, Group column and their own heading in matching',
