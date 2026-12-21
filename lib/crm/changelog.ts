@@ -13,7 +13,7 @@ export const CHANGES: Change[] = [
       'Call transcript, summary, and cost displayed after each call ends',
       'Webhook endpoint added for VAPI status updates',
     ],
-    commits: [],
+    commits: ["aa285ae"],
   },
   {
     date: '2026-12-22', title: 'B2 & Praxis lender contacts + clickable dashboard',
