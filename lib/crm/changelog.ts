@@ -5,6 +5,16 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-22', title: 'Dialer page + Lender Match filters',
+    what: [
+      'New Dialer page with dashboard, calling sessions (power / parallel), lead calling screen with script and qualification checklist, 12 call outcomes, calling lists with filters, CSV import with DNC / duplicate detection, call history with CSV export, phone numbers, settings, and reports',
+      'All calls simulated — clearly labelled "simulated" — no real carrier connected yet',
+      'Lender Match tab: added filter buttons for All, B2, Praxis, and Lender Match Sheet to quickly narrow the lender list',
+      'Dialer enabled in sidebar navigation',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-22', title: 'Multi-bank-account statements',
     before: 'Up to 4 bank statements, no account labelling, missing months checked overall, lender emails sent partial if >24 MB.',
     what: [

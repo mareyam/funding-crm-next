@@ -9,7 +9,7 @@ import { canSeeCommissions } from '@/lib/crm/access';
 // Left sidebar, rebuilt in React from the original navHTML(): same groups, order, icons,
 // live badge counts, product Spaces and the day/night switch.
 // Temporarily switched off until checked (user, 12/19): shown greyed out, hover says "not verified".
-const OFF = new Set(['intake', 'leads', 'documents', 'dialer', 'workflows', 'runs', 'dlq']);
+const OFF = new Set(['intake', 'leads', 'documents', 'workflows', 'runs', 'dlq']);
 // Only these two can see "Google Sheets & Gmail" (connect Google).
 const GOOGLE_EMAILS = ['info@allstatefundpros.com', 'christine@allstatefundpros.com'];
 const SPACE_COLORS = ['#7dd3d8', '#f9a08b', '#a78bca', '#e6a3a8', '#9cc58a', '#e8c46b', '#9db4e8', '#d6b48a'];
