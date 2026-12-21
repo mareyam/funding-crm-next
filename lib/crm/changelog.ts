@@ -15,7 +15,7 @@ export const CHANGES: Change[] = [
       'Missing documents: check each bank account separately and report which months are missing per account',
       'MTD (partial) statements are not counted as missing',
     ],
-    commits: [],
+    commits: ["db80d12", "740bb23"],
   },
   {
     date: '2026-12-21', title: 'Pipeline: new stages, new order, stage colours',
