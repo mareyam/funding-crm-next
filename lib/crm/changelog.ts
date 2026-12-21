@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-21', title: 'B2 lenders: own tab on Lenders and a separate B2 table in matching',
+    before: 'There was no record of which lenders are in the B2 system.',
+    what: ['Lenders page: new "B2 lenders" tab and a B2 column', 'Deal Lender match tab: lenders in B2 get a B2 badge, and a separate "B2 lenders" table shows how every B2 lender fits the deal', 'Lender fit page: new "B2 eligible" count', '56 lenders already in the CRM tagged B2 (their criteria not changed); 97 new B2 lenders added inactive with B2\'s criteria, no send-to email, so they are never emailed and normal matching is unchanged'],
+    commits: [],
+  },
+  {
     date: '2026-12-19', title: 'AI read: average monthly ending balance; only MCA positions counted',
     before: 'The balance was the average of the daily balances printed on the statements, and personal monthly loans (e.g. Uprova, NetCredit) were counted as open positions.',
     what: ['Balance = total ending balances ÷ number of full months (Average Monthly Ending Balance)', 'Open positions = lenders taking daily or weekly debits, once each; monthly consumer loans, cards, car loans and rent are not counted', 'Applies to the next "Process with AI"; existing numbers are not changed'],

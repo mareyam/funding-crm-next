@@ -35,7 +35,7 @@ export function LenderFitPage() {
       <PageHead crumb="Lending" title="Lender fit" sub="Match an application against every lender guideline in your network, with the reasoning for each result." />
       <div className="tw">
         <table className="stack">
-          <thead><tr><th>Application</th><th>Stage</th><th>Product</th><th className="num">Amount</th><th className="num">Eligible</th><th className="num">Close</th><th className="num">Needs info</th><th>Submitted</th><th></th></tr></thead>
+          <thead><tr><th>Application</th><th>Stage</th><th>Product</th><th className="num">Amount</th><th className="num">Eligible</th><th className="num">Close</th><th className="num">Needs info</th><th className="num">B2 eligible</th><th>Submitted</th><th></th></tr></thead>
           <tbody>
             {pager(pg, cand).items.map((x: any) => {
               const m = C.matches(S, x), el = m.filter((y) => y.f.ok).length, cl = m.filter((y) => !y.f.ok && y.f.score >= 75).length;
@@ -48,6 +48,7 @@ export function LenderFitPage() {
                   <td className="num" style={{ color: 'var(--good)', fontWeight: 700 }}>{el}</td>
                   <td className="num">{cl}</td>
                   <td className="num">{C.missing(S, x).length}</td>
+                  <td className="num">{C.b2Matches(S, x).filter((y) => y.f.ok).length}</td>
                   <td>{x.subs.length ? x.subs.length + ' lenders' : <span className="mute">None</span>}</td>
                   <td><Link className="btn sm" href={`/fit?deal=${encodeURIComponent(x.id)}`}>Match</Link></td>
                 </tr>

@@ -154,6 +154,10 @@ export function fit(d: Deal, l: Lender): Fit {
   const pass = c.filter((x) => x[0]).length;
   return { checks: c, score: Math.round((pass / c.length) * 100), ok: pass === c.length };
 }
+/** B2 lenders (lenders in the B2 system, tagged b2), active or not, ranked by fit. Shown in their own column/table,
+ *  apart from the normal match list, which stays active lenders only. */
+export const b2Matches = (S: State, d: Deal) => S.lenders.filter((l) => l.b2 === true).map((l) => ({ l, f: fit(d, l) }))
+  .sort((a, b) => b.f.score - a.f.score || a.l.name.localeCompare(b.l.name));
 /** Active lenders ranked: best score, then lender stage (lower first), then higher points. */
 export const matches = (S: State, d: Deal) => S.lenders.filter((l) => l.active !== false).map((l) => ({ l, f: fit(d, l) }))
   .sort((a, b) => b.f.score - a.f.score || lstg(a.l) - lstg(b.l) || b.l.points - a.l.points);
