@@ -3,9 +3,8 @@ import 'server-only';
 import { askJson } from '@/lib/claude/server';
 import { workspaceToken } from '@/lib/google/server';
 import { getMails, listIds } from '@/lib/google/jotform';
-import { writeTabRows } from '@/lib/google/submissionSheet';
 
-// where the inbox log goes: the "Temp sheets for claude" spreadsheet, Sheet1 (user's choice 12/17). Only this tab is written.
+// where the inbox log goes: the "Temp sheets for claude" spreadsheet, Sheet1. Rows are only ADDED at the bottom (user, 12/21).
 export const INBOX_SHEET = { id: '1J0MjRrgFgpQsljPLPYQxRe1I6umgU7_FumtRTVhh0LE', gid: 0, title: 'Sheet1 (Temp sheets for claude)' };
 const COUNT = 100;
 
@@ -88,15 +87,53 @@ export async function buildInboxRows(sb: any, ws: string, count = 50) {
   return { rows, dealRows, emails: mails.length, relevant: facts.length, deals: blocks.size, ids };
 }
 
-export async function writeInboxSheet(sb: any, ws: string, opts: { dryRun?: boolean; force?: boolean } = {}) {
+// Adds one row per NEW deal-related email to the bottom of "Temp sheets for claude" Sheet1 (user, 12/21: "just keep adding").
+// Never clears, overwrites or formats anything. Emails already added are remembered (last 1000 ids), so nothing is added twice.
+// First run (nothing remembered yet): only today's emails (New York time).
+// Row: DATE | DEAL (business) | LENDER | STATUS (where it stands) | LENDER ANSWER | CRM stage | email subject
+export async function writeInboxSheet(sb: any, ws: string, opts: { dryRun?: boolean } = {}) {
   const { token } = await workspaceToken(sb, ws);
-  // nothing new in the inbox since the last write: skip (saves an AI call)
-  const top = (await listIds(token, 'in:inbox -in:chats', COUNT)).slice(0, COUNT).join(',');
   const { data: st } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', 'inbox_sheet_out').maybeSingle();
-  if (!opts.dryRun && !opts.force && (st?.config as any)?.top === top) return { skipped: 'no new email' };
-  const b = await buildInboxRows(sb, ws, COUNT);
-  if (opts.dryRun) return { emails: b.emails, relevant: b.relevant, deals: b.deals, rows: b.rows.length, preview: b.rows.slice(0, 60) };
-  await writeTabRows(sb, ws, b.rows, b.dealRows, INBOX_SHEET);
-  await sb.from('integrations').upsert({ workspace_id: ws, key: 'inbox_sheet_out', connected: true, config: { top, at: new Date().toISOString(), rows: b.rows.length, deals: b.deals } }, { onConflict: 'workspace_id,key' });
-  return { written: b.rows.length, emails: b.emails, relevant: b.relevant, deals: b.deals };
+  const seenList: string[] = Array.isArray((st?.config as any)?.seen) ? (st?.config as any).seen : [];
+  const seen = new Set(seenList);
+  let q = 'in:inbox -in:chats newer_than:2d';
+  if (!seenList.length) {
+    const ny = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
+    const offset = Date.now() - ny.getTime(); // NY midnight in real time
+    ny.setHours(0, 0, 0, 0);
+    q = `in:inbox -in:chats after:${Math.floor((ny.getTime() + offset) / 1000)}`;
+  }
+  const fresh = (await listIds(token, q, COUNT)).filter((id) => !seen.has(id)).slice(0, COUNT);
+  if (!fresh.length) return { skipped: 'no new email' };
+  const mails = (await getMails(token, fresh)).sort((a, b) => a.date - b.date); // oldest first, so the sheet reads top to bottom
+  const [{ data: lenders }, { data: deals }, { data: stages }] = await Promise.all([
+    sb.from('lenders').select('name').eq('workspace_id', ws),
+    sb.from('deals').select('business, stage').eq('workspace_id', ws).order('created_at', { ascending: false }).limit(3000),
+    sb.from('pipeline_stages').select('key, name').eq('workspace_id', ws),
+  ]);
+  const names = (lenders || []).map((l: any) => l.name);
+  const D = new Map((deals || []).map((d: any) => [key(d.business), d])), ST = new Map((stages || []).map((x: any) => [x.key, x.name]));
+  const rows: string[][] = [];
+  for (let i = 0; i < mails.length; i += 25) {
+    const part = mails.slice(i, i + 25), got = await read(part, names);
+    part.forEach((m: any, j: number) => {
+      const f = got.get(j + 1);
+      if (!f?.relevant || !f.business) return;
+      const crm: any = D.get(key(f.business));
+      rows.push([mdy(m.date), String(f.business).toUpperCase(), String(f.lender || '').toUpperCase(), String(f.d || '').slice(0, 300),
+        f.automatic ? '' : String(f.e || '').slice(0, 300), crm ? `Stage: ${ST.get(crm.stage) || crm.stage}` : 'Not in CRM', String(m.subject || '').slice(0, 200)]);
+    });
+  }
+  if (opts.dryRun) return { emails: mails.length, rows: rows.length, preview: rows.slice(0, 40) };
+  if (rows.length) {
+    const range = encodeURIComponent('Sheet1!A:G');
+    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${INBOX_SHEET.id}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ values: rows }), cache: 'no-store',
+    });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(`Google Sheets said: ${j?.error?.message || r.statusText}`); }
+  }
+  // remember these emails only after the rows were added
+  const keep = [...fresh, ...seenList].slice(0, 1000);
+  await sb.from('integrations').upsert({ workspace_id: ws, key: 'inbox_sheet_out', connected: true, config: { seen: keep, at: new Date().toISOString(), added: rows.length, emails: mails.length } }, { onConflict: 'workspace_id,key' });
+  return { added: rows.length, emails: mails.length };
 }
