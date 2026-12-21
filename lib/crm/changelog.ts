@@ -5,6 +5,12 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-21', title: 'Duplicate lenders merged: Nexi, Fratello, NewCo',
+    before: 'NEXI, FREATELLO, NEWCO CAPITAL GROUP and NEWCO were separate copies of lenders already in the CRM; three of them were active and showed in matching with no email.',
+    what: ['NEXI merged into NEXI / FUNDAMENTAL REVERSE (now 47 submissions)', 'FREATELLO merged into FRATELLO (now 52 submissions)', 'NEWCO CAPITAL GROUP and NEWCO merged into NewCo Capital Group LOC (now 37 submissions)', 'Old names kept as other names so emails and sheets still match; no submission lost; 256 lenders, 65 active'],
+    commits: [],
+  },
+  {
     date: '2026-12-21', title: 'Lenders page: B2 and Praxis moved to their own "Group" filter row',
     before: 'B2 lenders and Praxis Lenders were chips in the same row as the stages.',
     what: ['Stage chips (All, Stage 1–6, No stage, Inactive) stay in the first row', 'New second row "Group": All lenders, CRM lenders, B2 lenders, Praxis Lenders', 'The two rows work together (e.g. B2 lenders + Stage 1); stage counts follow the chosen group'],
