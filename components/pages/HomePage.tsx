@@ -51,11 +51,11 @@ export function HomePage() {
   const maxV = Math.max(1, ...byStage.map((x: any) => x.ds.reduce((a: number, d: Deal) => a + d.amount, 0)));
   const seeComm = canSeeCommissions(ses?.email);
   const kpis = ([
-    ['Pipeline value', h.short(pipe), pipeDeals.length + ' approved deals not closed'],
-    ['New today', newToday, 'new applications (Gmail / Jotform)'],
-    ['Funded this month', h.short(fundedM.reduce((a, d) => a + d.funding.amount, 0)), h.pl(fundedM.length, 'funding') + ', ' + h.pl(C.merchantCount(fundedM), 'merchant')],
-    seeComm ? ['Commission this month', h.money(fundedM.reduce((a, d) => a + d.funding.commission, 0)), 'one figure per funding'] : null,
-  ] as ([string, string | number, string] | null)[]).filter(Boolean) as [string, string | number, string][];
+    ['Pipeline value', h.short(pipe), pipeDeals.length + ' approved deals not closed', '/deals'],
+    ['New today', newToday, 'new applications (Gmail / Jotform)', '/deals'],
+    ['Funded this month', h.short(fundedM.reduce((a, d) => a + d.funding.amount, 0)), h.pl(fundedM.length, 'funding') + ', ' + h.pl(C.merchantCount(fundedM), 'merchant'), '/commissions'],
+    seeComm ? ['Commission this month', h.money(fundedM.reduce((a, d) => a + d.funding.commission, 0)), 'one figure per funding', '/commissions'] : null,
+  ] as ([string, string | number, string, string] | null)[]).filter(Boolean) as [string, string | number, string, string][];
 
   return (
     <main className="view">
@@ -75,7 +75,7 @@ export function HomePage() {
         </ul>
       </div>
       <div className="grid g4" style={{ marginBottom: 14 }}>
-        {kpis.map(([a, b, c]) => <div key={a} className="card kpi"><small>{a}</small><b>{b}</b><span>{c}</span></div>)}
+        {kpis.map(([a, b, c, href]) => <Link key={a} href={href} className="card kpi" style={{ textDecoration: 'none', color: 'inherit', cursor: 'pointer' }}><small>{a}</small><b>{b}</b><span>{c}</span></Link>)}
       </div>
       <div className="split">
         <div className="grid">
