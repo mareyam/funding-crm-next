@@ -8,7 +8,7 @@ export const CHANGES: Change[] = [
     date: '2026-12-21', title: 'Commissions tab: only info@ and maryam@ can see it',
     before: 'Every signed-in user saw Commissions in the sidebar and could open the page.',
     what: ['Sidebar and phone menu show Commissions only for info@ and maryam@allstatefundpros.com', 'Opening /commissions as anyone else shows a "no access" note instead of the figures', 'Home page funding line links to Commissions only for those two'],
-    commits: [],
+    commits: ['1fc87fe'],
   },
   {
     date: '2026-12-21', title: 'Duplicate lenders merged: Nexi, Fratello, NewCo',
