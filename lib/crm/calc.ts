@@ -156,8 +156,14 @@ export function fit(d: Deal, l: Lender): Fit {
 }
 /** B2 lenders (lenders in the B2 system, tagged b2), active or not, ranked by fit. Shown in their own column/table,
  *  apart from the normal match list, which stays active lenders only. */
-export const b2Matches = (S: State, d: Deal) => S.lenders.filter((l) => l.b2 === true).map((l) => ({ l, f: fit(d, l) }))
+export const groupMatches = (S: State, d: Deal, key: string) => S.lenders.filter((l) => l[key] === true).map((l) => ({ l, f: fit(d, l) }))
   .sort((a, b) => b.f.score - a.f.score || a.l.name.localeCompare(b.l.name));
+export const b2Matches = (S: State, d: Deal) => groupMatches(S, d, 'b2');
+/** Lender groups shown under their own heading (flag on the lender, heading, short badge). */
+export const LENDER_GROUPS: { key: string; title: string; badge: string }[] = [
+  { key: 'b2', title: 'B2 lenders', badge: 'B2' },
+  { key: 'praxis', title: 'Praxis Lenders', badge: 'Praxis' },
+];
 /** Active lenders ranked: best score, then lender stage (lower first), then higher points. */
 export const matches = (S: State, d: Deal) => S.lenders.filter((l) => l.active !== false).map((l) => ({ l, f: fit(d, l) }))
   .sort((a, b) => b.f.score - a.f.score || lstg(a.l) - lstg(b.l) || b.l.points - a.l.points);

@@ -9,7 +9,7 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
   const S = crm.S as any;
   const m = C.matches(S, d), sent = new Set(d.subs.map((s: any) => s.lender)), el = m.filter((x) => x.f.ok && !sent.has(x.l.id));
   const miss = C.missing(S, d), s1 = el.filter((x) => x.l.stage === 1).length;
-  const b2 = C.b2Matches(S, d), b2ok = b2.filter((x) => x.f.ok);
+  const groups = C.LENDER_GROUPS.map((g) => ({ ...g, m: C.groupMatches(S, d, g.key) })).filter((g) => g.m.length);
   return (
     <>
       {miss.length ? (
@@ -26,7 +26,7 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
           <tbody>
             {m.map(({ l, f }) => (
               <tr key={l.id}>
-                <td><div className="t1">{l.name}{l.b2 ? <> <span className="badge" title="Also in the B2 system">B2</span></> : null}</div><div className="t2">{l.stage ? 'Stage ' + l.stage + ' · ' : ''}{l.products.join(', ')}{l.days ? ' · replies in ' + l.days + 'd' : ''}</div></td>
+                <td><div className="t1">{l.name}{C.LENDER_GROUPS.filter((g) => l[g.key]).map((g) => <span key={g.key} className="badge" style={{ marginLeft: 4 }} title={'Also in ' + g.title}>{g.badge}</span>)}</div><div className="t2">{l.stage ? 'Stage ' + l.stage + ' · ' : ''}{l.products.join(', ')}{l.days ? ' · replies in ' + l.days + 'd' : ''}</div></td>
                 <td className="num"><span className="score" style={{ color: f.ok ? 'var(--good)' : f.score >= 75 ? 'var(--warn)' : 'var(--bad)' }}>{f.score}%</span></td>
                 <td>{f.checks.map(([ok, t], i) => <span key={i} className={'chk ' + (ok ? 'y' : 'n')}>{ok ? '✓' : '✕'} {t}</span>)}</td>
                 <td className="num">{l.points}%</td>
@@ -38,27 +38,27 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
           </tbody>
         </table>
       </div>
-      {b2.length ? (
-        <>
-          <h3 style={{ margin: '20px 0 6px' }}>B2 lenders</h3>
-          <div className="mute" style={{ marginBottom: 8 }}>{b2ok.length} of {b2.length} B2 lenders fit this deal. Separate from the list above; B2-only lenders are not emailed from the CRM.</div>
+      {groups.map((g) => (
+        <div key={g.key}>
+          <h3 style={{ margin: '20px 0 6px' }}>{g.title}</h3>
+          <div className="mute" style={{ marginBottom: 8 }}>{g.m.filter((x) => x.f.ok).length} of {g.m.length} {g.title} fit this deal. Separate from the list above; lenders only in this group are not emailed from the CRM.</div>
           <div className="tw">
             <table className="stack">
-              <thead><tr><th>B2 lender</th><th className="num">Fit</th><th>Guidelines</th><th>In CRM</th></tr></thead>
+              <thead><tr><th>{g.title}</th><th className="num">Fit</th><th>Guidelines</th><th>In CRM</th></tr></thead>
               <tbody>
-                {b2.map(({ l, f }) => (
-                  <tr key={'b2' + l.id} style={l.active === false ? { opacity: 0.75 } : undefined}>
-                    <td><div className="t1">{l.name}</div><div className="t2">{[l.b2Name && l.b2Name !== l.name ? 'B2: ' + l.b2Name : '', l.b2Tier || ''].filter(Boolean).join(' · ')}</div></td>
+                {g.m.map(({ l, f }) => (
+                  <tr key={g.key + l.id} style={l.active === false ? { opacity: 0.75 } : undefined}>
+                    <td><div className="t1">{l.name}</div><div className="t2">{[g.key === 'b2' && l.b2Name && l.b2Name !== l.name ? 'B2: ' + l.b2Name : '', g.key === 'b2' ? l.b2Tier || '' : l.praxisGroup || ''].filter(Boolean).join(' · ')}</div></td>
                     <td className="num"><span className="score" style={{ color: f.ok ? 'var(--good)' : f.score >= 75 ? 'var(--warn)' : 'var(--bad)' }}>{f.score}%</span></td>
                     <td>{f.checks.map(([ok, t], i) => <span key={i} className={'chk ' + (ok ? 'y' : 'n')}>{ok ? '✓' : '✕'} {t}</span>)}</td>
-                    <td>{l.active !== false ? <span className="badge b-acc">Active in CRM</span> : <span className="mute">B2 only</span>}</td>
+                    <td>{l.active !== false ? <span className="badge b-acc">Active in CRM</span> : <span className="mute">{g.badge} only</span>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </>
-      ) : null}
+        </div>
+      ))}
     </>
   );
 }

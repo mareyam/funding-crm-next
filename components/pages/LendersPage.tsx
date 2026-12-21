@@ -10,7 +10,7 @@ import * as C from '@/lib/crm/calc';
 // Lender network (original lenders() + the tab wrapper: Directory, Compare credit boxes, Performance,
 // Guideline changes). Opening, adding and switching lenders on/off keep the original actions (data-act).
 type Tab = 'directory' | 'compare' | 'performance' | 'changes';
-const CHIPS: [string, string][] = [['all', 'All'], ['1', 'Stage 1'], ['2', 'Stage 2'], ['3', 'Stage 3'], ['4', 'Stage 4'], ['5', 'Stage 5'], ['6', 'Stage 6'], ['none', 'No stage'], ['inactive', 'Inactive'], ['b2', 'B2 lenders']];
+const CHIPS: [string, string][] = [['all', 'All'], ['1', 'Stage 1'], ['2', 'Stage 2'], ['3', 'Stage 3'], ['4', 'Stage 4'], ['5', 'Stage 5'], ['6', 'Stage 6'], ['none', 'No stage'], ['inactive', 'Inactive'], ['b2', 'B2 lenders'], ['praxis', 'Praxis Lenders']];
 const fdate = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
 export function LendersPage() {
@@ -36,7 +36,7 @@ export function LendersPage() {
   const lname = (id: string) => (S.lenders.find((l: any) => l.id === id) || { name: 'Unknown lender' }).name;
 
   if (tab === 'directory') {
-    const inStage = (l: any, st: string) => st === 'all' ? true : st === 'b2' ? l.b2 === true : st === 'inactive' ? l.active === false : st === 'none' ? (l.active !== false && !l.stage) : (l.active !== false && String(l.stage) === st);
+    const inStage = (l: any, st: string) => st === 'all' ? true : st === 'b2' ? l.b2 === true : st === 'praxis' ? l.praxis === true : st === 'inactive' ? l.active === false : st === 'none' ? (l.active !== false && !l.stage) : (l.active !== false && String(l.stage) === st);
     const ql = q.toLowerCase();
     const rows = S.lenders.filter((l: any) => inStage(l, lenStage) && (!ql || (l.name + ' ' + (l.contact || '') + ' ' + (l.email || '')).toLowerCase().includes(ql)))
       .sort((a: any, b: any) => (+(a.active === false) - +(b.active === false)) || C.lstg(a) - C.lstg(b) || a.name.localeCompare(b.name));
@@ -50,14 +50,14 @@ export function LendersPage() {
         </div>
         <div className="tw">
           <table className="stack">
-            <thead><tr><th>Lender</th><th>B2</th><th>Stage</th><th>Products</th><th className="num">Min rev.</th><th className="num">Min FICO</th><th className="num">Min TIB</th><th className="num">Positions</th><th className="num">Max NSF</th><th className="num">Subs / approved</th><th className="num">Points</th><th>Active</th><th></th></tr></thead>
+            <thead><tr><th>Lender</th><th>Group</th><th>Stage</th><th>Products</th><th className="num">Min rev.</th><th className="num">Min FICO</th><th className="num">Min TIB</th><th className="num">Positions</th><th className="num">Max NSF</th><th className="num">Subs / approved</th><th className="num">Points</th><th>Active</th><th></th></tr></thead>
             <tbody>
               {rows.length ? pager(pg, rows).items.map((l: any) => {
                 const subs = S.deals.flatMap((d: any) => d.subs.filter((s: any) => s.lender === l.id)), ap = subs.filter((s: any) => s.status === 'Approved').length;
                 return (
                   <tr key={l.id} className="lk" data-act="edit-lender" data-id={l.id} title={'Open ' + l.name} style={l.active === false ? { opacity: 0.6 } : undefined}>
                     <td><div className="t1">{l.name}</div><div className="t2">{[l.contact, l.email || (l.portal ? 'Portal' : '')].filter(Boolean).join(' · ')}{l.inactiveWhy && l.active === false ? ' · ' + l.inactiveWhy : ''}</div></td>
-                    <td>{l.b2 ? <span className="badge" title={l.b2Name && l.b2Name !== l.name ? 'In B2 as ' + l.b2Name : 'In the B2 system'}>B2</span> : <span className="mute">—</span>}</td>
+                    <td>{l.b2 || l.praxis ? <>{l.b2 ? <span className="badge" style={{ margin: 1 }} title={l.b2Name && l.b2Name !== l.name ? 'In B2 as ' + l.b2Name : 'In the B2 system'}>B2</span> : null}{l.praxis ? <span className="badge" style={{ margin: 1 }} title="Praxis Lenders">Praxis</span> : null}</> : <span className="mute">—</span>}</td>
                     <td>{l.stage ? <span className="badge">Stage {l.stage}</span> : <span className="mute">None</span>}</td>
                     <td>{l.products.length ? l.products.map((p: string) => <span key={p} className="badge" style={{ margin: 1 }}>{p}</span>) : <span className="mute">None</span>}</td>
                     <td className="num">{l.minRev ? C.short(l.minRev) : 'none'}</td>
