@@ -12,7 +12,7 @@ export const CHANGES: Change[] = [
       'Lender Match tab: added filter buttons for All, B2, Praxis, and Lender Match Sheet to quickly narrow the lender list',
       'Dialer enabled in sidebar navigation',
     ],
-    commits: [],
+    commits: ["85810a6"],
   },
   {
     date: '2026-12-22', title: 'Multi-bank-account statements',
