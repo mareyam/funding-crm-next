@@ -5,6 +5,17 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-23', title: 'Home: money cards for info@ only',
+    what: [
+      'Funded this month, Commission this month and PSF this month show only to info@',
+      'Everyone else sees Pipeline value and New today',
+      'maryam@ no longer sees commissions: the card, the Commissions page and its menu link, and the briefing totals',
+      'christine@ no longer sees PSF; the server refuses that number too',
+    ],
+    before: 'Everyone saw Funded this month, maryam@ also saw commissions, and christine@ also saw PSF',
+    commits: ['4a4876b'],
+  },
+  {
     date: '2026-12-23', title: 'Home: PSF this month',
     what: [
       'New card on Home with this month\'s total PSF, read from the "2026 Team Funding" tab of the Funding Book',
