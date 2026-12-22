@@ -50,6 +50,19 @@ const ActIcon = ({ d, fill }: { d: string; fill?: boolean }) => (
 const PIN = 'M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.7l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z';
 const PENCIL = 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z';
 const TRASH = 'M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v6M14 11v6';
+// Gmail lines are saved as one long text: "Gmail: <subject> <date> — <what it says> (Gmail) Updated: <what changed>".
+// Shown as three short parts; anything written another way is shown as it is.
+const ActText = ({ text }: { text: string }) => {
+  const m = String(text || '').match(/^Gmail: ([\s\S]+? \d{1,2}\/\d{1,2}\/\d{2,4},? \d{1,2}:\d{2} [AP]M) — ([\s\S]+?)(?:\s*\(Gmail\))?(?:\s*Updated: ([\s\S]+))?$/);
+  if (!m) return <>{text}</>;
+  return (
+    <div style={{ display: 'grid', gap: 6 }}>
+      <div style={{ fontWeight: 600 }}>{m[1]}</div>
+      <div style={{ fontWeight: 400 }}>{m[2]}</div>
+      {m[3] ? <div className="t2" style={{ fontWeight: 400 }}>Updated: {m[3]}</div> : null}
+    </div>
+  );
+};
 const ActRow = ({ crm, a, onAction, canEdit, canDelete }: { crm: Crm; a: any; onAction?: ActAction; canEdit?: boolean; canDelete?: boolean }) => {
   const pinned = !!a.pinned_by;
   const [draft, setDraft] = useState<string | null>(null);
@@ -67,30 +80,30 @@ const ActRow = ({ crm, a, onAction, canEdit, canDelete }: { crm: Crm; a: any; on
       style={{ width: 28, height: 28, padding: 0, display: 'grid', placeItems: 'center', color: on ? 'var(--acc)' : 'var(--mute)' }}><ActIcon d={d} fill={on} /></button>
   );
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px', ...(pinned ? { background: 'var(--accsoft)', borderRadius: 8 } : {}) }}>
+    <div style={{ display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px 14px', padding: '16px 14px', lineHeight: 1.5, ...(pinned ? { background: 'var(--accsoft)', borderRadius: 10, borderBottom: 0, marginBottom: 12 } : {}) }}>
       <span className="ic" style={{ flexShrink: 0 }}>{(a.type || '?').slice(0, 2)}</span>
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
         {draft !== null ? (
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <textarea className="inp" aria-label="Edit activity" rows={2} style={{ flex: '1 1 200px', minWidth: 0 }} value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus />
             <button type="button" className="btn sm pri" disabled={busy || !draft.trim()} onClick={() => run('edit', draft)}>Save</button>
             <button type="button" className="btn sm" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
           </div>
-        ) : <div style={{ overflowWrap: 'anywhere', fontWeight: pinned ? 700 : undefined }}>{a.text}</div>}
-        <div className="t2">
+        ) : <div style={{ overflowWrap: 'anywhere', fontWeight: pinned ? 700 : undefined }}><ActText text={a.text} /></div>}
+        <div className="t2" style={{ marginTop: 8 }}>
           {a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {whenText(a.t)}
           {pinned ? <span style={{ color: 'var(--acc)' }}> · Pinned by {a.pinned_by_name}{a.pinned_at ? ' on ' + whenText(a.pinned_at) : ''}</span>
             : a.pin_last ? ` · Unpinned by ${a.pin_last.name} on ${whenText(a.pin_last.at)}` : ''}
           {log.length > 1 ? <> · <button type="button" aria-expanded={hist} onClick={() => setHist(!hist)} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'var(--acc)', textDecoration: 'underline', cursor: 'pointer' }}>Pin history ({log.length})</button></> : null}
         </div>
         {hist && log.length > 1 ? (
-          <ul className="t2" style={{ margin: '4px 0 0', paddingLeft: 16 }}>
+          <ul className="t2" style={{ margin: '8px 0 0', paddingLeft: 16, display: 'grid', gap: 4 }}>
             {[...log].reverse().map((e: any, i: number) => <li key={i}>{e.action === 'pin' ? 'Pinned' : 'Unpinned'} by {e.name} · {whenText(e.at)}</li>)}
           </ul>
         ) : null}
       </div>
       {onAction && draft === null ? (
-        <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+        <div style={{ display: 'flex', gap: 6, flexShrink: 0, marginLeft: 'auto' }}>
           {icon(pinned ? 'Unpin' : 'Pin to top', PIN, () => run(pinned ? 'unpin' : 'pin'), pinned)}
           {canEdit ? icon('Edit', PENCIL, () => setDraft(a.text)) : null}
           {canDelete ? icon('Delete', TRASH, () => { if (confirm('Delete this activity? This cannot be undone.')) run('delete'); }) : null}
@@ -453,7 +466,7 @@ export function DealPage({ id }: { id: string }) {
           <input name="text" className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="What happened?" aria-label="Activity" required />
           <button className="btn pri">Log</button>
         </form> : <p className="mut" style={{ margin: '0 0 10px' }}>Only {crm.h.user(d.owner)?.name || 'the deal owner'} (deal owner) or an owner account can log activity on this deal. You can still pin.</p>}
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+        <div className="row" style={{ gap: 12, flexWrap: 'wrap', margin: '14px 0 24px' }}>
           <label className="row t2" style={{ gap: 6 }}>From <input type="date" className="inp" style={{ width: 'auto' }} value={actFrom} max={actTo || undefined} onChange={(e) => setActFrom(e.target.value)} /></label>
           <label className="row t2" style={{ gap: 6 }}>To <input type="date" className="inp" style={{ width: 'auto' }} value={actTo} min={actFrom || undefined} onChange={(e) => setActTo(e.target.value)} /></label>
           {actFrom || actTo ? <><button type="button" className="btn sm" onClick={() => { setActFrom(''); setActTo(''); }}>Clear dates</button><span className="t2">{shown.length} of {d.act.length}</span></> : null}
@@ -463,7 +476,7 @@ export function DealPage({ id }: { id: string }) {
           const head = (x: any) => (x.pinned_by ? 'Pinned' : dayText(x.t));
           return (
             <Fragment key={a.dbId || `${a.t}-${i}`}>
-              {i === 0 || head(all[i - 1]) !== head(a) ? <h3 style={{ margin: i ? '14px 0 4px' : '0 0 4px', padding: '0 8px', fontSize: 13, color: 'var(--mute)' }}>{head(a)}</h3> : null}
+              {i === 0 || head(all[i - 1]) !== head(a) ? <h3 style={{ margin: i ? '28px 0 10px' : '0 0 10px', padding: '0 14px', fontSize: 13, color: 'var(--mute)' }}>{head(a)}</h3> : null}
               <ActRow crm={crm} a={a} onAction={actAction} canEdit={canEdit} canDelete={owner} />
             </Fragment>
           );
