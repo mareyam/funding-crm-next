@@ -10,7 +10,7 @@ export const CHANGES: Change[] = [
     'Delete, export, backups and editing a funding: Global Admin only. Settings and lenders: Global Admin and Admin. Commissions and PSF: Global Admin and Accounting.',
     'Every stage change, owner change, note, submission and role change is recorded with who and when.',
     'Home: the PSF card shows the total of the PSF column in "2026 Team Funding", with this month under it.',
-  ], before: 'Two roles only (owner and agent). Everyone saw every deal. Commissions and PSF were limited by a fixed list of emails. The PSF card showed this month only.', commits: ['PENDING'] },
+  ], before: 'Two roles only (owner and agent). Everyone saw every deal. Commissions and PSF were limited by a fixed list of emails. The PSF card showed this month only.', commits: ['124f92e'] },
   {
     date: '2026-12-23', title: 'Home: money cards for info@ only',
     what: [
