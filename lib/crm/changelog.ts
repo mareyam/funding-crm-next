@@ -5,6 +5,18 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-23', title: 'Activity: everyone can edit, pin and delete; soft delete with Deleted panel',
+    what: [
+      'Everyone on the team can now edit, pin, unpin and delete any activity (not just owners)',
+      'Deleted activities move to a read-only "Deleted" panel on the right side of the Activity tab',
+      'The Deleted panel shows who deleted each item and when; nothing there can be edited or changed by anyone',
+      'Clicking a card still shows its history (edits, pins, related emails)',
+      'Only the deal owner or an owner account can still log new activity (the Log form)',
+    ],
+    before: 'Only the deal owner could edit, only owner-role could delete, and delete was permanent (gone forever)',
+    commits: [],
+  },
+  {
     date: '2026-12-23', title: 'Activity tab: proper spacing',
     what: [
       'More space inside and between rows; pinned rows are separate cards with a gap between them',

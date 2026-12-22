@@ -64,12 +64,26 @@ const ActText = ({ text }: { text: string }) => {
     </div>
   );
 };
-const ActRow = ({ crm, a, onAction, canEdit, canDelete }: { crm: Crm; a: any; onAction?: ActAction; canEdit?: boolean; canDelete?: boolean }) => {
+/** Emails of one conversation share their subject, whatever Re: / Fwd: is in front of it. */
+const threadOf = (text: string) => {
+  const s = String(text || '').split('\n')[0].trim();
+  return /^Gmail: /.test(s) ? s.slice(7).replace(/^((re|fwd?|fw)\s*:\s*)+/i, '').trim().toLowerCase() : '';
+};
+/** Everything that happened to one activity, newest first. Rows pinned before the full list existed show their last pin only. */
+function actHistory(crm: Crm, a: any): { at: number; what: string; before?: string }[] {
+  const pins: any[] = Array.isArray(a.pin_log) ? a.pin_log : a.pinned_by && a.pinned_at ? [{ action: 'pin', name: a.pinned_by_name, at: a.pinned_at }] : a.pin_last ? [a.pin_last] : [];
+  const edits: any[] = Array.isArray(a.edit_log) ? a.edit_log : [];
+  return [
+    ...pins.map((e) => ({ at: e.at, what: `${e.action === 'pin' ? 'Pinned' : 'Unpinned'} by ${e.name}` })),
+    ...edits.map((e) => ({ at: e.at, what: `Edited by ${e.name}`, before: String(e.before || '') })),
+  ].sort((x, y) => y.at - x.at).concat([{ at: a.t, what: a.by ? `Added by ${crm.h.user(a.by).name}` : a.gmail || /^Gmail: /.test(a.text || '') ? 'Added from Gmail' : 'Added' }]);
+}
+const ActRow = ({ crm, a, onAction, canEdit, canDelete, thread = [] }: { crm: Crm; a: any; onAction?: ActAction; canEdit?: boolean; canDelete?: boolean; thread?: any[] }) => {
   const pinned = !!a.pinned_by;
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [hist, setHist] = useState(false);
-  const log: any[] = Array.isArray(a.pin_log) ? a.pin_log : [];
+  const others = thread.filter((x) => x !== a);
   const run = async (action: Parameters<ActAction>[0], text?: string) => {
     setBusy(true);
     const ok = await onAction!(action, a, text);
@@ -80,8 +94,13 @@ const ActRow = ({ crm, a, onAction, canEdit, canDelete }: { crm: Crm; a: any; on
     <button type="button" className="btn sm ghost" title={label} aria-label={label} aria-pressed={on || undefined} disabled={busy} onClick={click}
       style={{ width: 28, height: 28, padding: 0, display: 'grid', placeItems: 'center', color: on ? 'var(--acc)' : 'var(--mute)' }}><ActIcon d={d} fill={on} /></button>
   );
+  // a click anywhere on the card opens its history, except on a button or while selecting text
+  const toggle = (e: React.MouseEvent) => {
+    if (draft !== null || (e.target as HTMLElement).closest('button, a, input, textarea, [data-hist]') || window.getSelection()?.toString()) return;
+    setHist(!hist);
+  };
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px 14px', padding: '16px 14px', lineHeight: 1.5, ...(pinned ? { background: 'var(--accsoft)', borderRadius: 10, borderBottom: 0, marginBottom: 12 } : {}) }}>
+    <div onClick={toggle} style={{ cursor: draft === null ? 'pointer' : undefined, display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px 14px', padding: '16px 14px', lineHeight: 1.5, ...(pinned ? { background: 'var(--accsoft)', borderRadius: 10, borderBottom: 0, marginBottom: 12 } : {}) }}>
       <span className="ic" style={{ flexShrink: 0 }}>{(a.type || '?').slice(0, 2)}</span>
       <div style={{ flex: '1 1 200px', minWidth: 0 }}>
         {draft !== null ? (
@@ -95,19 +114,32 @@ const ActRow = ({ crm, a, onAction, canEdit, canDelete }: { crm: Crm; a: any; on
           {a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {whenText(a.t)}
           {pinned ? <span style={{ color: 'var(--acc)' }}> · Pinned by {a.pinned_by_name}{a.pinned_at ? ' on ' + whenText(a.pinned_at) : ''}</span>
             : a.pin_last ? ` · Unpinned by ${a.pin_last.name} on ${whenText(a.pin_last.at)}` : ''}
-          {log.length > 1 ? <> · <button type="button" aria-expanded={hist} onClick={() => setHist(!hist)} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'var(--acc)', textDecoration: 'underline', cursor: 'pointer' }}>Pin history ({log.length})</button></> : null}
+          {' · '}<button type="button" aria-expanded={hist} onClick={() => setHist(!hist)} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'var(--acc)', textDecoration: 'underline', cursor: 'pointer' }}>{hist ? 'Hide history' : 'History'}</button>
         </div>
-        {hist && log.length > 1 ? (
-          <ul className="t2" style={{ margin: '8px 0 0', paddingLeft: 16, display: 'grid', gap: 4 }}>
-            {[...log].reverse().map((e: any, i: number) => <li key={i}>{e.action === 'pin' ? 'Pinned' : 'Unpinned'} by {e.name} · {whenText(e.at)}</li>)}
-          </ul>
+        {hist ? (
+          <div data-hist style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)', cursor: 'auto', display: 'grid', gap: 14, overflowWrap: 'anywhere' }}>
+            <div>
+              <b style={{ fontSize: 13 }}>History of this activity</b>
+              <ul className="t2" style={{ margin: '8px 0 0', paddingLeft: 16, display: 'grid', gap: 6 }}>
+                {actHistory(crm, a).map((e, i) => <li key={i}>{whenText(e.at)} · {e.what}{e.before ? <div style={{ whiteSpace: 'pre-line' }}>Before: {e.before}</div> : null}</li>)}
+              </ul>
+            </div>
+            {others.length ? (
+              <div>
+                <b style={{ fontSize: 13 }}>Other emails in this conversation ({others.length})</b>
+                <ul style={{ margin: '8px 0 0', paddingLeft: 16, display: 'grid', gap: 10, maxHeight: 320, overflowY: 'auto', fontSize: 13 }}>
+                  {others.map((x: any, i: number) => <li key={x.dbId || i}><div className="t2">{whenText(x.t)}</div>{String(x.text).split('\n').slice(1).join(' ').replace(/\s*\(Gmail\)/, '')}</li>)}
+                </ul>
+              </div>
+            ) : null}
+          </div>
         ) : null}
       </div>
       {onAction && draft === null ? (
         <div style={{ display: 'flex', gap: 6, flexShrink: 0, marginLeft: 'auto' }}>
           {icon(pinned ? 'Unpin' : 'Pin to top', PIN, () => run(pinned ? 'unpin' : 'pin'), pinned)}
           {canEdit ? icon('Edit', PENCIL, () => setDraft(a.text)) : null}
-          {canDelete ? icon('Delete', TRASH, () => { if (confirm('Delete this activity? This cannot be undone.')) run('delete'); }) : null}
+          {canDelete ? icon('Delete', TRASH, () => { if (confirm('Delete this activity? It will move to the Deleted section.')) run('delete'); }) : null}
         </div>
       ) : null}
     </div>
@@ -154,7 +186,7 @@ export function DealPage({ id }: { id: string }) {
   const track = S.stages.filter((x: any) => x.type !== 'lost' || ['ONA', 'NAP', 'KIF'].includes(x.id) || x.id === d.stage), ci = C.sIdx(S, d.stage);
   const convo = (S.convos || []).find((c: any) => c.deal === d.id);
   const tabs: [string, string, (number | '')?][] = [['overview', 'Overview'], ['underwriting', 'Underwriting'], ['documents', 'Documents', m.length || ''], ['match', 'Lender match'],
-    ['submissions', 'Submissions', d.subs.length || ''], ['offers', 'Offers & funding', d.offers.length || ''], ['exchange', 'Exchange', convo?.msgs.length || ''], ['activity', 'Activity', d.act.length], ['history', 'History']];
+    ['submissions', 'Submissions', d.subs.length || ''], ['offers', 'Offers & funding', d.offers.length || ''], ['exchange', 'Exchange', convo?.msgs.length || ''], ['activity', 'Activity', d.act.filter((a: any) => !a.deleted).length], ['history', 'History']];
   const lname = (lid: string) => (S.lenders.find((l: any) => l.id === lid) || { name: 'Unknown lender' }).name;
 
   const actAction: ActAction = async (action, a, text) => {
@@ -164,8 +196,8 @@ export function DealPage({ id }: { id: string }) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { alert(j.error || 'Could not save. Please try again.'); return false; }
       a.dbId = j.id;
-      if (action === 'delete') d.act.splice(d.act.indexOf(a), 1);
-      else if (action === 'edit') a.text = j.text;
+      if (action === 'delete') Object.assign(a, j.patch);
+      else if (action === 'edit') Object.assign(a, { text: j.text }, j.patch);
       else { delete a.pinned_by; delete a.pinned_by_name; delete a.pinned_at; Object.assign(a, j.patch); }
       crm.render();
       return true;
@@ -258,7 +290,7 @@ export function DealPage({ id }: { id: string }) {
               <p className="note">STATUS and FUNDED columns of the submission sheet. Updated on every sheet sync.</p>
             </div> : null}
             <div className="card"><div className="hd"><h2>Recent activity</h2><button className="btn sm" data-act="tab" data-v="activity">All activity</button></div>
-              <div className="tl">{d.act.slice(0, 4).map((a: any, i: number) => <ActRow key={i} crm={crm} a={a} />)}</div>
+              <div className="tl">{d.act.filter((a: any) => !a.deleted).slice(0, 4).map((a: any, i: number) => <ActRow key={i} crm={crm} a={a} />)}</div>
             </div>
           </div>
           <div className="grid">
@@ -410,11 +442,12 @@ export function DealPage({ id }: { id: string }) {
 
   if (tab === 'history') {
     const histF = crm.ui.getHistF();
-    const st = d.act.filter((a: any) => a.type === 'Stage').slice().reverse(), marks: { t: number; name: string }[] = [{ t: d.created, name: 'Created' }];
+    const liveAct = d.act.filter((a: any) => !a.deleted);
+    const st = liveAct.filter((a: any) => a.type === 'Stage').slice().reverse(), marks: { t: number; name: string }[] = [{ t: d.created, name: 'Created' }];
     st.forEach((a: any) => { const mm = a.text.match(/ to (.+?)(?: \(|$)/); marks.push({ t: a.t, name: mm ? mm[1] : a.text }); });
     if (marks.length === 1) marks.push({ t: C.lastTouch(d), name: s.name + ' (current)' });
     const src = (a: any) => (/import|submission page/i.test(a.text) ? 'imports' : a.by ? 'people' : 'auto');
-    const all = d.act.filter((a: any) => a.type !== 'Call' && a.type !== 'Note'), ch = all.filter((a: any) => histF === 'all' || src(a) === histF);
+    const all = liveAct.filter((a: any) => a.type !== 'Call' && a.type !== 'Note'), ch = all.filter((a: any) => histF === 'all' || src(a) === histF);
     const cnt = (k: string) => all.filter((a: any) => src(a) === k).length;
     const blank = (v: any) => (v === '' || v == null ? 'blank' : String(v));
     body = (
@@ -450,10 +483,13 @@ export function DealPage({ id }: { id: string }) {
   }
 
   if (tab === 'activity') {
-    // same rule as the database: without this, a note looked saved and was gone after a reload
-    const canEdit = owner || d.owner === session?.memberId || d.owner === S.settings.user;
+    const canLog = owner || d.owner === session?.memberId || d.owner === S.settings.user;
+    const active = d.act.filter((a: any) => !a.deleted);
+    const deleted = d.act.filter((a: any) => a.deleted);
     const lo = actFrom ? new Date(actFrom + 'T00:00:00').getTime() : -Infinity, hi = actTo ? new Date(actTo + 'T23:59:59.999').getTime() : Infinity;
-    const shown = d.act.filter((a: any) => (a.t || 0) >= lo && (a.t || 0) <= hi);
+    const threads = new Map<string, any[]>();
+    for (const x of [...active].sort((p: any, q: any) => (q.t || 0) - (p.t || 0))) { const k = threadOf(x.text); if (k) threads.set(k, [...(threads.get(k) || []), x]); }
+    const shown = active.filter((a: any) => (a.t || 0) >= lo && (a.t || 0) <= hi);
     const sorted = [...shown].sort((a: any, b: any) => {
       const ap = a.pinned_by ? 1 : 0, bp = b.pinned_by ? 1 : 0;
       if (ap !== bp) return bp - ap;
@@ -461,28 +497,46 @@ export function DealPage({ id }: { id: string }) {
       return (b.t || 0) - (a.t || 0);
     });
     body = (
-      <div className="card">
-        {canEdit ? <form id="noteform" data-id={d.id} className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
-          <select name="type" className="inp" aria-label="Type" defaultValue="Note"><Options items={['Note', 'Call', 'Email', 'SMS', 'Meeting']} /></select>
-          <input name="text" className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="What happened?" aria-label="Activity" required />
-          <button className="btn pri">Log</button>
-        </form> : <p className="mut" style={{ margin: '0 0 10px' }}>Only {crm.h.user(d.owner)?.name || 'the deal owner'} (deal owner) or an owner account can log activity on this deal. You can still pin.</p>}
-        <div className="row" style={{ gap: 12, flexWrap: 'wrap', margin: '14px 0 24px' }}>
-          <label className="row t2" style={{ gap: 6 }}>From <input type="date" className="inp" style={{ width: 'auto' }} value={actFrom} max={actTo || undefined} onChange={(e) => setActFrom(e.target.value)} /></label>
-          <label className="row t2" style={{ gap: 6 }}>To <input type="date" className="inp" style={{ width: 'auto' }} value={actTo} min={actFrom || undefined} onChange={(e) => setActTo(e.target.value)} /></label>
-          {actFrom || actTo ? <><button type="button" className="btn sm" onClick={() => { setActFrom(''); setActTo(''); }}>Clear dates</button><span className="t2">{shown.length} of {d.act.length}</span></> : null}
+      <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start' }}>
+        <div className="card" style={{ flex: '1 1 0', minWidth: 0 }}>
+          {canLog ? <form id="noteform" data-id={d.id} className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
+            <select name="type" className="inp" aria-label="Type" defaultValue="Note"><Options items={['Note', 'Call', 'Email', 'SMS', 'Meeting']} /></select>
+            <input name="text" className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="What happened?" aria-label="Activity" required />
+            <button className="btn pri">Log</button>
+          </form> : <p className="mut" style={{ margin: '0 0 10px' }}>Only {crm.h.user(d.owner)?.name || 'the deal owner'} (deal owner) or an owner account can log activity on this deal. You can still pin.</p>}
+          <div className="row" style={{ gap: 12, flexWrap: 'wrap', margin: '14px 0 24px' }}>
+            <label className="row t2" style={{ gap: 6 }}>From <input type="date" className="inp" style={{ width: 'auto' }} value={actFrom} max={actTo || undefined} onChange={(e) => setActFrom(e.target.value)} /></label>
+            <label className="row t2" style={{ gap: 6 }}>To <input type="date" className="inp" style={{ width: 'auto' }} value={actTo} min={actFrom || undefined} onChange={(e) => setActTo(e.target.value)} /></label>
+            {actFrom || actTo ? <><button type="button" className="btn sm" onClick={() => { setActFrom(''); setActTo(''); }}>Clear dates</button><span className="t2">{shown.length} of {active.length}</span></> : null}
+          </div>
+          {!sorted.length ? <p className="mut" style={{ margin: 0 }}>{actFrom || actTo ? 'No activity on these dates.' : 'No activity yet.'}</p> : null}
+          <div className="tl">{pager(pgA, sorted).items.map((a: any, i: number, all: any[]) => {
+            const head = (x: any) => (x.pinned_by ? 'Pinned' : dayText(x.t));
+            return (
+              <Fragment key={a.dbId || `${a.t}-${i}`}>
+                {i === 0 || head(all[i - 1]) !== head(a) ? <h3 style={{ margin: i ? '28px 0 10px' : '0 0 10px', padding: '0 14px', fontSize: 13, color: 'var(--mute)' }}>{head(a)}</h3> : null}
+                <ActRow crm={crm} a={a} onAction={actAction} canEdit canDelete thread={threads.get(threadOf(a.text))} />
+              </Fragment>
+            );
+          })}</div>
+          {pager(pgA, sorted).bar}
         </div>
-        {!sorted.length ? <p className="mut" style={{ margin: 0 }}>{actFrom || actTo ? 'No activity on these dates.' : 'No activity yet.'}</p> : null}
-        <div className="tl">{pager(pgA, sorted).items.map((a: any, i: number, all: any[]) => {
-          const head = (x: any) => (x.pinned_by ? 'Pinned' : dayText(x.t));
-          return (
-            <Fragment key={a.dbId || `${a.t}-${i}`}>
-              {i === 0 || head(all[i - 1]) !== head(a) ? <h3 style={{ margin: i ? '28px 0 10px' : '0 0 10px', padding: '0 14px', fontSize: 13, color: 'var(--mute)' }}>{head(a)}</h3> : null}
-              <ActRow crm={crm} a={a} onAction={actAction} canEdit={canEdit} canDelete={owner} />
-            </Fragment>
-          );
-        })}</div>
-        {pager(pgA, sorted).bar}
+        {deleted.length ? (
+          <div style={{ flex: '0 0 300px', background: 'var(--bg2, #f7f7f8)', borderRadius: 10, padding: '16px 14px', maxHeight: 600, overflowY: 'auto' }}>
+            <h3 style={{ margin: '0 0 12px', fontSize: 14, color: 'var(--mute)' }}>Deleted ({deleted.length})</h3>
+            {deleted.sort((a: any, b: any) => (b.deleted?.at || 0) - (a.deleted?.at || 0)).map((a: any, i: number) => (
+              <div key={a.dbId || i} style={{ padding: '10px 0', borderTop: i ? '1px solid var(--line)' : undefined, opacity: 0.7 }}>
+                <div className="t2" style={{ overflowWrap: 'anywhere', fontSize: 13 }}><ActText text={a.text} /></div>
+                <div className="t2" style={{ marginTop: 4, fontSize: 12, color: 'var(--mute)' }}>
+                  {a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {whenText(a.t)}
+                </div>
+                <div style={{ marginTop: 4, fontSize: 11, color: 'var(--err, #d32f2f)' }}>
+                  Deleted by {a.deleted.name} · {whenText(a.deleted.at)}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
     );
   }

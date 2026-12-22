@@ -14,7 +14,6 @@ async function me() {
   return { sb: sb as any, m };
 }
 
-// Pin / unpin: anyone on the team. Edit: the deal's owner or an owner-role user. Delete: owner-role users only.
 export async function POST(req: Request) {
   try {
     const { sb, m } = await me();
@@ -22,15 +21,13 @@ export async function POST(req: Request) {
     const action = String(b.action || ''), id = String(b.id || ''), code = String(b.code || '');
     if (!id && !code) throw bad(400, 'Which activity?');
 
-    const { data: row, error: re } = await sb.from('activities').select('id, deal_id, extra').eq('workspace_id', m.workspace_id).eq(id ? 'id' : 'code', id || code).maybeSingle();
+    const { data: row, error: re } = await sb.from('activities').select('id, deal_id, body, extra').eq('workspace_id', m.workspace_id).eq(id ? 'id' : 'code', id || code).maybeSingle();
     if (re) throw new Error(re.message);
     if (!row) throw bad(404, 'This activity is not saved yet or was deleted. Reload the page and try again.');
+    if (row.extra?.deleted) throw bad(403, 'This activity has been deleted and cannot be changed.');
 
-    // The activities table has no update policy, so a write as the user changes 0 rows without an error.
-    // Permissions are checked here, then the server key does the write.
     const db = queueClient();
     if (!db) throw bad(503, 'The server is missing its database key.');
-    const isOwner = m.role === 'owner';
     const write = async (q: any) => {
       const { data, error } = await q.eq('id', row.id).eq('workspace_id', m.workspace_id).select('id');
       if (error) throw new Error(error.message);
@@ -40,7 +37,6 @@ export async function POST(req: Request) {
     if (action === 'pin' || action === 'unpin') {
       const { pinned_by: _b, pinned_by_name: _n, pinned_at: _a, ...extra } = row.extra || {};
       const at = Date.now(), last = extra.pin_last;
-      // every pin and unpin is kept with its name and date; rows from before this list start with the last action they had
       const before = Array.isArray(extra.pin_log) ? extra.pin_log : last?.at ? [last] : _b && _a ? [{ action: 'pin', name: _n, at: _a }] : [];
       const event = { action, name: m.name, at };
       const patch = { ...(action === 'pin' ? { pinned_by: m.id, pinned_by_name: m.name, pinned_at: at } : {}), pin_last: event, pin_log: [...before, event] };
@@ -51,18 +47,17 @@ export async function POST(req: Request) {
     if (action === 'edit') {
       const text = String(b.text || '').trim();
       if (!text) throw bad(400, 'Text is required.');
-      if (!isOwner) {
-        const { data: d } = row.deal_id ? await sb.from('deals').select('owner_id').eq('id', row.deal_id).maybeSingle() : { data: null };
-        if (d?.owner_id !== m.id) throw bad(403, 'Only the deal owner can edit this.');
-      }
-      await write(db.from('activities').update({ body: text }));
-      return Response.json({ id: row.id, text });
+      if (text === row.body) return Response.json({ id: row.id, text, patch: {} });
+      const old = Array.isArray(row.extra?.edit_log) ? row.extra.edit_log : [];
+      const patch = { edit_log: [...old, { name: m.name, at: Date.now(), before: row.body }] };
+      await write(db.from('activities').update({ body: text, extra: { ...(row.extra || {}), ...patch } }));
+      return Response.json({ id: row.id, text, patch });
     }
 
     if (action === 'delete') {
-      if (!isOwner) throw bad(403, 'Only an owner account can delete activity.');
-      await write(db.from('activities').delete());
-      return Response.json({ id: row.id });
+      const patch = { deleted: { by: m.id, name: m.name, at: Date.now() } };
+      await write(db.from('activities').update({ extra: { ...(row.extra || {}), ...patch } }));
+      return Response.json({ id: row.id, patch });
     }
     throw bad(400, 'Unknown action.');
   } catch (e) { return fail(e); }
