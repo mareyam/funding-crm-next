@@ -5,6 +5,20 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-23', title: 'Activity pin/edit/delete — UI cleanup',
+    what: [
+      'Pin/Edit/Delete icons moved to far right of each row, aligned horizontally',
+      'Pinned rows: subtle blue background (#dbeafe), bold text, 📌 replaces type icon',
+      'Pinned items sorted to top by most recently pinned; unpinned sorted newest first',
+      'Shared pinning: everyone sees the same pins with pinner name displayed',
+      'Icons are small, consistent, semi-transparent until hovered',
+      'Clean compact layout with no overlap on mobile',
+      'Added pinned_at timestamp for proper sort order',
+    ],
+    before: 'Pin/edit/delete icons were messy, overlapping text, no proper sort for multiple pins',
+    commits: [],
+  },
+  {
     date: '2026-12-23', title: 'Pinnable activity items with edit & delete',
     what: [
       'Activity tab: pin any item to the top — pinned items show a 📌 icon, bolder styling, and who pinned them',

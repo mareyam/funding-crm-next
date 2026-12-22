@@ -44,9 +44,8 @@ const ActRow = ({ crm, a, onAction }: { crm: Crm; a: any; onAction?: (action: st
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState(a.text);
   return (
-    <div style={{ position: 'relative', ...(isPinned ? { background: 'var(--accent-soft, #e0ecff)', borderRadius: 8, padding: '8px 10px', fontWeight: 500 } : {}) }}>
-      {isPinned && <span title={`Pinned by ${a.pinned_by_name || 'someone'}`} style={{ position: 'absolute', top: 4, left: 4, fontSize: 12, color: 'var(--acc)', cursor: 'default' }}>📌</span>}
-      <span className="ic">{(a.type || '?').slice(0, 2)}</span>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6, ...(isPinned ? { background: '#dbeafe', fontWeight: 600 } : {}) }}>
+      <span className="ic" style={{ flexShrink: 0 }}>{isPinned ? '📌' : (a.type || '?').slice(0, 2)}</span>
       <div style={{ flex: 1, minWidth: 0 }}>
         {editing ? (
           <div className="row" style={{ gap: 6 }}>
@@ -55,20 +54,18 @@ const ActRow = ({ crm, a, onAction }: { crm: Crm; a: any; onAction?: (action: st
             <button className="btn sm" onClick={() => setEditing(false)}>Cancel</button>
           </div>
         ) : (
-          <div>{a.text}</div>
+          <div style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.text}</div>
         )}
-        <div className="t2">
+        <div className="t2" style={{ fontSize: 11 }}>
           {a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {crm.h.ago(a.t)}
-          {isPinned && <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--acc)' }}>· Pinned by {a.pinned_by_name}</span>}
+          {isPinned && a.pinned_by_name && <span style={{ color: 'var(--acc, #2563eb)' }}> · Pinned by {a.pinned_by_name}</span>}
         </div>
       </div>
       {onAction && a.code && !editing && (
-        <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginLeft: 'auto', flexShrink: 0 }}>
-          <button className="btn sm ghost" title={isPinned ? 'Unpin' : 'Pin'} onClick={() => onAction(isPinned ? 'unpin' : 'pin', a.code)} style={{ fontSize: 13, padding: '2px 6px' }}>
-            {isPinned ? '📌' : '📌'}
-          </button>
-          <button className="btn sm ghost" title="Edit" onClick={() => { setEditText(a.text); setEditing(true); }} style={{ fontSize: 13, padding: '2px 6px' }}>✏️</button>
-          <button className="btn sm ghost" title="Delete" onClick={() => { if (confirm('Delete this activity?')) onAction('delete', a.code); }} style={{ fontSize: 13, padding: '2px 6px', color: 'var(--bad)' }}>🗑</button>
+        <div style={{ display: 'flex', gap: 2, alignItems: 'center', flexShrink: 0 }}>
+          <button className="btn sm ghost" title={isPinned ? 'Unpin' : 'Pin'} onClick={() => onAction(isPinned ? 'unpin' : 'pin', a.code)} style={{ fontSize: 12, padding: '2px 5px', opacity: isPinned ? 1 : 0.5 }}>📌</button>
+          <button className="btn sm ghost" title="Edit" onClick={() => { setEditText(a.text); setEditing(true); }} style={{ fontSize: 12, padding: '2px 5px', opacity: 0.5 }}>✏️</button>
+          <button className="btn sm ghost" title="Delete" onClick={() => { if (confirm('Delete this activity?')) onAction('delete', a.code); }} style={{ fontSize: 12, padding: '2px 5px', opacity: 0.5, color: 'var(--bad)' }}>🗑</button>
         </div>
       )}
     </div>
@@ -406,7 +403,8 @@ export function DealPage({ id }: { id: string }) {
     const sorted = [...d.act].sort((a: any, b: any) => {
       const ap = a.pinned_by ? 1 : 0, bp = b.pinned_by ? 1 : 0;
       if (ap !== bp) return bp - ap;
-      return 0;
+      if (ap && bp) return (b.pinned_at || 0) - (a.pinned_at || 0);
+      return (b.t || 0) - (a.t || 0);
     });
     body = (
       <div className="card">

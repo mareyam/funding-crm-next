@@ -23,7 +23,7 @@ export async function POST(req: Request) {
     if (!row) throw Object.assign(new Error('Activity not found.'), { status: 404 });
 
     if (action === 'pin') {
-      const extra = { ...(row.extra || {}), pinned_by: m.id, pinned_by_name: m.name };
+      const extra = { ...(row.extra || {}), pinned_by: m.id, pinned_by_name: m.name, pinned_at: Date.now() };
       const { error } = await sb.from('activities').update({ extra }).eq('id', row.id);
       if (error) throw new Error(error.message);
       return Response.json({ ok: true });
@@ -33,6 +33,7 @@ export async function POST(req: Request) {
       const extra = { ...(row.extra || {}) };
       delete extra.pinned_by;
       delete extra.pinned_by_name;
+      delete extra.pinned_at;
       const { error } = await sb.from('activities').update({ extra }).eq('id', row.id);
       if (error) throw new Error(error.message);
       return Response.json({ ok: true });
