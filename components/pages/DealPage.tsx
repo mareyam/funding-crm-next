@@ -94,55 +94,68 @@ const ActRow = ({ crm, a, onAction, canEdit, canDelete, thread = [] }: { crm: Cr
     <button type="button" className="btn sm ghost" title={label} aria-label={label} aria-pressed={on || undefined} disabled={busy} onClick={click}
       style={{ width: 28, height: 28, padding: 0, display: 'grid', placeItems: 'center', color: on ? 'var(--acc)' : 'var(--mute)' }}><ActIcon d={d} fill={on} /></button>
   );
-  // a click anywhere on the card opens its history, except on a button or while selecting text
   const toggle = (e: React.MouseEvent) => {
-    if (draft !== null || (e.target as HTMLElement).closest('button, a, input, textarea, [data-hist]') || window.getSelection()?.toString()) return;
-    setHist(!hist);
+    if (draft !== null || (e.target as HTMLElement).closest('button, a, input, textarea') || window.getSelection()?.toString()) return;
+    setHist(true);
   };
   return (
-    <div onClick={toggle} style={{ cursor: draft === null ? 'pointer' : undefined, display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px 14px', padding: '16px 14px', lineHeight: 1.5, ...(pinned ? { background: 'var(--accsoft)', borderRadius: 10, borderBottom: 0, marginBottom: 12 } : {}) }}>
-      <span className="ic" style={{ flexShrink: 0 }}>{(a.type || '?').slice(0, 2)}</span>
-      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-        {draft !== null ? (
-          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <textarea className="inp" aria-label="Edit activity" rows={2} style={{ flex: '1 1 200px', minWidth: 0 }} value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus />
-            <button type="button" className="btn sm pri" disabled={busy || !draft.trim()} onClick={() => run('edit', draft)}>Save</button>
-            <button type="button" className="btn sm" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
-          </div>
-        ) : <div style={{ overflowWrap: 'anywhere', fontWeight: pinned ? 700 : undefined }}><ActText text={a.text} /></div>}
-        <div className="t2" style={{ marginTop: 8 }}>
-          {a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {whenText(a.t)}
-          {pinned ? <span style={{ color: 'var(--acc)' }}> · Pinned by {a.pinned_by_name}{a.pinned_at ? ' on ' + whenText(a.pinned_at) : ''}</span>
-            : a.pin_last ? ` · Unpinned by ${a.pin_last.name} on ${whenText(a.pin_last.at)}` : ''}
-          {' · '}<button type="button" aria-expanded={hist} onClick={() => setHist(!hist)} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'var(--acc)', textDecoration: 'underline', cursor: 'pointer' }}>{hist ? 'Hide history' : 'History'}</button>
-        </div>
-        {hist ? (
-          <div data-hist style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)', cursor: 'auto', display: 'grid', gap: 14, overflowWrap: 'anywhere' }}>
-            <div>
-              <b style={{ fontSize: 13 }}>History of this activity</b>
-              <ul className="t2" style={{ margin: '8px 0 0', paddingLeft: 16, display: 'grid', gap: 6 }}>
-                {actHistory(crm, a).map((e, i) => <li key={i}>{whenText(e.at)} · {e.what}{e.before ? <div style={{ whiteSpace: 'pre-line' }}>Before: {e.before}</div> : null}</li>)}
-              </ul>
+    <>
+      <div onClick={toggle} style={{ cursor: draft === null ? 'pointer' : undefined, display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px 14px', padding: '16px 14px', lineHeight: 1.5, ...(pinned ? { background: 'var(--accsoft)', borderRadius: 10, borderBottom: 0, marginBottom: 12 } : {}) }}>
+        <span className="ic" style={{ flexShrink: 0 }}>{(a.type || '?').slice(0, 2)}</span>
+        <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+          {draft !== null ? (
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <textarea className="inp" aria-label="Edit activity" rows={2} style={{ flex: '1 1 200px', minWidth: 0 }} value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus />
+              <button type="button" className="btn sm pri" disabled={busy || !draft.trim()} onClick={() => run('edit', draft)}>Save</button>
+              <button type="button" className="btn sm" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
             </div>
-            {others.length ? (
-              <div>
-                <b style={{ fontSize: 13 }}>Other emails in this conversation ({others.length})</b>
-                <ul style={{ margin: '8px 0 0', paddingLeft: 16, display: 'grid', gap: 10, maxHeight: 320, overflowY: 'auto', fontSize: 13 }}>
-                  {others.map((x: any, i: number) => <li key={x.dbId || i}><div className="t2">{whenText(x.t)}</div>{String(x.text).split('\n').slice(1).join(' ').replace(/\s*\(Gmail\)/, '')}</li>)}
-                </ul>
-              </div>
-            ) : null}
+          ) : <div style={{ overflowWrap: 'anywhere', fontWeight: pinned ? 700 : undefined }}><ActText text={a.text} /></div>}
+          <div className="t2" style={{ marginTop: 8 }}>
+            {a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {whenText(a.t)}
+            {pinned ? <span style={{ color: 'var(--acc)' }}> · Pinned by {a.pinned_by_name}{a.pinned_at ? ' on ' + whenText(a.pinned_at) : ''}</span>
+              : a.pin_last ? ` · Unpinned by ${a.pin_last.name} on ${whenText(a.pin_last.at)}` : ''}
+            {' · '}<button type="button" onClick={() => setHist(true)} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'var(--acc)', textDecoration: 'underline', cursor: 'pointer' }}>History</button>
+          </div>
+        </div>
+        {onAction && draft === null ? (
+          <div style={{ display: 'flex', gap: 6, flexShrink: 0, marginLeft: 'auto' }}>
+            {icon(pinned ? 'Unpin' : 'Pin to top', PIN, () => run(pinned ? 'unpin' : 'pin'), pinned)}
+            {canEdit ? icon('Edit', PENCIL, () => setDraft(a.text)) : null}
+            {canDelete ? icon('Delete', TRASH, () => { if (confirm('Delete this activity? It will move to the Deleted section.')) run('delete'); }) : null}
           </div>
         ) : null}
       </div>
-      {onAction && draft === null ? (
-        <div style={{ display: 'flex', gap: 6, flexShrink: 0, marginLeft: 'auto' }}>
-          {icon(pinned ? 'Unpin' : 'Pin to top', PIN, () => run(pinned ? 'unpin' : 'pin'), pinned)}
-          {canEdit ? icon('Edit', PENCIL, () => setDraft(a.text)) : null}
-          {canDelete ? icon('Delete', TRASH, () => { if (confirm('Delete this activity? It will move to the Deleted section.')) run('delete'); }) : null}
+      {hist ? (
+        <div onClick={() => setHist(false)} style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,.55)', display: 'grid', placeItems: 'center', padding: 24 }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--bg, #fff)', borderRadius: 14, padding: '24px 28px', maxWidth: 600, width: '100%', maxHeight: '80vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,.3)', lineHeight: 1.6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
+              <h3 style={{ margin: 0, fontSize: 15 }}>Activity history</h3>
+              <button type="button" onClick={() => setHist(false)} style={{ background: 'none', border: 0, fontSize: 20, cursor: 'pointer', color: 'var(--mute)', padding: '0 4px', lineHeight: 1 }}>✕</button>
+            </div>
+            <div style={{ padding: '12px 14px', background: 'var(--bg2, #f7f7f8)', borderRadius: 10, marginBottom: 20, overflowWrap: 'anywhere' }}>
+              <ActText text={a.text} />
+              <div className="t2" style={{ marginTop: 6 }}>{a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {whenText(a.t)}</div>
+            </div>
+            <div style={{ display: 'grid', gap: 16, overflowWrap: 'anywhere' }}>
+              <div>
+                <b style={{ fontSize: 13 }}>Timeline</b>
+                <ul className="t2" style={{ margin: '8px 0 0', paddingLeft: 16, display: 'grid', gap: 6 }}>
+                  {actHistory(crm, a).map((e, i) => <li key={i}>{whenText(e.at)} · {e.what}{e.before ? <div style={{ whiteSpace: 'pre-line', marginTop: 4 }}>Before: {e.before}</div> : null}</li>)}
+                </ul>
+              </div>
+              {others.length ? (
+                <div>
+                  <b style={{ fontSize: 13 }}>Other emails in this conversation ({others.length})</b>
+                  <ul style={{ margin: '8px 0 0', paddingLeft: 16, display: 'grid', gap: 10, maxHeight: 320, overflowY: 'auto', fontSize: 13 }}>
+                    {others.map((x: any, i: number) => <li key={x.dbId || i}><div className="t2">{whenText(x.t)}</div>{String(x.text).split('\n').slice(1).join(' ').replace(/\s*\(Gmail\)/, '')}</li>)}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          </div>
         </div>
       ) : null}
-    </div>
+    </>
   );
 };
 // Original form helpers F / FS: a label around an uncontrolled input or select.
