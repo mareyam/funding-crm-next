@@ -39,8 +39,11 @@ export async function POST(req: Request) {
 
     if (action === 'pin' || action === 'unpin') {
       const { pinned_by: _b, pinned_by_name: _n, pinned_at: _a, ...extra } = row.extra || {};
-      const at = Date.now();
-      const patch = { ...(action === 'pin' ? { pinned_by: m.id, pinned_by_name: m.name, pinned_at: at } : {}), pin_last: { action, name: m.name, at } };
+      const at = Date.now(), last = extra.pin_last;
+      // every pin and unpin is kept with its name and date; rows from before this list start with the last action they had
+      const before = Array.isArray(extra.pin_log) ? extra.pin_log : last?.at ? [last] : _b && _a ? [{ action: 'pin', name: _n, at: _a }] : [];
+      const event = { action, name: m.name, at };
+      const patch = { ...(action === 'pin' ? { pinned_by: m.id, pinned_by_name: m.name, pinned_at: at } : {}), pin_last: event, pin_log: [...before, event] };
       await write(db.from('activities').update({ extra: { ...extra, ...patch } }));
       return Response.json({ id: row.id, patch });
     }

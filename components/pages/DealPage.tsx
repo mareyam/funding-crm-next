@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { UwCard, UwBadge } from '@/components/crm/UwCard';
 import { pager, usePager } from '@/components/crm/Pager';
 import { SentProof, SourceTag } from '@/components/crm/SourceTag';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { AiReadBanner, AiFileLabel, AiProcessButton } from '@/components/crm/AiRead';
 import { useCrm, type Crm } from '@/lib/crm/store';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, StageBadge, TaskRow } from '@/components/crm/ui';
@@ -40,6 +40,9 @@ function nextAction(S: any, d: any): [string, string, string] {
   }
 }
 
+// Activity dates, in the viewer's own time zone like the other CRM dates.
+const dayText = (t: number) => new Date(t).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+const whenText = (t: number) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 type ActAction = (action: 'pin' | 'unpin' | 'edit' | 'delete', a: any, text?: string) => Promise<boolean>;
 const ActIcon = ({ d, fill }: { d: string; fill?: boolean }) => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
@@ -51,6 +54,8 @@ const ActRow = ({ crm, a, onAction, canEdit, canDelete }: { crm: Crm; a: any; on
   const pinned = !!a.pinned_by;
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [hist, setHist] = useState(false);
+  const log: any[] = Array.isArray(a.pin_log) ? a.pin_log : [];
   const run = async (action: Parameters<ActAction>[0], text?: string) => {
     setBusy(true);
     const ok = await onAction!(action, a, text);
@@ -73,10 +78,16 @@ const ActRow = ({ crm, a, onAction, canEdit, canDelete }: { crm: Crm; a: any; on
           </div>
         ) : <div style={{ overflowWrap: 'anywhere', fontWeight: pinned ? 700 : undefined }}>{a.text}</div>}
         <div className="t2">
-          {a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {crm.h.ago(a.t)}
-          {pinned ? <span style={{ color: 'var(--acc)' }}> · Pinned by {a.pinned_by_name}{a.pinned_at ? ' ' + crm.h.ago(a.pinned_at) : ''}</span>
-            : a.pin_last ? ` · Unpinned by ${a.pin_last.name} ${crm.h.ago(a.pin_last.at)}` : ''}
+          {a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {whenText(a.t)}
+          {pinned ? <span style={{ color: 'var(--acc)' }}> · Pinned by {a.pinned_by_name}{a.pinned_at ? ' on ' + whenText(a.pinned_at) : ''}</span>
+            : a.pin_last ? ` · Unpinned by ${a.pin_last.name} on ${whenText(a.pin_last.at)}` : ''}
+          {log.length > 1 ? <> · <button type="button" aria-expanded={hist} onClick={() => setHist(!hist)} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'var(--acc)', textDecoration: 'underline', cursor: 'pointer' }}>Pin history ({log.length})</button></> : null}
         </div>
+        {hist && log.length > 1 ? (
+          <ul className="t2" style={{ margin: '4px 0 0', paddingLeft: 16 }}>
+            {[...log].reverse().map((e: any, i: number) => <li key={i}>{e.action === 'pin' ? 'Pinned' : 'Unpinned'} by {e.name} · {whenText(e.at)}</li>)}
+          </ul>
+        ) : null}
       </div>
       {onAction && draft === null ? (
         <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
@@ -100,6 +111,7 @@ export function DealPage({ id }: { id: string }) {
   const crm = useCrm();
   const session = useSession();
   const pgH = usePager(), pgA = usePager();
+  const [actFrom, setActFrom] = useState(''), [actTo, setActTo] = useState('');
   const owner = session?.role === 'owner'; // owners may edit a funding by hand (the database checks it too)
   // Same tab title as the original: the business name.
   const title = crm ? (crm.S.deals.find((x: any) => x.id === id)?.business || 'Deal') + ' · ' + crm.S.settings.company : '';
@@ -426,7 +438,9 @@ export function DealPage({ id }: { id: string }) {
   if (tab === 'activity') {
     // same rule as the database: without this, a note looked saved and was gone after a reload
     const canEdit = owner || d.owner === session?.memberId || d.owner === S.settings.user;
-    const sorted = [...d.act].sort((a: any, b: any) => {
+    const lo = actFrom ? new Date(actFrom + 'T00:00:00').getTime() : -Infinity, hi = actTo ? new Date(actTo + 'T23:59:59.999').getTime() : Infinity;
+    const shown = d.act.filter((a: any) => (a.t || 0) >= lo && (a.t || 0) <= hi);
+    const sorted = [...shown].sort((a: any, b: any) => {
       const ap = a.pinned_by ? 1 : 0, bp = b.pinned_by ? 1 : 0;
       if (ap !== bp) return bp - ap;
       if (ap && bp) return (b.pinned_at || 0) - (a.pinned_at || 0);
@@ -439,7 +453,21 @@ export function DealPage({ id }: { id: string }) {
           <input name="text" className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="What happened?" aria-label="Activity" required />
           <button className="btn pri">Log</button>
         </form> : <p className="mut" style={{ margin: '0 0 10px' }}>Only {crm.h.user(d.owner)?.name || 'the deal owner'} (deal owner) or an owner account can log activity on this deal. You can still pin.</p>}
-        <div className="tl">{pager(pgA, sorted).items.map((a: any, i: number) => <ActRow key={a.dbId || `${a.t}-${i}`} crm={crm} a={a} onAction={actAction} canEdit={canEdit} canDelete={owner} />)}</div>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+          <label className="row t2" style={{ gap: 6 }}>From <input type="date" className="inp" style={{ width: 'auto' }} value={actFrom} max={actTo || undefined} onChange={(e) => setActFrom(e.target.value)} /></label>
+          <label className="row t2" style={{ gap: 6 }}>To <input type="date" className="inp" style={{ width: 'auto' }} value={actTo} min={actFrom || undefined} onChange={(e) => setActTo(e.target.value)} /></label>
+          {actFrom || actTo ? <><button type="button" className="btn sm" onClick={() => { setActFrom(''); setActTo(''); }}>Clear dates</button><span className="t2">{shown.length} of {d.act.length}</span></> : null}
+        </div>
+        {!sorted.length ? <p className="mut" style={{ margin: 0 }}>{actFrom || actTo ? 'No activity on these dates.' : 'No activity yet.'}</p> : null}
+        <div className="tl">{pager(pgA, sorted).items.map((a: any, i: number, all: any[]) => {
+          const head = (x: any) => (x.pinned_by ? 'Pinned' : dayText(x.t));
+          return (
+            <Fragment key={a.dbId || `${a.t}-${i}`}>
+              {i === 0 || head(all[i - 1]) !== head(a) ? <h3 style={{ margin: i ? '14px 0 4px' : '0 0 4px', padding: '0 8px', fontSize: 13, color: 'var(--mute)' }}>{head(a)}</h3> : null}
+              <ActRow crm={crm} a={a} onAction={actAction} canEdit={canEdit} canDelete={owner} />
+            </Fragment>
+          );
+        })}</div>
         {pager(pgA, sorted).bar}
       </div>
     );
