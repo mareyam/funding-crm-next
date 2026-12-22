@@ -5,6 +5,17 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-22', title: 'Lender Outreach: professional UI redesign',
+    what: [
+      'Email Templates: color-coded day badges (D1–D21), clean card accordion with expand chevron',
+      'Removed cluttered lender-count badges, simplified section labels',
+      'Polished Add lender modal with avatar initials and proper header/search separation',
+      'Detail drawer: compact status/progress cards, color-coded email sequence',
+      'Better spacing, typography and visual hierarchy across the entire page',
+    ],
+    commits: ['4395433'],
+  },
+  {
     date: '2026-12-22', title: 'Lender Outreach: dedicated page with email templates, manual add, DB fix',
     what: [
       'Fixed DB constraint (nurture_merchants_sequence_check) to allow lender_outreach sequence',
