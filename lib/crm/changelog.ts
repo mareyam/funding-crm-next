@@ -12,7 +12,7 @@ export const CHANGES: Change[] = [
       'Deals page: "How far deals get" funnel bars now click through to deals filtered by that stage',
       'Reports page: lender performance table rows now click through to lenders page',
     ],
-    commits: [],
+    commits: ['6df4057'],
   },
   {
     date: '2026-12-22', title: 'Nurture page shows deals missing email',
