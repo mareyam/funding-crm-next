@@ -5,6 +5,7 @@ import { UwCard, UwBadge } from '@/components/crm/UwCard';
 import { pager, usePager } from '@/components/crm/Pager';
 import { SentProof, SourceTag } from '@/components/crm/SourceTag';
 import { Fragment, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AiReadBanner, AiFileLabel, AiProcessButton } from '@/components/crm/AiRead';
 import { useCrm, type Crm } from '@/lib/crm/store';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, StageBadge, TaskRow } from '@/components/crm/ui';
@@ -125,8 +126,8 @@ const ActRow = ({ crm, a, onAction, canEdit, canDelete, thread = [] }: { crm: Cr
           </div>
         ) : null}
       </div>
-      {hist ? (
-        <div onClick={() => setHist(false)} style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,.55)', display: 'grid', placeItems: 'center', padding: 24 }}>
+      {hist ? createPortal(
+        <div onClick={() => setHist(false)} style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--bg, #fff)', borderRadius: 14, padding: '24px 28px', maxWidth: 600, width: '100%', maxHeight: '80vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,.3)', lineHeight: 1.6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
               <h3 style={{ margin: 0, fontSize: 15 }}>Activity history</h3>
@@ -153,7 +154,8 @@ const ActRow = ({ crm, a, onAction, canEdit, canDelete, thread = [] }: { crm: Cr
               ) : null}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       ) : null}
     </>
   );
