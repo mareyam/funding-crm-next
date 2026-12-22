@@ -5,6 +5,16 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-22', title: 'All nurture sequences: email templates + workflow pipeline',
+    what: [
+      'Email Templates section at top of every sequence page — expandable cards showing step, day, and purpose',
+      'GHL-style workflow pipeline: horizontal step nodes with color-coded circles, counts per step, click to filter table',
+      'Step column in table showing sent progress (e.g. 2 of 6)',
+      'Applies to: offer follow-up, statements, renewal, all 5 stage sequences, and lender outreach',
+    ],
+    commits: ['bda8e9d'],
+  },
+  {
     date: '2026-12-22', title: 'Lender Outreach: professional UI redesign',
     what: [
       'Email Templates: color-coded day badges (D1–D21), clean card accordion with expand chevron',
