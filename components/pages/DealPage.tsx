@@ -128,12 +128,12 @@ const ActRow = ({ crm, a, onAction, canEdit, canDelete, thread = [] }: { crm: Cr
       </div>
       {hist ? createPortal(
         <div onClick={() => setHist(false)} style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--bg, #fff)', borderRadius: 14, padding: '24px 28px', maxWidth: 600, width: '100%', maxHeight: '80vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,.3)', lineHeight: 1.6 }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: '#1a1c20', color: '#e9ebee', borderRadius: 14, padding: '24px 28px', maxWidth: 600, width: '100%', maxHeight: '80vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,.5)', lineHeight: 1.6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
               <h3 style={{ margin: 0, fontSize: 15 }}>Activity history</h3>
-              <button type="button" onClick={() => setHist(false)} style={{ background: 'none', border: 0, fontSize: 20, cursor: 'pointer', color: 'var(--mute)', padding: '0 4px', lineHeight: 1 }}>✕</button>
+              <button type="button" onClick={() => setHist(false)} style={{ background: 'none', border: 0, fontSize: 20, cursor: 'pointer', color: '#9aa3ad', padding: '0 4px', lineHeight: 1 }}>✕</button>
             </div>
-            <div style={{ padding: '12px 14px', background: 'var(--bg2, #f7f7f8)', borderRadius: 10, marginBottom: 20, overflowWrap: 'anywhere' }}>
+            <div style={{ padding: '12px 14px', background: '#252830', borderRadius: 10, marginBottom: 20, overflowWrap: 'anywhere' }}>
               <ActText text={a.text} />
               <div className="t2" style={{ marginTop: 6 }}>{a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {whenText(a.t)}</div>
             </div>
