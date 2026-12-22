@@ -15,7 +15,7 @@ export const CHANGES: Change[] = [
       'Lender outreach: editable email templates rendered inside email nodes via renderTplEditor prop',
     ],
     before: 'Inline divs with CSS connector lines simulating a flowchart',
-    commits: [],
+    commits: ['a3fc217'],
   },
   {
     date: '2026-12-22', title: 'GHL-style vertical workflow builder on all nurture sequences',
