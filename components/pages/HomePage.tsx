@@ -1,14 +1,22 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as C from '@/lib/crm/calc';
 import { useRouter } from 'next/navigation';
 import { setMine, useCrm, useMine, type Deal, type Task } from '@/lib/crm/store';
 import { useSession } from '@/components/auth/SessionProvider';
-import { canSeeCommissions } from '@/lib/crm/access';
+import { canSeeCommissions, canSeePsf } from '@/lib/crm/access';
 import { Av, Loading, PageHead, ScopeSeg, StBadge, TaskRow, dealHref } from '@/components/crm/ui';
 
 const offerValue = (d: Deal) => { const os = ((d as any).offers || []).filter((o: any) => o.status !== 'Declined' && o.status !== 'Revised'); const acc = os.find((o: any) => o.status === 'Accepted'); return acc ? acc.amount || 0 : os.length ? Math.max(...os.map((o: any) => o.amount || 0)) : d.amount || 0; }; // Pipeline value: approved deals not closed (Offers Received, Offer Accepted, Offer Not Accepted), best live offer each. Home dashboard: same sections, numbers and wording as the original home() + My view scope.
+/** This month's PSF from the Funding Book, for the whole team. */
+function PsfCard({ money }: { money: (n: number) => string }) {
+  const [d, setD] = useState<{ total: number; withPsf: number; fundings: number } | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { fetch('/api/fundings/psf').then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); setD(j); }).catch((e) => setErr(e.message || 'Could not read the Funding Book')); }, []);
+  return <div className="card kpi"><small>PSF this month</small><b>{d ? money(d.total) : err ? '—' : '…'}</b><span>{d ? `${d.withPsf} of ${d.fundings} fundings, from the Funding Book` : err || 'Reading the Funding Book'}</span></div>;
+}
+
 export function HomePage() {
   const crm = useCrm();
   const mine = useMine();
@@ -76,6 +84,7 @@ export function HomePage() {
       </div>
       <div className="grid g4" style={{ marginBottom: 14 }}>
         {kpis.map(([a, b, c, href]) => <Link key={a} href={href} className="card kpi" style={{ textDecoration: 'none', color: 'inherit', cursor: 'pointer' }}><small>{a}</small><b>{b}</b><span>{c}</span></Link>)}
+        {canSeePsf(ses?.email) ? <PsfCard money={h.money} /> : null}
       </div>
       <div className="split">
         <div className="grid">
