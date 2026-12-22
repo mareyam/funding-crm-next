@@ -5,6 +5,16 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-23', title: 'Activity tab: proper spacing',
+    what: [
+      'More space inside and between rows; pinned rows are separate cards with a gap between them',
+      'Gmail lines show as subject, message and what was updated, instead of one long block (the saved text is unchanged)',
+      'On a phone, the pin, edit and delete buttons sit under the text so the text has the full width',
+    ],
+    before: 'Rows were packed together, pinned rows ran into each other, and Gmail text was one long bold block',
+    commits: ['3e1d41f'],
+  },
+  {
     date: '2026-12-23', title: 'Activity tab: dates and pin history',
     what: [
       'Every activity shows its real date and time, and pins show when they were pinned or unpinned',
