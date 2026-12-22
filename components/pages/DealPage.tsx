@@ -50,16 +50,17 @@ const ActIcon = ({ d, fill }: { d: string; fill?: boolean }) => (
 const PIN = 'M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.7l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z';
 const PENCIL = 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z';
 const TRASH = 'M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v6M14 11v6';
-// Gmail lines are saved as one long text: "Gmail: <subject> <date> — <what it says> (Gmail) Updated: <what changed>".
-// Shown as three short parts; anything written another way is shown as it is.
+// Gmail notes are saved on separate lines: "Gmail: <subject>", what it says, then "Updated: <what changed>".
+// Shown as separate parts with space between them; anything written another way is shown as it is.
 const ActText = ({ text }: { text: string }) => {
-  const m = String(text || '').match(/^Gmail: ([\s\S]+? \d{1,2}\/\d{1,2}\/\d{2,4},? \d{1,2}:\d{2} [AP]M) — ([\s\S]+?)(?:\s*\(Gmail\))?(?:\s*Updated: ([\s\S]+))?$/);
-  if (!m) return <>{text}</>;
+  const lines = String(text || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  if (!/^Gmail: /.test(lines[0] || '') || lines.length < 2) return <>{text}</>;
   return (
     <div style={{ display: 'grid', gap: 6 }}>
-      <div style={{ fontWeight: 600 }}>{m[1]}</div>
-      <div style={{ fontWeight: 400 }}>{m[2]}</div>
-      {m[3] ? <div className="t2" style={{ fontWeight: 400 }}>Updated: {m[3]}</div> : null}
+      <div style={{ fontWeight: 600 }}>{lines[0].slice(7)}</div>
+      {lines.slice(1).map((x, i) => (
+        <div key={i} className={/^Updated: /.test(x) ? 't2' : undefined} style={{ fontWeight: 400 }}>{x.replace(/\s*\(Gmail\)$/, '')}</div>
+      ))}
     </div>
   );
 };
