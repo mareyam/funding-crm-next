@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { UwCard, UwBadge } from '@/components/crm/UwCard';
 import { pager, usePager } from '@/components/crm/Pager';
 import { SentProof, SourceTag } from '@/components/crm/SourceTag';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AiReadBanner, AiFileLabel, AiProcessButton } from '@/components/crm/AiRead';
 import { useCrm, type Crm } from '@/lib/crm/store';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, StageBadge, TaskRow } from '@/components/crm/ui';
@@ -39,9 +39,41 @@ function nextAction(S: any, d: any): [string, string, string] {
   }
 }
 
-const ActRow = ({ crm, a }: { crm: Crm; a: any }) => (
-  <div><span className="ic">{(a.type || '?').slice(0, 2)}</span><div><div>{a.text}</div><div className="t2">{a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {crm.h.ago(a.t)}</div></div></div>
-);
+const ActRow = ({ crm, a, onAction }: { crm: Crm; a: any; onAction?: (action: string, code: string, extra?: any) => void }) => {
+  const isPinned = !!a.pinned_by;
+  const [editing, setEditing] = useState(false);
+  const [editText, setEditText] = useState(a.text);
+  return (
+    <div style={{ position: 'relative', ...(isPinned ? { background: 'var(--accent-soft, #e0ecff)', borderRadius: 8, padding: '8px 10px', fontWeight: 500 } : {}) }}>
+      {isPinned && <span title={`Pinned by ${a.pinned_by_name || 'someone'}`} style={{ position: 'absolute', top: 4, left: 4, fontSize: 12, color: 'var(--acc)', cursor: 'default' }}>📌</span>}
+      <span className="ic">{(a.type || '?').slice(0, 2)}</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        {editing ? (
+          <div className="row" style={{ gap: 6 }}>
+            <input className="inp" style={{ flex: 1 }} value={editText} onChange={e => setEditText(e.target.value)} />
+            <button className="btn sm pri" onClick={() => { onAction?.('edit', a.code, { text: editText }); setEditing(false); }}>Save</button>
+            <button className="btn sm" onClick={() => setEditing(false)}>Cancel</button>
+          </div>
+        ) : (
+          <div>{a.text}</div>
+        )}
+        <div className="t2">
+          {a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {crm.h.ago(a.t)}
+          {isPinned && <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--acc)' }}>· Pinned by {a.pinned_by_name}</span>}
+        </div>
+      </div>
+      {onAction && a.code && !editing && (
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginLeft: 'auto', flexShrink: 0 }}>
+          <button className="btn sm ghost" title={isPinned ? 'Unpin' : 'Pin'} onClick={() => onAction(isPinned ? 'unpin' : 'pin', a.code)} style={{ fontSize: 13, padding: '2px 6px' }}>
+            {isPinned ? '📌' : '📌'}
+          </button>
+          <button className="btn sm ghost" title="Edit" onClick={() => { setEditText(a.text); setEditing(true); }} style={{ fontSize: 13, padding: '2px 6px' }}>✏️</button>
+          <button className="btn sm ghost" title="Delete" onClick={() => { if (confirm('Delete this activity?')) onAction('delete', a.code); }} style={{ fontSize: 13, padding: '2px 6px', color: 'var(--bad)' }}>🗑</button>
+        </div>
+      )}
+    </div>
+  );
+};
 // Original form helpers F / FS: a label around an uncontrolled input or select.
 const F = ({ name, label, val, extra }: { name: string; label: string; val: any; extra?: Record<string, string> }) => (
   <label className=""><>{label}</><input name={name} type="number" defaultValue={val ?? ''} {...extra} /></label>
@@ -84,6 +116,14 @@ export function DealPage({ id }: { id: string }) {
   const tabs: [string, string, (number | '')?][] = [['overview', 'Overview'], ['underwriting', 'Underwriting'], ['documents', 'Documents', m.length || ''], ['match', 'Lender match'],
     ['submissions', 'Submissions', d.subs.length || ''], ['offers', 'Offers & funding', d.offers.length || ''], ['exchange', 'Exchange', convo?.msgs.length || ''], ['activity', 'Activity', d.act.length], ['history', 'History']];
   const lname = (lid: string) => (S.lenders.find((l: any) => l.id === lid) || { name: 'Unknown lender' }).name;
+
+  const actAction = useCallback(async (action: string, code: string, extra?: any) => {
+    try {
+      const r = await fetch('/api/deals/activity', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, code, ...extra }) });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); alert(j.error || 'Failed'); return; }
+      crm.render();
+    } catch { alert('Network error.'); }
+  }, [crm]);
 
   let body: React.ReactNode = null;
   if (tab === 'overview') {
@@ -363,6 +403,11 @@ export function DealPage({ id }: { id: string }) {
   }
 
   if (tab === 'activity') {
+    const sorted = [...d.act].sort((a: any, b: any) => {
+      const ap = a.pinned_by ? 1 : 0, bp = b.pinned_by ? 1 : 0;
+      if (ap !== bp) return bp - ap;
+      return 0;
+    });
     body = (
       <div className="card">
         <form id="noteform" data-id={d.id} className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
@@ -370,8 +415,8 @@ export function DealPage({ id }: { id: string }) {
           <input name="text" className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="What happened?" aria-label="Activity" required />
           <button className="btn pri">Log</button>
         </form>
-        <div className="tl">{pager(pgA, d.act).items.map((a: any, i: number) => <ActRow key={i} crm={crm} a={a} />)}</div>
-        {pager(pgA, d.act).bar}
+        <div className="tl">{pager(pgA, sorted).items.map((a: any, i: number) => <ActRow key={a.code || i} crm={crm} a={a} onAction={actAction} />)}</div>
+        {pager(pgA, sorted).bar}
       </div>
     );
   }

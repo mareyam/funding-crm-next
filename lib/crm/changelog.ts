@@ -5,6 +5,19 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-23', title: 'Pinnable activity items with edit & delete',
+    what: [
+      'Activity tab: pin any item to the top — pinned items show a 📌 icon, bolder styling, and who pinned them',
+      'All team members see pinned items; pin shows the name of who pinned it',
+      'Edit button: inline edit any activity text',
+      'Delete button: remove an activity item (with confirmation)',
+      'Pinned items sorted to the top of the activity list',
+      'Activity code now passed to client for API operations',
+    ],
+    before: 'Activity items were read-only with no way to pin, edit or delete',
+    commits: [],
+  },
+  {
     date: '2026-12-23', title: 'React Flow workflow builder (@xyflow/react)',
     what: [
       'Rebuilt workflow builder using @xyflow/react library for proper node-based flowchart rendering',
