@@ -1,11 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { fail, ownerContext } from '@/lib/google/server';
+import { fail, globalContext } from '@/lib/google/server';
 
 export const dynamic = 'force-dynamic';
 // Owners: the automatic daily backups, newest first, each with a 10-minute download link.
 export async function GET() {
   try {
-    const { sb, ws } = await ownerContext();
+    const { sb, ws } = await globalContext();
     const s = (sb as any).storage.from('backups');
     const { data, error } = await s.list(ws, { limit: 100, sortBy: { column: 'name', order: 'desc' } });
     if (error) throw new Error(error.message);

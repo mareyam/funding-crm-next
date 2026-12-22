@@ -2,6 +2,7 @@
 import 'server-only';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { canWrite } from '@/lib/crm/access';
 import { HttpError } from '@/lib/google/server';
 
 const VAPI_BASE = 'https://api.vapi.ai';
@@ -15,8 +16,9 @@ async function memberContext() {
   const sb = await createClient();
   const { data: { user } } = await sb.auth.getUser();
   if (!user) throw new HttpError(401, 'Please log in again.');
-  const { data: m } = await sb.from('members').select('id, workspace_id, role, name').eq('user_id', user.id).eq('active', true).maybeSingle();
+  const { data: m } = await sb.from('members').select('id, workspace_id, role, name, access' as 'id, workspace_id, role, name').eq('user_id', user.id).eq('active', true).maybeSingle();
   if (!m) throw new HttpError(403, 'Not part of a workspace.');
+  if (!canWrite(m as { access?: string })) throw new HttpError(403, 'Your role is read only.');
   return { sb: sb as any, memberId: m.id as string, ws: m.workspace_id as string };
 }
 

@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useCrm } from '@/lib/crm/store';
 import { useSession } from '@/components/auth/SessionProvider';
-import { canSeeCommissions } from '@/lib/crm/access';
+import { canMoney, canPermissions, canSettings, roleName } from '@/lib/crm/access';
 import { SignOutButton } from '@/components/auth/SignOutButton';
 
 // Phone menu: the original MOB list (same order and short labels), active item scrolled into the middle.
@@ -12,12 +12,12 @@ const MOB: [string, string][] = [
   ['home', 'Home'], ['intake', 'Intake'], ['leads', 'Leads'], ['deals', 'Deals'], ['fit', 'Lender fit'], ['lenders', 'Lenders'],
   ['documents', 'Documents'], ['submissions', 'Submissions'], ['offers', 'Offers'], ['rules', 'Rules'], ['tasks', 'Tasks'],
   ['contacts', 'Contacts'], ['calendar', 'Calendar'], ['dialer', 'Dialer'], ['marketing', 'Marketing'], ['commissions', 'Commissions'],
-  ['reports', 'Reports'], ['workflows', 'Automations'], ['runs', 'Run log'], ['dlq', 'Dead letters'], ['setup', 'Setup guide'], ['settings', 'Settings'],
+  ['reports', 'Reports'], ['workflows', 'Automations'], ['runs', 'Run log'], ['dlq', 'Dead letters'], ['setup', 'Setup guide'], ['settings', 'Settings'], ['permissions', 'Permissions'],
 ];
 
 export function MobileNav() {
   const ses = useSession();
-  const items = MOB.filter(([k]) => k !== 'commissions' || canSeeCommissions(ses?.email));
+  const items = MOB.filter(([k]) => (k === 'commissions' ? canMoney(ses) : k === 'settings' || k === 'setup' ? canSettings(ses) : k === 'permissions' ? canPermissions(ses) : true));
   const pathname = usePathname();
   const cur = pathname === '/' ? 'home' : pathname.split('/')[1];
   const ref = useRef<HTMLElement>(null);
@@ -59,7 +59,7 @@ export function Me() {
         <div role="menu" className="card" style={{ position: 'absolute', right: 0, top: 'calc(100% + 8px)', width: 240, padding: 14, zIndex: 60, boxShadow: 'var(--shadow, 0 8px 24px rgba(0,0,0,.12))' }}>
           <div className="t1" style={{ fontWeight: 600 }}>{s.name}</div>
           <div className="t2" style={{ wordBreak: 'break-all' }}>{s.email}</div>
-          <div className="t2" style={{ margin: '6px 0 12px' }}>{s.role === 'owner' ? 'Owner' : 'Agent'} · {s.workspace}</div>
+          <div className="t2" style={{ margin: '6px 0 12px' }}>{roleName(s.access)} · {s.workspace}</div>
           <div style={{ display: 'grid', gap: 8 }}>
             <Link className="btn sm" href="/update-password" style={{ justifyContent: 'center' }} onClick={() => setOpen(false)}>Change password</Link>
             <SignOutButton className="btn sm" style={{ justifyContent: 'center' }} />

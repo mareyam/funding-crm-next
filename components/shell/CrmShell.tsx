@@ -8,6 +8,7 @@ import { MobileNav, Overlays } from './Overlays';
 import { RouterBridge } from './RouterBridge';
 import { FitScroll } from './FitScroll';
 import { AnyStep } from './AnyStep';
+import { AccessGate } from './AccessGate';
 import { SessionProvider, type Session } from '@/components/auth/SessionProvider';
 
 // The app frame: React sidebar, top bar and phone menu around the page area.
@@ -35,6 +36,7 @@ export function CrmShell({ children, session }: { children: React.ReactNode; ses
       <DataBoot />
       <GmailAutoSync />
       <LiveRefresh />
+      <AccessGate />
     </SessionProvider>
   );
 }

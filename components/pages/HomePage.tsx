@@ -5,16 +5,16 @@ import * as C from '@/lib/crm/calc';
 import { useRouter } from 'next/navigation';
 import { setMine, useCrm, useMine, type Deal, type Task } from '@/lib/crm/store';
 import { useSession } from '@/components/auth/SessionProvider';
-import { canSeeCommissions, canSeePsf } from '@/lib/crm/access';
+import { canMoney } from '@/lib/crm/access';
 import { Av, Loading, PageHead, ScopeSeg, StBadge, TaskRow, dealHref } from '@/components/crm/ui';
 
 const offerValue = (d: Deal) => { const os = ((d as any).offers || []).filter((o: any) => o.status !== 'Declined' && o.status !== 'Revised'); const acc = os.find((o: any) => o.status === 'Accepted'); return acc ? acc.amount || 0 : os.length ? Math.max(...os.map((o: any) => o.amount || 0)) : d.amount || 0; }; // Pipeline value: approved deals not closed (Offers Received, Offer Accepted, Offer Not Accepted), best live offer each. Home dashboard: same sections, numbers and wording as the original home() + My view scope.
 /** This month's PSF from the Funding Book, for the whole team. */
 function PsfCard({ money }: { money: (n: number) => string }) {
-  const [d, setD] = useState<{ total: number; withPsf: number; fundings: number } | null>(null);
+  const [d, setD] = useState<{ total: number; monthTotal: number; withPsf: number; fundings: number } | null>(null);
   const [err, setErr] = useState('');
   useEffect(() => { fetch('/api/fundings/psf').then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); setD(j); }).catch((e) => setErr(e.message || 'Could not read the Funding Book')); }, []);
-  return <div className="card kpi"><small>PSF this month</small><b>{d ? money(d.total) : err ? '—' : '…'}</b><span>{d ? `${d.withPsf} of ${d.fundings} fundings, from the Funding Book` : err || 'Reading the Funding Book'}</span></div>;
+  return <div className="card kpi"><small>PSF 2026</small><b>{d ? money(d.total) : err ? '—' : '…'}</b><span>{d ? `${money(d.monthTotal)} this month · ${d.withPsf} of ${d.fundings} fundings, from the Funding Book` : err || 'Reading the Funding Book'}</span></div>;
 }
 
 export function HomePage() {
@@ -44,12 +44,12 @@ export function HomePage() {
   const s = (n: number, one: string, many: string) => (n > 1 ? many : one);
 
   const items = [
-    offersWaiting.length && [dealHref(offersWaiting[0].id), 'a', `${offersWaiting.length} deal${s(offersWaiting.length, '', 's')} with offers on the table, about ${h.money(offersWaiting.reduce((a, d) => a + h.estComm(d), 0))} in commission waiting on a decision.`],
+    offersWaiting.length && [dealHref(offersWaiting[0].id), 'a', `${offersWaiting.length} deal${s(offersWaiting.length, '', 's')} with offers on the table${canMoney(ses) ? `, about ${h.money(offersWaiting.reduce((a, d) => a + h.estComm(d), 0))} in commission` : ''} waiting on a decision.`],
     ready.length && ['/fit', '', `${ready.length} complete file${s(ready.length, '', 's')} ready for lender matching: ${ready.map(d => d.business).join(', ')}.`],
     missingDocs.length && ['/documents', 'a', `${missingDocs.length} applications blocked on documents (${missingDocs.reduce((a, d) => a + h.missing(d).length, 0)} items outstanding).`],
     stl.length && ['/deals', 'r', `${stl.length} open deal${s(stl.length, ' has', 's have')} had no activity for 3+ days.`],
     overdue.length && ['/tasks', 'r', `${overdue.length} task${s(overdue.length, ' is', 's are')} overdue.`],
-    fundedM.length && canSeeCommissions(ses?.email) && ['/commissions', 'g', `${fundedM.length} funding${s(fundedM.length, '', 's')} (${C.merchantCount(fundedM)} merchant${s(C.merchantCount(fundedM), '', 's')}) this month for ${h.money(fundedM.reduce((a, d) => a + d.funding.amount, 0))}.`],
+    fundedM.length && canMoney(ses) && ['/commissions', 'g', `${fundedM.length} funding${s(fundedM.length, '', 's')} (${C.merchantCount(fundedM)} merchant${s(C.merchantCount(fundedM), '', 's')}) this month for ${h.money(fundedM.reduce((a, d) => a + d.funding.amount, 0))}.`],
   ].filter(Boolean) as [string, string, string][];
 
   const myTasks = tasks.filter(t => !t.done).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 6);
@@ -57,7 +57,7 @@ export function HomePage() {
   const monthDeals = deals.filter(d => String((d as any).ref || '').startsWith('GS-') || d.created >= mStart);
   const byStage = S.stages.map((st: any) => ({ st, ds: monthDeals.filter(d => d.stage === st.id) })).filter((x: any) => x.st.type === 'open' || x.ds.length);
   const maxV = Math.max(1, ...byStage.map((x: any) => x.ds.reduce((a: number, d: Deal) => a + d.amount, 0)));
-  const seeComm = canSeeCommissions(ses?.email);
+  const seeComm = canMoney(ses);
   const kpis = ([
     ['Pipeline value', h.short(pipe), pipeDeals.length + ' approved deals not closed', '/deals'],
     ['New today', newToday, 'new applications (Gmail / Jotform)', '/deals'],
@@ -84,7 +84,7 @@ export function HomePage() {
       </div>
       <div className="grid g4" style={{ marginBottom: 14 }}>
         {kpis.map(([a, b, c, href]) => <Link key={a} href={href} className="card kpi" style={{ textDecoration: 'none', color: 'inherit', cursor: 'pointer' }}><small>{a}</small><b>{b}</b><span>{c}</span></Link>)}
-        {canSeePsf(ses?.email) ? <PsfCard money={h.money} /> : null}
+        {canMoney(ses) ? <PsfCard money={h.money} /> : null}
       </div>
       <div className="split">
         <div className="grid">

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createClient } from '@/lib/supabase/server';
 import { queueClient } from '@/lib/jobs/queue';
+import { canWrite, isGlobal } from '@/lib/crm/access';
 
 const bad = (status: number, message: string) => Object.assign(new Error(message), { status });
 const fail = (e: any) => Response.json({ error: e.message }, { status: e.status || 500 });
@@ -9,7 +10,7 @@ async function me() {
   const sb = await createClient();
   const { data: { user } } = await sb.auth.getUser();
   if (!user) throw bad(401, 'Please log in again.');
-  const { data: m } = await sb.from('members').select('id, workspace_id, name, role').eq('user_id', user.id).eq('active', true).maybeSingle();
+  const { data: m } = await sb.from('members').select('id, workspace_id, name, access' as 'id, workspace_id, name').eq('user_id', user.id).eq('active', true).maybeSingle();
   if (!m) throw bad(403, 'This account is not part of a workspace.');
   return { sb: sb as any, m };
 }
@@ -21,13 +22,19 @@ export async function POST(req: Request) {
     const action = String(b.action || ''), id = String(b.id || ''), code = String(b.code || '');
     if (!id && !code) throw bad(400, 'Which activity?');
 
-    const { data: row, error: re } = await sb.from('activities').select('id, deal_id, body, extra').eq('workspace_id', m.workspace_id).eq(id ? 'id' : 'code', id || code).maybeSingle();
+    if (!canWrite(m as { access?: string })) throw bad(403, 'Your role is read only.');
+    if (action === 'delete' && !isGlobal(m as { access?: string })) throw bad(403, 'Only a Global Admin can delete.');
+    const db = queueClient();
+    if (!db) throw bad(503, 'The server is missing its database key.');
+    // what this person may see decides which rows they reach; the full row (it can hold commission data they may not see) is then read by the server
+    const { data: seen, error: se } = await sb.from('activities_team').select('id, body').eq('workspace_id', m.workspace_id).eq(id ? 'id' : 'code', id || code).maybeSingle();
+    if (se) throw new Error(se.message);
+    const { data: row, error: re } = seen ? await (db as any).from('activities').select('id, deal_id, body, extra').eq('id', seen.id).maybeSingle() : { data: null, error: null };
     if (re) throw new Error(re.message);
+    if (row && action === 'edit' && seen.body !== row.body) throw bad(403, 'This funding record cannot be edited.');
     if (!row) throw bad(404, 'This activity is not saved yet or was deleted. Reload the page and try again.');
     if (row.extra?.deleted) throw bad(403, 'This activity has been deleted and cannot be changed.');
 
-    const db = queueClient();
-    if (!db) throw bad(503, 'The server is missing its database key.');
     const write = async (q: any) => {
       const { data, error } = await q.eq('id', row.id).eq('workspace_id', m.workspace_id).select('id');
       if (error) throw new Error(error.message);

@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
-import { authUrl, fail, googleConfig, ownerContext } from '@/lib/google/server';
+import { authUrl, fail, googleConfig, globalContext } from '@/lib/google/server';
 
 // Starts "Connect Google": sends the owner to Google's consent screen (read-only Sheets + Gmail).
 export async function GET(req: NextRequest) {
   try {
-    await ownerContext();
+    await globalContext();
     const c = googleConfig();
     if (!c.ok) return NextResponse.redirect(new URL(`/google?error=${encodeURIComponent('Google is not set up on the server yet (missing ' + c.missing.join(', ') + ').')}`, req.url));
     const state = randomBytes(24).toString('base64url');

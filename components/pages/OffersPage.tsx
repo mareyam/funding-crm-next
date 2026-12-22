@@ -1,5 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { useSession } from '@/components/auth/SessionProvider';
+import { canMoney } from '@/lib/crm/access';
 import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -29,7 +31,7 @@ export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; wi
       <td className="num">{pay ? C.money(pay) : '—'}</td>
       <td>{months ? `${months} months · ` : ''}{n ? `${n}${o.freq ? ' ' + String(o.freq).toLowerCase() : ''} payments` : '—'}{o.note ? <div className="t2" style={{ maxWidth: 260, whiteSpace: 'normal' }}>{String(o.note).slice(0, 140)}</div> : null}</td>
       <td className="num">{each ? C.money(each) : '—'}</td>
-      <td className="num">{C.money((o.amount * o.points) / 100)}<div className="t2">{o.points} pts</div></td>
+      <td className="num mny">{C.money((o.amount * o.points) / 100)}<div className="t2">{o.points} pts</div></td>
       <td><StBadge s={o.status} /></td>
       <td>
         <div className="row" style={{ flexWrap: 'nowrap' }}>
@@ -42,6 +44,7 @@ export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; wi
 }
 
 export function OffersPage() {
+  const ses = useSession();
   const crm = useCrm();
   const pg = usePager();
   const [month, setMonth] = useState('');
@@ -54,7 +57,7 @@ export function OffersPage() {
   return (
     <main className="view">
       <PageHead crumb="Lending" title="Offers & funding"
-        sub={`${pend.length} offers waiting on a decision, worth ${C.money(pend.reduce((a: number, x: any) => a + (x.o.amount * x.o.points) / 100, 0))} in commission.`} />
+        sub={`${pend.length} offers waiting on a decision${canMoney(ses) ? `, worth ${C.money(pend.reduce((a: number, x: any) => a + (x.o.amount * x.o.points) / 100, 0))} in commission` : ''}.`} />
       <div className="filters">
         <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
           <option value="">Month: all</option>
@@ -63,7 +66,7 @@ export function OffersPage() {
       </div>
       <div className="tw">
         <table className="stack">
-          <thead><tr><th>Deal</th><th>Lender</th><th className="num">Amount</th><th className="num">Factor</th><th className="num">Payback</th><th>Term</th><th className="num">Payment</th><th className="num">Commission</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Deal</th><th>Lender</th><th className="num">Amount</th><th className="num">Factor</th><th className="num">Payback</th><th>Term</th><th className="num">Payment</th><th className="num mny">Commission</th><th>Status</th><th></th></tr></thead>
           <tbody>
             {all.length ? pager(pg, all).items.map(({ d, o }: any) => <OfferRow key={d.id + o.id} crm={crm} d={d} o={o} withDeal />)
               : <tr><td colSpan={10} className="empty">No offers yet.</td></tr>}

@@ -4,7 +4,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useCrm, type Crm } from '@/lib/crm/store';
 import { IC } from '@/lib/crm/icons';
 import { useSession } from '@/components/auth/SessionProvider';
-import { canSeeCommissions } from '@/lib/crm/access';
+import { canMoney, canPermissions, canSettings } from '@/lib/crm/access';
 
 // Left sidebar, rebuilt in React from the original navHTML(): same groups, order, icons,
 // live badge counts, product Spaces and the day/night switch.
@@ -95,7 +95,7 @@ export function Sidebar() {
             {session?.role === 'owner' ? it('nurture', 'Nurture Sequence', 'marketing') : null}
             {it('contacts', 'Contacts', 'leads')}
             {it('calendar', 'Calendar', 'tasks')}
-            {canSeeCommissions(session?.email) ? it('commissions', 'Commissions', 'commissions') : null}
+            {canMoney(session) ? it('commissions', 'Commissions', 'commissions') : null}
             {it('reports', 'Reports', 'reports')}
             <div className="grp">Workflows</div>
             {it('workflows', 'Automations', 'workflows')}
@@ -125,8 +125,9 @@ export function Sidebar() {
               );
             })}
             <div className="grp">Workspace</div>
-            {it('setup', 'Setup guide', 'rules')}
-            {it('settings', 'Settings', 'settings')}
+            {canSettings(session) ? it('setup', 'Setup guide', 'rules') : null}
+            {canSettings(session) ? it('settings', 'Settings', 'settings') : null}
+            {canPermissions(session) ? it('permissions', 'Permissions', 'settings') : null}
             {GOOGLE_EMAILS.includes(String(session?.email || '').toLowerCase()) ? it('google', 'Google Sheets & Gmail', 'intake') : null}
             <div className="row" style={{ padding: '12px 10px', gap: 6 }}>
               <button className={'btn sm' + (theme === 'dark' ? ' pri' : '')} data-act="theme" data-v="dark" title="Night view" aria-label="Night view">☾ Night</button>

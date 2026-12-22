@@ -1,5 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { useSession } from '@/components/auth/SessionProvider';
+import { isGlobal } from '@/lib/crm/access';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { PageHead } from '@/components/crm/ui';
@@ -598,6 +600,7 @@ function Lists({ data, callable, filters, setFilters, sources, states, industrie
 }
 
 function History({ history, histQ, setHistQ, histOutcome, setHistOutcome, bar, total }: any) {
+  const global = isGlobal(useSession());
   return <div className="card" style={{ padding: 16, margin: 0 }}>
     <h3 style={{ marginTop: 0 }}>Call History ({total})</h3>
     <div className="row" style={{ gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
@@ -606,11 +609,11 @@ function History({ history, histQ, setHistQ, histOutcome, setHistOutcome, bar, t
         <option value="">All outcomes</option>
         {OUTCOMES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      <button className="btn sm" onClick={() => {
+      {global ? <button className="btn sm" onClick={() => {
         const csv = ['Date,Name,Phone,Outcome,Duration,Notes', ...history.map((c: any) => `${new Date(c.calledAt).toLocaleString()},${c.name},${c.phone},${c.outcome},${c.duration || 0},${(c.notes || '').replace(/,/g, ';')}`)].join('\n');
         const blob = new Blob([csv], { type: 'text/csv' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'call-history.csv'; a.click();
-      }}>Export CSV</button>
+      }}>Export CSV</button> : null}
     </div>
     <table className="tbl">
       <thead><tr><th>Date</th><th>Name</th><th>Phone</th><th>Outcome</th><th>Duration</th><th>Notes</th></tr></thead>

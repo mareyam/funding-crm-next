@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { canWrite } from '@/lib/crm/access';
 import { devNoAuth } from '@/lib/devNoAuth';
 import { askJson, ClaudeError, type Img } from '@/lib/claude/server';
 
@@ -13,8 +14,8 @@ export async function POST(req: NextRequest) {
     const sb = await createClient();
     const { data: { user } } = await sb.auth.getUser();
     if (!user) return fail('not_granted', 'Sign in to use Claude.', 401);
-    const { count } = await sb.from('members').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('active', true);
-    if (!count) return fail('not_granted', 'Only workspace members can use Claude.', 403);
+    const { data: m } = await sb.from('members').select('id, access' as 'id').eq('user_id', user.id).eq('active', true).maybeSingle();
+    if (!canWrite(m as { access?: string } | null)) return fail('not_granted', 'Your role cannot use Claude.', 403);
   }
   let body: { prompt?: string; images?: Img[] };
   try { body = await req.json(); } catch { return fail('bad_request', 'Bad request.', 400); }

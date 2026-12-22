@@ -1,5 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { useSession } from '@/components/auth/SessionProvider';
+import { canMoney } from '@/lib/crm/access';
 import Link from 'next/link';
 import { useCrm } from '@/lib/crm/store';
 import { Loading, PageHead, dealHref } from '@/components/crm/ui';
@@ -14,6 +16,7 @@ const Kpis = ({ items }: { items: [string, string | number, string][] }) => (
 );
 
 export function MarketingPage() {
+  const ses = useSession();
   const crm = useCrm();
   if (!crm) return <Loading />;
   const S = crm.S as any, h = crm.h, DAY = crm.c.DAY, tab = crm.ui.getMkTab(), aud = crm.ui.aud();
@@ -45,7 +48,7 @@ export function MarketingPage() {
     body = (
       <>
         <Kpis items={[['Leads, last 30 days', L30, 'leads and direct applications'], ['Ad spend', h.money(spend), 'across ' + S.ads.length + ' channels'], ['Cost per lead', h.money(L30 ? spend / L30 : 0), 'spend ÷ leads'], ['Applications', A30, 'last 30 days']]} />
-        <Kpis items={[['Funded deals', F30.length, 'last 30 days'], ['Commission', h.money(C30), 'from those deals'], ['Cost per funded deal', h.money(F30.length ? spend / F30.length : 0), 'spend ÷ funded'], ['Marketing return', (spend ? (C30 / spend).toFixed(2) : '0') + '×', 'commission ÷ spend']]} />
+        <Kpis items={[['Funded deals', F30.length, 'last 30 days'], ...(canMoney(ses) ? [['Commission', h.money(C30), 'from those deals'] as [string, any, string]] : []), ['Cost per funded deal', h.money(F30.length ? spend / F30.length : 0), 'spend ÷ funded'], ...(canMoney(ses) ? [['Marketing return', (spend ? (C30 / spend).toFixed(2) : '0') + '×', 'commission ÷ spend'] as [string, any, string]] : [])]} />
         <div className="card"><h2 style={{ marginBottom: 10 }}>Funded volume by source</h2>
           {rows.map((x) => <div key={x.s} className="hbar"><span>{x.s}</span><span className="tr"><i style={{ width: (top ? x.v / top * 100 : 0) + '%' }} /></span><span className="num">{h.short(x.v)}</span></div>)}
         </div>
@@ -118,7 +121,7 @@ export function MarketingPage() {
       <>
         <div className="row" style={{ marginBottom: 12 }}><button className="btn" data-act="ad-add">+ Add ad channel</button></div>
         <div className="tw"><table className="stack">
-          <thead><tr><th>Channel</th><th>Source</th><th>Active</th><th className="num">Spend ($)</th><th className="num">Leads</th><th className="num">Cost per lead</th><th className="num">Funded</th><th className="num">Commission</th><th className="num">Return</th></tr></thead>
+          <thead><tr><th>Channel</th><th>Source</th><th>Active</th><th className="num">Spend ($)</th><th className="num">Leads</th><th className="num">Cost per lead</th><th className="num">Funded</th><th className="num mny">Commission</th><th className="num mny">Return</th></tr></thead>
           <tbody>{S.ads.map((a: any) => {
             const x = srcRows.find((r) => r.s === a.source) || { l: 0, f: 0, cm: 0 };
             return (
@@ -126,8 +129,8 @@ export function MarketingPage() {
                 <td><div className="t1">{a.name}</div><div className="t2">{a.platform}</div></td><td>{a.source}</td>
                 <td><button className={'toggle' + (a.active ? ' on' : '')} data-act="ad-on" data-id={a.id} aria-label="Toggle" aria-pressed={a.active ? 'true' : 'false'} /></td>
                 <td className="num"><input key={String(a.spend)} className="inp" type="number" min="0" style={{ width: 110, textAlign: 'right' }} defaultValue={a.spend} data-act="ad-spend" data-id={a.id} aria-label="Spend" /></td>
-                <td className="num">{x.l}</td><td className="num">{h.money(x.l ? a.spend / x.l : 0)}</td><td className="num">{x.f}</td><td className="num">{h.money(x.cm)}</td>
-                <td className="num">{a.spend ? (x.cm / a.spend).toFixed(2) + '×' : ''}</td>
+                <td className="num">{x.l}</td><td className="num">{h.money(x.l ? a.spend / x.l : 0)}</td><td className="num">{x.f}</td><td className="num mny">{h.money(x.cm)}</td>
+                <td className="num mny">{a.spend ? (x.cm / a.spend).toFixed(2) + '×' : ''}</td>
               </tr>
             );
           })}</tbody>
@@ -138,18 +141,18 @@ export function MarketingPage() {
   } else if (tab === 'sources') {
     body = (
       <div className="tw"><table className="stack">
-        <thead><tr><th>Source</th><th className="num">Leads</th><th className="num">Applications</th><th className="num">Lead → app</th><th className="num">Funded</th><th className="num">Volume</th><th className="num">Commission</th></tr></thead>
-        <tbody>{srcRows.map((x) => <tr key={x.s}><td className="t1">{x.s}</td><td className="num">{x.l}</td><td className="num">{x.a}</td><td className="num">{Math.round(x.a / x.l * 100)}%</td><td className="num">{x.f}</td><td className="num">{h.short(x.v)}</td><td className="num">{h.money(x.cm)}</td></tr>)}</tbody>
+        <thead><tr><th>Source</th><th className="num">Leads</th><th className="num">Applications</th><th className="num">Lead → app</th><th className="num">Funded</th><th className="num">Volume</th><th className="num mny">Commission</th></tr></thead>
+        <tbody>{srcRows.map((x) => <tr key={x.s}><td className="t1">{x.s}</td><td className="num">{x.l}</td><td className="num">{x.a}</td><td className="num">{Math.round(x.a / x.l * 100)}%</td><td className="num">{x.f}</td><td className="num">{h.short(x.v)}</td><td className="num mny">{h.money(x.cm)}</td></tr>)}</tbody>
       </table></div>
     );
   } else {
     body = (
       <>
         <div className="tw"><table className="stack">
-          <thead><tr><th>Source</th><th className="num">Spend</th><th className="num">Leads</th><th className="num">Applications</th><th className="num">Submitted</th><th className="num">Funded</th><th className="num">Commission</th><th className="num">Cost / funded</th><th className="num">Return</th></tr></thead>
+          <thead><tr><th>Source</th><th className="num">Spend</th><th className="num">Leads</th><th className="num">Applications</th><th className="num">Submitted</th><th className="num">Funded</th><th className="num mny">Commission</th><th className="num">Cost / funded</th><th className="num mny">Return</th></tr></thead>
           <tbody>{srcRows.map((x) => (
-            <tr key={x.s}><td className="t1">{x.s}</td><td className="num">{h.money(x.sp)}</td><td className="num">{x.l}</td><td className="num">{x.a}</td><td className="num">{x.sub}</td><td className="num">{x.f}</td><td className="num">{h.money(x.cm)}</td>
-              <td className="num">{x.f && x.sp ? h.money(x.sp / x.f) : '—'}</td><td className="num">{x.sp ? (x.cm / x.sp).toFixed(2) + '×' : '—'}</td></tr>
+            <tr key={x.s}><td className="t1">{x.s}</td><td className="num">{h.money(x.sp)}</td><td className="num">{x.l}</td><td className="num">{x.a}</td><td className="num">{x.sub}</td><td className="num">{x.f}</td><td className="num mny">{h.money(x.cm)}</td>
+              <td className="num">{x.f && x.sp ? h.money(x.sp / x.f) : '—'}</td><td className="num mny">{x.sp ? (x.cm / x.sp).toFixed(2) + '×' : '—'}</td></tr>
           ))}</tbody>
         </table></div>
         <p className="note">Each funded deal is credited to the source on its record (first touch).</p>

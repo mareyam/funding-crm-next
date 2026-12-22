@@ -32,10 +32,16 @@ export async function ownerContext() {
   const sb = await createClient();
   const { data: { user } } = await sb.auth.getUser();
   if (!user) throw new HttpError(401, 'Please log in again.');
-  const { data: m } = await sb.from('members').select('id, workspace_id, role, name').eq('user_id', user.id).eq('active', true).maybeSingle();
+  const { data: m } = await sb.from('members').select('id, workspace_id, role, name, access' as 'id, workspace_id, role, name').eq('user_id', user.id).eq('active', true).maybeSingle();
   if (!m) throw new HttpError(403, 'This account is not part of a workspace.');
   if (m.role !== 'owner') throw new HttpError(403, 'Only the workspace owner can connect Google and import data.');
-  return { sb, user, memberId: m.id as string, ws: m.workspace_id as string };
+  return { sb, user, memberId: m.id as string, ws: m.workspace_id as string, access: (m as unknown as { access: string }).access };
+}
+/** Global Admin only: connecting Google, backups and Funding Book jobs. */
+export async function globalContext() {
+  const c = await ownerContext();
+  if (c.access !== 'global_admin') throw new HttpError(403, 'Only a Global Admin can do this.');
+  return c;
 }
 
 /** Imports must wait until the owner's first visit has set up the workspace (that setup starts from a clean slate). */

@@ -1,9 +1,9 @@
-import { decrypt, fail, googleConfig, ownerContext } from '@/lib/google/server';
+import { decrypt, fail, googleConfig, globalContext } from '@/lib/google/server';
 
 // Disconnect: ask Google to revoke access, then delete the saved connection.
 export async function POST() {
   try {
-    const ctx = await ownerContext();
+    const ctx = await globalContext();
     const c = googleConfig();
     const { data: row } = await ctx.sb.from('google_connections').select('refresh_token_enc').eq('workspace_id', ctx.ws).eq('user_id', ctx.user.id).maybeSingle();
     let revoked = false;

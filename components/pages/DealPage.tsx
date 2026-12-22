@@ -1,5 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { canEditAll, canWrite, isGlobal } from '@/lib/crm/access';
 import Link from 'next/link';
 import { UwCard, UwBadge } from '@/components/crm/UwCard';
 import { pager, usePager } from '@/components/crm/Pager';
@@ -173,7 +174,7 @@ export function DealPage({ id }: { id: string }) {
   const session = useSession();
   const pgH = usePager(), pgA = usePager();
   const [actFrom, setActFrom] = useState(''), [actTo, setActTo] = useState('');
-  const owner = session?.role === 'owner'; // owners may edit a funding by hand (the database checks it too)
+  const owner = isGlobal(session); // only a Global Admin may edit a funding by hand or delete (the database checks it too)
   // Same tab title as the original: the business name.
   const title = crm ? (crm.S.deals.find((x: any) => x.id === id)?.business || 'Deal') + ' · ' + crm.S.settings.company : '';
   useEffect(() => {
@@ -241,7 +242,7 @@ export function DealPage({ id }: { id: string }) {
               <span className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
                 <span><span className="mute">Funded </span><b style={{ fontSize: 17 }}>{C.money(C.fundedTotal(d))}</b></span>
                 <span><span className="mute">Fundings </span><b style={{ fontSize: 17 }}>{C.fundsOf(d).length}</b></span>
-                <span><span className="mute">Commission </span><b style={{ fontSize: 17, color: 'var(--good)' }}>{C.money(C.commTotal(d))}</b></span>
+                <span className="mny"><span className="mute">Commission </span><b style={{ fontSize: 17, color: 'var(--good)' }}>{C.money(C.commTotal(d))}</b></span>
               </span>
             </div>
             {(() => { const r = C.renewalOf(d); return (
@@ -254,22 +255,22 @@ export function DealPage({ id }: { id: string }) {
             <div className="tw">
               <table className="stack" style={{ width: '100%', fontSize: 14 }}>
                 <thead><tr>
-                  <th>Funder / lender</th><th className="num">Amount</th><th className="num">Points</th><th className="num">Commission</th><th>Funded</th>
-                  <th>Term</th><th>Type</th><th>Renewal eligible</th><th>Rep</th><th>Commission</th><th>Recorded</th>{owner ? <th></th> : null}
+                  <th>Funder / lender</th><th className="num">Amount</th><th className="num mny">Points</th><th className="num mny">Commission</th><th>Funded</th>
+                  <th>Term</th><th>Type</th><th>Renewal eligible</th><th>Rep</th><th className="mny">Commission</th><th>Recorded</th>{owner ? <th></th> : null}
                 </tr></thead>
                 <tbody>
                   {C.fundsOf(d).map((f: any) => (
                     <tr key={f.id || f.date}>
                       <td><b>{lname(f.lender) === 'Unknown lender' && f.lender ? f.lender : lname(f.lender)}</b><div className="t2">{f.id || d.id}</div></td>
                       <td className="num"><b>{C.money(f.amount)}</b></td>
-                      <td className="num">{f.points}%</td>
-                      <td className="num">{C.money(f.commission)}</td>
+                      <td className="num mny">{f.points}%</td>
+                      <td className="num mny">{C.money(f.commission)}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>{C.fdate(f.date)}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>{f.termCount ? `${f.termCount} ${f.termUnit}` : '—'}{f.freq ? <div className="t2">paid {f.freq}</div> : null}</td>
                       <td><span className="badge">{f.type === 'renewal' ? 'Renewal' : 'New deal'}</span></td>
                       <td style={{ whiteSpace: 'nowrap' }}>{f.renewalDate ? C.fdate(Date.parse(f.renewalDate + 'T12:00:00')) : '—'}</td>
                       <td style={{ whiteSpace: 'nowrap' }}><b>{f.rep ? crm.h.user(f.rep).name : f.repName || '—'}</b></td>
-                      <td><span className={'badge ' + (f.paid ? 'b-good' : '')}>{f.paid ? 'Paid' : 'Not paid yet'}</span></td>
+                      <td className="mny"><span className={'badge ' + (f.paid ? 'b-good' : '')}>{f.paid ? 'Paid' : 'Not paid yet'}</span></td>
                       <td className="t2" style={{ whiteSpace: 'nowrap' }}>{f.source === 'sheet' ? 'Funding Book' : f.markedBy ? <>{crm.h.user(f.markedBy).name}{f.markedAt ? <div>{C.fdate(f.markedAt)}</div> : null}</> : '—'}</td>
                       {owner ? <td><button className="btn sm" data-act="edit-fund" data-id={d.id} data-f={f.id || d.id}>Edit</button></td> : null}
                     </tr>
@@ -315,7 +316,7 @@ export function DealPage({ id }: { id: string }) {
                 <dt>Owner</dt><dd><select key={'o' + d.owner} className="inp" data-act="owner" data-id={d.id} aria-label="Owner" defaultValue={d.owner}><Options items={S.team.map((u: any) => [u.id, u.name])} /></select></dd>
                 <dt>Amount</dt><dd>{C.amountText(d)}</dd><dt>Product</dt><dd>{d.product}</dd>
                 <dt>Paper</dt><dd><PaperBadge crm={crm} d={d} /><div className="t2" style={{ marginTop: 3 }}>{pp.why}</div></dd>
-                <dt>Commission</dt><dd>{C.money(C.estComm(S, d))} <span className="t2">{d.funding ? 'earned' : 'estimated'}</span></dd>
+                <dt className="mny">Commission</dt><dd className="mny">{C.money(C.estComm(S, d))} <span className="t2">{d.funding ? 'earned' : 'estimated'}</span></dd>
                 <dt>Win chance</dt><dd>{Math.round(s.prob * 100)}%</dd>
               </dl>
             </div>
@@ -420,7 +421,7 @@ export function DealPage({ id }: { id: string }) {
       <>
         <div className="row" style={{ marginBottom: 12 }}><span className="mute">{d.offers.length} offers</span><button className="btn pri" style={{ marginLeft: 'auto' }} data-act="new-offer" data-id={d.id}>+ Add offer</button></div>
         <div className="tw"><table className="stack">
-          <thead><tr><th>Lender</th><th className="num">Amount</th><th className="num">Factor</th><th className="num">Payback</th><th>Term</th><th className="num">Payment</th><th className="num">Commission</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Lender</th><th className="num">Amount</th><th className="num">Factor</th><th className="num">Payback</th><th>Term</th><th className="num">Payment</th><th className="num mny">Commission</th><th>Status</th><th></th></tr></thead>
           <tbody>{d.offers.length ? d.offers.map((o: any) => <OfferRow key={o.id} crm={crm} d={d} o={o} />) : <tr><td colSpan={9} className="empty">No offers yet.</td></tr>}</tbody>
         </table></div>
       </>
@@ -498,7 +499,7 @@ export function DealPage({ id }: { id: string }) {
   }
 
   if (tab === 'activity') {
-    const canLog = owner || d.owner === session?.memberId || d.owner === S.settings.user;
+    const canLog = canEditAll(session) || (canWrite(session) && (d.owner === session?.memberId || d.owner === S.settings.user));
     const active = d.act.filter((a: any) => !a.deleted);
     const deleted = d.act.filter((a: any) => a.deleted);
     const lo = actFrom ? new Date(actFrom + 'T00:00:00').getTime() : -Infinity, hi = actTo ? new Date(actTo + 'T23:59:59.999').getTime() : Infinity;
@@ -518,7 +519,7 @@ export function DealPage({ id }: { id: string }) {
             <select name="type" className="inp" aria-label="Type" defaultValue="Note"><Options items={['Note', 'Call', 'Email', 'SMS', 'Meeting']} /></select>
             <input name="text" className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="What happened?" aria-label="Activity" required />
             <button className="btn pri">Log</button>
-          </form> : <p className="mut" style={{ margin: '0 0 10px' }}>Only {crm.h.user(d.owner)?.name || 'the deal owner'} (deal owner) or an owner account can log activity on this deal. You can still pin.</p>}
+          </form> : <p className="mut" style={{ margin: '0 0 10px' }}>Only {crm.h.user(d.owner)?.name || 'the deal owner'} (deal owner) or a role that edits all deals can log activity on this deal.</p>}
           <div className="row" style={{ gap: 12, flexWrap: 'wrap', margin: '14px 0 24px' }}>
             <label className="row t2" style={{ gap: 6 }}>From <input type="date" className="inp" style={{ width: 'auto' }} value={actFrom} max={actTo || undefined} onChange={(e) => setActFrom(e.target.value)} /></label>
             <label className="row t2" style={{ gap: 6 }}>To <input type="date" className="inp" style={{ width: 'auto' }} value={actTo} min={actFrom || undefined} onChange={(e) => setActTo(e.target.value)} /></label>
@@ -530,7 +531,7 @@ export function DealPage({ id }: { id: string }) {
             return (
               <Fragment key={a.dbId || `${a.t}-${i}`}>
                 {i === 0 || head(all[i - 1]) !== head(a) ? <h3 style={{ margin: i ? '28px 0 10px' : '0 0 10px', padding: '0 14px', fontSize: 13, color: 'var(--mute)' }}>{head(a)}</h3> : null}
-                <ActRow crm={crm} a={a} onAction={actAction} canEdit canDelete thread={threads.get(threadOf(a.text))} />
+                <ActRow crm={crm} a={a} onAction={canWrite(session) ? actAction : undefined} canEdit={canWrite(session)} canDelete={owner} thread={threads.get(threadOf(a.text))} />
               </Fragment>
             );
           })}</div>

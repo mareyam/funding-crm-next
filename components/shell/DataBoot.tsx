@@ -40,7 +40,7 @@ export function DataBoot() {
     (async () => {
       try {
         const sb = createClient();
-        const ctx = { sb, ws: session.workspaceId, myMemberId: session.memberId, role: session.role };
+        const ctx = { sb, ws: session.workspaceId, myMemberId: session.memberId, role: session.role, access: session.access };
         let [{ S, initialized, maps }, floorRes] = await Promise.all([load(ctx), sb.rpc('crm_code_floor', { ws: session.workspaceId })]);
         for (let i = 0; !initialized && i < 2; i++) { await new Promise((r) => setTimeout(r, 1500)); ({ S, initialized, maps } = await load(ctx)); }
         // before setup, leftover rows from a failed attempt are cleared, so numbering starts fresh

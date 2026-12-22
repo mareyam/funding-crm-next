@@ -186,7 +186,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
       {head}
       <div className="tw">
         <table className="stack">
-          <thead><tr><th>#</th><th>Deal</th><th>Stage</th><th>Paper</th><th>Product</th><th className="num">Amount</th><th>File</th><th className="num">Est. comm.</th><th>Owner</th><th>Last activity</th></tr></thead>
+          <thead><tr><th>#</th><th>Deal</th><th>Stage</th><th>Paper</th><th>Product</th><th className="num">Amount</th><th>File</th><th className="num mny">Est. comm.</th><th>Owner</th><th>Last activity</th></tr></thead>
           <tbody>
             {rows.length ? pager(pg, rows).items.map((d, i) => (
               <tr key={d.id} className="lk" data-go={'deal-' + d.id}>
@@ -197,7 +197,7 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
                 <td>{d.product}</td>
                 <td className="num"><b>{C.amountText(d)}</b><div className="t2">{Math.round(h.stage(d.stage).prob * 100)}%</div></td>
                 <td><DocBar crm={crm} d={d} /></td>
-                <td className="num">{h.money(h.estComm(d))}<div className="t2">{d.funding ? 'earned' : 'estimate'}</div></td>
+                <td className="num mny">{h.money(h.estComm(d))}<div className="t2">{d.funding ? 'earned' : 'estimate'}</div></td>
                 <td><span className="row" style={{ flexWrap: 'nowrap' }}><Av crm={crm} id={d.owner} /><span className="t2">{h.user(d.owner).name.split(' ')[0]}</span></span>{fundedBy(d) ? <div className="t2">funder: {fundedBy(d)}</div> : null}</td>
                 <td className="t2">{h.ago(h.last(d))}</td>
               </tr>

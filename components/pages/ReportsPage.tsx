@@ -1,5 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { useSession } from '@/components/auth/SessionProvider';
+import { isGlobal } from '@/lib/crm/access';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCrm } from '@/lib/crm/store';
@@ -12,6 +14,7 @@ export const SOURCES = ['Website form', 'Google Ads', 'Referral partner', 'Faceb
 const pl = (n: number, w: string) => n + ' ' + w + (n === 1 ? '' : 's');
 
 export function ReportsPage() {
+  const ses = useSession();
   const crm = useCrm();
   const router = useRouter();
   const [month, setMonth] = useState('');
@@ -85,13 +88,13 @@ export function ReportsPage() {
               <option value="">All months</option>
               {C.monthsOf(S).map((k: string) => <option key={k} value={k}>{C.monthLabel(k)}</option>)}
             </select>
-            <button className="btn" onClick={csv}>Download CSV</button>
+            {isGlobal(ses) ? <button className="btn" onClick={csv}>Download CSV</button> : null}
           </div>
         </div>
         <table className="stack">
-          <thead><tr><th>Rep</th><th className="num">Files worked</th><th className="num">New files</th><th className="num">Submissions</th><th className="num">Approvals</th><th className="num">Offers</th><th className="num">Fundings</th><th className="num">Merchants</th><th className="num">Volume</th><th className="num">Commission</th></tr></thead>
+          <thead><tr><th>Rep</th><th className="num">Files worked</th><th className="num">New files</th><th className="num">Submissions</th><th className="num">Approvals</th><th className="num">Offers</th><th className="num">Fundings</th><th className="num">Merchants</th><th className="num">Volume</th><th className="num mny">Commission</th></tr></thead>
           <tbody>{reps.length ? reps.map((r: any) => (
-            <tr key={r.u.id || 'none'}><td className="t1">{r.u.name}</td><td className="num">{r.files}</td><td className="num">{r.newFiles}</td><td className="num">{r.subs}</td><td className="num">{r.appr}</td><td className="num">{r.offers}</td><td className="num">{r.funded}</td><td className="num">{r.merchants}</td><td className="num">{C.short(r.vol)}</td><td className="num">{C.money(r.comm)}</td></tr>
+            <tr key={r.u.id || 'none'}><td className="t1">{r.u.name}</td><td className="num">{r.files}</td><td className="num">{r.newFiles}</td><td className="num">{r.subs}</td><td className="num">{r.appr}</td><td className="num">{r.offers}</td><td className="num">{r.funded}</td><td className="num">{r.merchants}</td><td className="num">{C.short(r.vol)}</td><td className="num mny">{C.money(r.comm)}</td></tr>
           )) : <tr><td colSpan={10} className="empty">Nothing in this month.</td></tr>}</tbody>
         </table>
       </div>
@@ -120,9 +123,9 @@ export function ReportsPage() {
         </div>
         <div className="tw"><div style={{ padding: '14px 16px 6px' }}><h2>Funded by source</h2><div className="t2">Every funding, grouped by where the deal came from</div></div>
           <table className="stack">
-            <thead><tr><th>Source</th><th className="num">Fundings</th><th className="num">Merchants</th><th className="num">Funded</th><th className="num">Share</th><th className="num">Commission</th></tr></thead>
+            <thead><tr><th>Source</th><th className="num">Fundings</th><th className="num">Merchants</th><th className="num">Funded</th><th className="num">Share</th><th className="num mny">Commission</th></tr></thead>
             <tbody>{fsrc.length ? fsrc.map((x) => (
-              <tr key={x.s}><td className="t1">{x.s}</td><td className="num">{x.f}</td><td className="num">{x.m}</td><td className="num"><b>{C.money(x.v)}</b></td><td className="num">{Math.round((x.v / fTotal) * 100)}%</td><td className="num">{C.money(x.c)}</td></tr>
+              <tr key={x.s}><td className="t1">{x.s}</td><td className="num">{x.f}</td><td className="num">{x.m}</td><td className="num"><b>{C.money(x.v)}</b></td><td className="num">{Math.round((x.v / fTotal) * 100)}%</td><td className="num mny">{C.money(x.c)}</td></tr>
             )) : <tr><td colSpan={6} className="empty">No fundings yet.</td></tr>}</tbody>
           </table>
         </div>

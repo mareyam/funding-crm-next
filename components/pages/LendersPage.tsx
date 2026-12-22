@@ -132,13 +132,13 @@ export function LendersPage() {
         {head}
         <div className="tw">
           <table className="stack">
-            <thead><tr><th>Lender</th><th className="num">Submitted</th><th className="num">Approved</th><th className="num">Declined</th><th className="num">Waiting</th><th className="num">Approval rate</th><th className="num">Funded</th><th className="num">Volume</th><th className="num">Your commission</th></tr></thead>
+            <thead><tr><th>Lender</th><th className="num">Submitted</th><th className="num">Approved</th><th className="num">Declined</th><th className="num">Waiting</th><th className="num">Approval rate</th><th className="num">Funded</th><th className="num">Volume</th><th className="num mny">Your commission</th></tr></thead>
             <tbody>
               {rows.map((x: any) => (
                 <tr key={x.l.id}>
                   <td className="t1">{x.l.name}</td><td className="num">{x.n}</td><td className="num">{x.ap}</td><td className="num">{x.dec}</td><td className="num">{x.wait}</td>
                   <td className="num">{x.ap + x.dec ? Math.round((x.ap / (x.ap + x.dec)) * 100) + '%' : '—'}</td>
-                  <td className="num">{x.f}</td><td className="num">{C.short(x.v)}</td><td className="num">{C.money(x.c)}</td>
+                  <td className="num">{x.f}</td><td className="num">{C.short(x.v)}</td><td className="num mny">{C.money(x.c)}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { accessToken, fail, HttpError, ownerContext, requireReady } from '@/lib/google/server';
+import { adminClient } from '@/lib/google/background';
 import { approve, sendDue, control, generate, importMerchants, makeDrafts, tick } from '@/lib/nurture/engine';
 import { NURTURE_SHEET } from '@/lib/nurture/sheet';
 import { importStatements, SEGMENTS } from '@/lib/nurture/statements';
@@ -73,7 +74,7 @@ export async function POST(req: Request) {
     await requireReady(ctx);
     const body = await req.json().catch(() => ({}));
     const ids: string[] = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 500);
-    const ws = ctx.ws, sb = ctx.sb as any;
+    const ws = ctx.ws, sb = (adminClient() ?? ctx.sb) as any; // server key: an Admin cannot read fundings, which some sequences need
     switch (body.action) {
       case 'import': if (body.sequence === 'stages') return Response.json(await enrollStages(sb, ws, { dryRun: !!body.dryRun }));
       if (body.sequence === 'renewal') return Response.json(await enrollRenewals(sb, ws, { dryRun: !!body.dryRun }));

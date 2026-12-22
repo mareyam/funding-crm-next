@@ -8,7 +8,7 @@ import { useCrm } from '@/lib/crm/store';
 import { Av, Loading, PageHead, StageBadge } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
 import { useSession } from '@/components/auth/SessionProvider';
-import { canSeeCommissions } from '@/lib/crm/access';
+import { canMoney } from '@/lib/crm/access';
 
 // Commissions (original commissions() + tab wrapper: Overview, By deal, Direct vs. marketplace, Clawback watch).
 // Paid ticks, clawback buttons, export and the split / window settings keep the original actions (data-act).
@@ -28,8 +28,8 @@ export function CommissionsPage() {
   const [tab, setTab] = useState<Tab>('overview');
   const me = useSession();
   if (!crm) return <Loading />;
-  if (!canSeeCommissions(me?.email)) return (
-    <main className="view"><PageHead crumb="Work" title="Commissions" sub="Only info@ can see commissions." /></main>
+  if (!canMoney(me)) return (
+    <main className="view"><PageHead crumb="Work" title="Commissions" sub="Your role cannot see commissions." /></main>
   );
   const S = crm.S as any;
   const now = Date.now();

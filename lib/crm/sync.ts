@@ -11,6 +11,7 @@
 // Each synced table has `code` (the app's own id, e.g. D-1001) and `extra` (every field of the app
 // record that has no column of its own), so a load → save round trip loses nothing.
 
+import { canMoney, canWrite, isGlobal, type Access } from '@/lib/crm/access';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 type Sb = SupabaseClient<any, any, any>;
@@ -63,7 +64,7 @@ type Maps = { member: Map<string, string>; memberKey: Map<string, string>; lende
   deal: Map<string, string>; dealCode: Map<string, string>; lead: Map<string, string>; withAccount: Set<string> };
 const newMaps = (): Maps => ({ member: new Map(), memberKey: new Map(), lender: new Map(), lenderCode: new Map(), deal: new Map(), dealCode: new Map(), lead: new Map(), withAccount: new Set() });
 
-export type SyncCtx = { sb: Sb; ws: string; myMemberId: string; role: 'owner' | 'agent' };
+export type SyncCtx = { sb: Sb; ws: string; myMemberId: string; role: 'owner' | 'agent'; access: Access };
 
 // Deal timeline: entries made in the CRM keep their saved order; emails read from Gmail (which have
 // no place in that order) are slotted in by date, newest first like the rest of the timeline.
@@ -77,7 +78,7 @@ function timeline(rows: Obj[], byPos: (a: Obj, b: Obj) => number) {
 // LOAD: database -> S
 // =====================================================================================
 export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: boolean; maps: Maps }> {
-  const { sb, ws } = ctx;
+  const { sb, ws } = ctx, money = canMoney(ctx);
   const maps = newMaps();
   const { data: w, error: we } = await sb.from('workspaces').select('*').eq('id', ws).single();
   if (we) throw new Error('workspace: ' + we.message);
@@ -97,9 +98,9 @@ export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: 
     () => all(sb, 'deals', ws),
     () => all(sb, 'submissions', ws),
     () => all(sb, 'offers', ws),
-    () => all(sb, 'fundings', ws),
+    () => all(sb, money ? 'fundings' : 'fundings_team', ws),   // without commission and PSF unless the role may see them
     () => all(sb, 'documents', ws),
-    () => all(sb, 'activities', ws),
+    () => all(sb, money ? 'activities' : 'activities_team', ws),
     () => all(sb, 'tasks', ws),
     () => all(sb, 'contacts', ws),
     () => all(sb, 'intake_items', ws),
@@ -348,7 +349,8 @@ export function createSync(ctx: SyncCtx, maps: Maps, onStatus: (s: SyncStatus) =
     const errors: string[] = [];
     let writes = 0;
     const { sb, ws } = ctx;
-    const owner = ctx.role === 'owner';
+    if (!canWrite(ctx)) return { errors, writes };   // read-only roles never save
+    const owner = ctx.role === 'owner', global = isGlobal(ctx);
 
     if (owner) {
       const w = workspaceRow(S); const j = JSON.stringify(w);
@@ -360,6 +362,7 @@ export function createSync(ctx: SyncCtx, maps: Maps, onStatus: (s: SyncStatus) =
     const deletes: [Spec, string[]][] = [];
     for (const spec of SPECS) {
       if (spec.ownerOnly && !owner) continue;
+      if ((spec.table === 'members' || spec.table === 'fundings') && !global) continue;   // people and commissions: Global Admin only
       const desired = spec.rows(S, maps, ctx).filter((r) => keyed(spec, r));
       const prev = snap.get(spec.table) || new Map<string, string>();
       const next = new Map<string, string>();
@@ -376,7 +379,7 @@ export function createSync(ctx: SyncCtx, maps: Maps, onStatus: (s: SyncStatus) =
         writes += chunk.length;
         if (spec.returning && data) spec.returning(data as Obj[], maps);
       }
-      if (ok) { snap.set(spec.table, next); if (gone.length && !spec.keepRemoved) deletes.push([spec, gone]); }
+      if (ok) { snap.set(spec.table, next); if (gone.length && !spec.keepRemoved && global) deletes.push([spec, gone]); }
     }
     // deletes run children-first
     for (const [spec, gone] of deletes.reverse()) {

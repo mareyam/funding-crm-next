@@ -4,6 +4,13 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-23', title: 'Permissions: 6 roles, and PSF is the sum of the PSF column', what: [
+    'New Permissions page in the sidebar, shown only to info@ and christine@: give each person a role, see what each role can do, and see who did what and when.',
+    'Roles: Global Admin, Admin, Sales Manager, Sales Rep, Processor, Accounting, Read-only. Sales Reps see only their own leads and deals.',
+    'Delete, export, backups and editing a funding: Global Admin only. Settings and lenders: Global Admin and Admin. Commissions and PSF: Global Admin and Accounting.',
+    'Every stage change, owner change, note, submission and role change is recorded with who and when.',
+    'Home: the PSF card shows the total of the PSF column in "2026 Team Funding", with this month under it.',
+  ], before: 'Two roles only (owner and agent). Everyone saw every deal. Commissions and PSF were limited by a fixed list of emails. The PSF card showed this month only.', commits: ['PENDING'] },
   {
     date: '2026-12-23', title: 'Home: money cards for info@ only',
     what: [

@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { useCrm } from '@/lib/crm/store';
 import { Av, Loading, Options, PageHead, StageBadge } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
+import { useSession } from '@/components/auth/SessionProvider';
+import { canSettings, isGlobal } from '@/lib/crm/access';
 import { SlackCard } from '@/components/crm/SlackCard';
 
 // Settings (original settings(), settingsMain(), productsTab(), importTab(), modelTab(), trustTab()).
@@ -159,12 +161,13 @@ function JobProgress() {
 }
 
 function Continuity({ crm }: { crm: any }) {
+  const ses = useSession();
   const S = crm.S;
   return (
     <div className="grid g2">
       <div className="card"><h2 style={{ marginBottom: 8 }}>Where your data lives</h2><p style={{ margin: '0 0 8px' }}>All records are saved in your workspace database (Supabase). Every change is saved automatically, and everyone on the team sees the same data from any browser or computer.</p><p className="t2" style={{ margin: 0 }}>Agents only see their own leads and deals. Backups are still useful before big imports.</p></div>
       <JobProgress />
-      <AutoBackups />
+      {isGlobal(ses) ? <AutoBackups /> : null}
       <div className="card"><h2 style={{ marginBottom: 8 }}>Manual backup</h2><p style={{ margin: '0 0 10px' }}>{S.lastBackup ? 'Last backup ' + crm.h.ago(S.lastBackup) + '.' : <b style={{ color: 'var(--bad)' }}>No backup yet.</b>}</p>
         <div className="row"><button className="btn pri" data-act="export-json">Download backup</button><button className="btn" data-act="import-json">Restore</button></div></div>
       <div className="card"><h2 style={{ marginBottom: 8 }}>What works on its own</h2><p className="t2" style={{ margin: 0 }}>Pipeline, deals, documents checklist, lender matching, submissions, offers, commissions, tasks, calendar, contacts, rules, automations that create tasks, reports, audit log.</p></div>
@@ -174,8 +177,10 @@ function Continuity({ crm }: { crm: any }) {
 }
 
 export function SettingsPage() {
+  const ses = useSession();
   const crm = useCrm();
   if (!crm) return <Loading />;
+  if (!canSettings(ses)) return <main className="view"><PageHead crumb="Work" title="Settings" sub="Your role cannot open settings." /></main>;
   const S = crm.S as any, tab = crm.ui.getSetTab();
   const tabs = (
     <div className="tabs">

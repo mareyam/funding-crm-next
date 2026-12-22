@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { encrypt, exchangeCode, googleConfig, ownerContext, SCOPES } from '@/lib/google/server';
+import { encrypt, exchangeCode, googleConfig, globalContext, SCOPES } from '@/lib/google/server';
 
 // Google sends the owner back here. Check the state, swap the code for tokens, keep only the
 // refresh token (encrypted), and mark the email inbox as connected.
@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
     if (p.get('error')) return back(`error=${encodeURIComponent(p.get('error') === 'access_denied' ? 'You cancelled the Google connection.' : 'Google returned: ' + p.get('error'))}`);
     const state = req.cookies.get('g_oauth_state')?.value;
     if (!state || state !== p.get('state')) return back(`error=${encodeURIComponent('The Google sign-in link expired or was not started here. Try again.')}`);
-    const ctx = await ownerContext();
+    const ctx = await globalContext();
     const c = googleConfig();
     if (!c.ok || !c.key) return back(`error=${encodeURIComponent('Google is not set up on the server yet.')}`);
     const t = await exchangeCode(p.get('code') || '', req.nextUrl.origin);
