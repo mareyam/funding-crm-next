@@ -10,11 +10,11 @@ export const CHANGES: Change[] = [
       'Everyone on the team can now edit, pin, unpin and delete any activity (not just owners)',
       'Deleted activities move to a read-only "Deleted" panel on the right side of the Activity tab',
       'The Deleted panel shows who deleted each item and when; nothing there can be edited or changed by anyone',
-      'Clicking a card still shows its history (edits, pins, related emails)',
+      'Clicking a card opens a modal with its full history (edits, pins, related emails)',
       'Only the deal owner or an owner account can still log new activity (the Log form)',
     ],
     before: 'Only the deal owner could edit, only owner-role could delete, and delete was permanent (gone forever)',
-    commits: ['e1330b9'],
+    commits: ['e1330b9', 'dda7ccd'],
   },
   {
     date: '2026-12-23', title: 'Activity tab: proper spacing',
