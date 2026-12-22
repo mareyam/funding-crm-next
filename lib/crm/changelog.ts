@@ -5,6 +5,14 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-22', title: 'Nurture page shows deals missing email',
+    what: [
+      'Yellow alert at the top of the Nurture Sequence page listing deals that qualify for a nurture sequence but have no email on file',
+      'Each deal links to its deal page so you can add the email — once added, the deal auto-enrolls on the next run',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-22', title: 'Dialer connected to VAPI for real outbound calls',
     what: [
       'Replaced simulated calling with real VAPI outbound calls — dials real phone numbers via Twilio through VAPI AI assistant',

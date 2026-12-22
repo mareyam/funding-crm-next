@@ -27,6 +27,24 @@ export function NurtureOverview() {
     <main className="view">
       <PageHead crumb="Nurture Sequence" title="Nurture Sequence" sub="Select an automation" />
       {err ? <div className="alert warn" role="alert"><span>{err}</span></div> : null}
+      {data?.missingEmail?.length > 0 && (
+        <div className="card" style={{ margin: '0 0 20px', padding: '16px 20px', maxWidth: 900, border: '1px solid var(--warn)', background: 'var(--warn-bg, #fff8e1)' }}>
+          <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 8, color: 'var(--warn-text, #856404)' }}>
+            {data.missingEmail.length} deal{data.missingEmail.length > 1 ? 's' : ''} can&apos;t be enrolled &mdash; no email on file
+          </div>
+          <div style={{ display: 'grid', gap: 6 }}>
+            {(data.missingEmail as any[]).map((d: any) => (
+              <div key={d.id} className="row" style={{ gap: 10, alignItems: 'center', fontSize: 14 }}>
+                <Link href={`/deals/${d.code}`} style={{ fontWeight: 500, color: 'var(--link)' }}>{d.code}</Link>
+                <span style={{ flex: 1 }}>{d.business}{d.contact_name ? ` \u00b7 ${d.contact_name}` : ''}</span>
+                <span className="badge" style={{ fontSize: 12 }}>{d.stage}</span>
+                <span className="mute" style={{ fontSize: 12 }}>&rarr; {d.sequence}</span>
+              </div>
+            ))}
+          </div>
+          <div className="mute" style={{ fontSize: 12, marginTop: 8 }}>Add an email to these deals and they&apos;ll be enrolled automatically on the next run.</div>
+        </div>
+      )}
       <div style={{ display: 'grid', gap: 12, maxWidth: 900 }}>
         {ITEMS.map((it) => {
           const st = data?.stats?.[it.seq];

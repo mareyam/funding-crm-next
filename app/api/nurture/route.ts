@@ -24,7 +24,7 @@ export async function GET() {
       sb.from('nurture_merchants').select('*').eq('workspace_id', ws).order('offer_date', { ascending: false, nullsFirst: false }).limit(5000),
       sb.from('nurture_emails').select('merchant_id, step, day, status, scheduled_for, sent_at').eq('workspace_id', ws).limit(50000),
       sb.from('nurture_settings').select('*').eq('workspace_id', ws).maybeSingle(),
-      sb.from('deals').select('id, code, stage').eq('workspace_id', ws).limit(5000),
+      sb.from('deals').select('id, code, stage, business, contact_name, contact_email, contact_phone').eq('workspace_id', ws).limit(5000),
     ]);
     if (ms.error) throw new HttpError(ms.error.code === '42P01' || /relation|does not exist|schema cache/i.test(ms.error.message) ? 409 : 500,
       /relation|does not exist|schema cache/i.test(ms.error.message) ? 'The Nurture Sequence tables are not in the database yet. Run supabase/migrations/20261215000017_nurture.sql in the Supabase SQL Editor.' : ms.error.message);
@@ -50,7 +50,13 @@ export async function GET() {
     const stats: Record<string, any> = { offer: statsOf(merchants.filter((m) => !['statements', 'renewal'].includes(m.sequence) && !stage(m))), statements: statsOf(merchants.filter((m) => m.sequence === 'statements')),
       renewal: statsOf(merchants.filter((m) => m.sequence === 'renewal')), stages: statsOf(merchants.filter(stage)) };
     for (const sq of STAGE_SEQS) stats[sq.key] = statsOf(merchants.filter((m) => m.sequence === sq.key));
-    return Response.json({ sheet: NURTURE_SHEET, segments: SEGMENTS, stageSeqs: STAGE_SEQS.map((x) => ({ key: x.key, name: x.name, steps: x.steps.length, daily: x.daily })), settings: st.data || { send_enabled: false }, stats, merchants });
+    const nurtureStages = new Set(STAGE_SEQS.flatMap((s) => s.stages));
+    const enrolledDealIds = new Set(merchants.map((m) => m.deal_id).filter(Boolean));
+    const missingEmail = ((deals.data || []) as any[])
+      .filter((d) => nurtureStages.has(d.stage) && !d.contact_email && !enrolledDealIds.has(d.id))
+      .map((d) => ({ id: d.id, code: d.code, business: d.business, contact_name: d.contact_name, stage: d.stage,
+        sequence: STAGE_SEQS.find((s) => s.stages.includes(d.stage))?.name || d.stage }));
+    return Response.json({ sheet: NURTURE_SHEET, segments: SEGMENTS, stageSeqs: STAGE_SEQS.map((x) => ({ key: x.key, name: x.name, steps: x.steps.length, daily: x.daily })), settings: st.data || { send_enabled: false }, stats, merchants, missingEmail });
   } catch (e) { return fail(e); }
 }
 
