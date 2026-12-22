@@ -15,7 +15,7 @@ export const CHANGES: Change[] = [
       'Activity code now passed to client for API operations',
     ],
     before: 'Activity items were read-only with no way to pin, edit or delete',
-    commits: [],
+    commits: ['2fc44af'],
   },
   {
     date: '2026-12-23', title: 'React Flow workflow builder (@xyflow/react)',
