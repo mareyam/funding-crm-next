@@ -5,6 +5,18 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-23', title: 'Every funding is written to the Funding Book automatically',
+    what: [
+      'Mark a deal funded, or edit a funding: its row is added or corrected in "2026 Team Funding" and "Funded By Source 2026"',
+      'FUNDED entries in the monthly submission tab (December 2026 onward) are added too, checked when new email arrives and every hour',
+      'Monthly totals include the new rows; a funding already in the Book is never added twice; nothing is ever deleted',
+      'If the CRM and the sheets disagree, nothing is written and people who can fund get a notification',
+      'Activity tab: the Log box shows only to people whose note will really save (deal owner and owner accounts)',
+    ],
+    before: 'The CRM only read the Funding Book, so new fundings had to be typed in by hand. The Log box looked like it saved on other people\'s deals, but the note was gone after a reload',
+    commits: ['769f3f3'],
+  },
+  {
     date: '2026-12-23', title: 'Activity pin, edit and delete now really save',
     what: [
       'Pin, unpin, edit and delete save to the database and show on screen right away; if a save fails, you see the reason',
