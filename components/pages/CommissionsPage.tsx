@@ -29,7 +29,7 @@ export function CommissionsPage() {
   const me = useSession();
   if (!crm) return <Loading />;
   if (!canSeeCommissions(me?.email)) return (
-    <main className="view"><PageHead crumb="Work" title="Commissions" sub="Only info@ and maryam@ can see commissions." /></main>
+    <main className="view"><PageHead crumb="Work" title="Commissions" sub="Only info@ can see commissions." /></main>
   );
   const S = crm.S as any;
   const now = Date.now();

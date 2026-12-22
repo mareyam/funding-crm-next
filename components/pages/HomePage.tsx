@@ -61,7 +61,7 @@ export function HomePage() {
   const kpis = ([
     ['Pipeline value', h.short(pipe), pipeDeals.length + ' approved deals not closed', '/deals'],
     ['New today', newToday, 'new applications (Gmail / Jotform)', '/deals'],
-    ['Funded this month', h.short(fundedM.reduce((a, d) => a + d.funding.amount, 0)), h.pl(fundedM.length, 'funding') + ', ' + h.pl(C.merchantCount(fundedM), 'merchant'), '/commissions'],
+    seeComm ? ['Funded this month', h.short(fundedM.reduce((a, d) => a + d.funding.amount, 0)), h.pl(fundedM.length, 'funding') + ', ' + h.pl(C.merchantCount(fundedM), 'merchant'), '/commissions'] : null,
     seeComm ? ['Commission this month', h.money(fundedM.reduce((a, d) => a + d.funding.commission, 0)), 'one figure per funding', '/commissions'] : null,
   ] as ([string, string | number, string, string] | null)[]).filter(Boolean) as [string, string | number, string, string][];
 
