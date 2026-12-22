@@ -56,7 +56,7 @@ export async function readStatements(sb: Sb, ws: string, memberId: string, token
       let result: JotResult | undefined;
       if (k.statements && processed < (opts.max ?? 5)) {
         processed++;
-        try { result = await processJotform(sb, ws, memberId, (f) => fileBytes(token, m.id, f), m, `GM-${m.id}`); }
+        try { result = await processJotform(sb, ws, memberId, (f) => fileBytes(token, m.id, f), m, `GM-${m.id}`, false, undefined, false, false, { create: false }); }
         catch (e) { result = { mail: m.id, subject: m.subject, status: 'failed', note: (e as Error).message }; }
         row.result = result;
       } else if (k.statements) { rows.push(row); continue; } // over the limit: left for the next run

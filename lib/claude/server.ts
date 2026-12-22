@@ -1,5 +1,7 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import 'server-only';
 import Anthropic from '@anthropic-ai/sdk';
+import { queueClient } from '@/lib/jobs/queue';
 
 // One place that calls Claude for the CRM. The key stays on the server.
 export type Doc = { name: string; data: string }; // base64 PDF
@@ -51,19 +53,52 @@ const MODEL: Record<Tier, string> = {
   light: process.env.CLAUDE_MODEL_LIGHT || 'claude-haiku-5-5',
 };
 
-/** Sends a prompt (and optional images/PDFs), expects a JSON object back. */
-export async function askJson(prompt: string, images: Img[] = [], docs: Doc[] = [], tier: Tier = 'light'): Promise<unknown> {
+// Most output tokens one AI call may use. Both models allow 128,000. CLAUDE_MAX_TOKENS_DOCS changes the documents limit.
+const MODEL_MAX = 128_000;
+const docsMax = Math.floor(Number(process.env.CLAUDE_MAX_TOKENS_DOCS));
+export const MAX_TOKENS: Record<Tier, number> = { docs: docsMax >= 1000 ? Math.min(docsMax, MODEL_MAX) : 32_000, light: 16_000 };
+
+/** check: says what is wrong with a reply (null = complete). timeoutMs: the call is stopped after this long. part: name in the usage log. */
+export type AskOpts = { check?: (r: any) => string | null; timeoutMs?: number; part?: string };
+
+/** Sends a prompt (and optional images/PDFs), expects a JSON object back. A cut-off or incomplete reply is always an error, never a result. */
+export async function askJson(prompt: string, images: Img[] = [], docs: Doc[] = [], tier: Tier = 'light', opts: AskOpts = {}): Promise<unknown> {
   if (!claudeConfigured()) throw new ClaudeError('not_configured', 'Claude is not set up yet. Add ANTHROPIC_API_KEY to the server settings.', 503);
-  return askClaude(prompt, images, docs, MODEL[tier]);
+  const stopAt = opts.timeoutMs ? Date.now() + opts.timeoutMs : Infinity;
+  try { return await askClaude(prompt, images, docs, tier, opts, stopAt, 1); }
+  catch (e) {
+    // a broken document reply is asked for once more; a cut-off one would only be cut off again, so the caller splits it
+    if (tier !== 'docs' || !(e instanceof ClaudeError) || e.code !== 'bad_reply' || stopAt - Date.now() < 30_000) throw e;
+    return askClaude(prompt, images, docs, tier, opts, stopAt, 2);
+  }
 }
 
-async function askClaude(prompt: string, images: Img[], docs: Doc[], model: string): Promise<unknown> {
+async function logUsage(row: Record<string, unknown>) {
+  console.log('[ai]', JSON.stringify(row));
+  try { const { error } = (await queueClient()?.from('ai_usage').insert(row)) || {}; if (error) console.error('[ai usage]', error.message); }
+  catch (e) { console.error('[ai usage]', (e as Error).message); } // the log never stops the work
+}
+
+function toClaudeError(e: unknown): ClaudeError {
+  if (e instanceof ClaudeError) return e;
+  if (e instanceof Anthropic.RateLimitError) return new ClaudeError('rate_limited', 'Claude is busy.', 429);
+  if (e instanceof Anthropic.AuthenticationError) return new ClaudeError('not_configured', 'The Claude API key was refused.', 503);
+  if (e instanceof Anthropic.APIUserAbortError) return new ClaudeError('timeout', 'Too long: Claude did not finish in time.', 504);
+  if (e instanceof Anthropic.APIError && (e.status === 413 || (e.status === 400 && /too long|too large|exceed|maximum of \d+ PDF pages/i.test(e.message)))) return new ClaudeError('too_long', 'Too long: the files are too big for one AI request.', 413);
+  if (e instanceof Anthropic.APIError) return new ClaudeError('api_error', `Claude error ${e.status}.`);
+  return new ClaudeError('api_error', 'Could not reach Claude.');
+}
+
+async function askClaude(prompt: string, images: Img[], docs: Doc[], tier: Tier, opts: AskOpts, stopAt: number, attempt: number): Promise<unknown> {
   const client = new Anthropic();
-  const haiku = model.startsWith('claude-haiku');
+  const model = MODEL[tier], max = MAX_TOKENS[tier], haiku = model.startsWith('claude-haiku'), t0 = Date.now();
+  const abort = new AbortController();
+  const timer = Number.isFinite(stopAt) ? setTimeout(() => abort.abort(), Math.max(1000, stopAt - t0)) : undefined;
+  let usage: { input_tokens?: number | null; output_tokens?: number | null } | undefined, stop: string | null = null, err: ClaudeError | undefined;
   try {
     const stream = client.beta.messages.stream({
       model,
-      max_tokens: 16000,
+      max_tokens: max,
       // Haiku has no server-side fallback; the others fall back if a safety check declines
       ...(haiku ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
       output_config: { effort: haiku ? 'medium' : 'high' },
@@ -75,17 +110,24 @@ async function askClaude(prompt: string, images: Img[], docs: Doc[], model: stri
           { type: 'text' as const, text: prompt },
         ],
       }],
-    });
+    }, { signal: abort.signal });
     const msg = await stream.finalMessage();
-    if (msg.stop_reason === 'refusal') throw new ClaudeError('refused', 'Claude declined this request.', 422);
+    usage = msg.usage; stop = msg.stop_reason;
+    if (stop === 'refusal') throw new ClaudeError('refused', 'Claude declined this request.', 422);
+    // checked before the JSON: a reply that was cut off is never used, even if it happens to parse
+    if (stop === 'max_tokens' || stop === 'model_context_window_exceeded') throw new ClaudeError('too_long', `Too long: Claude's answer was cut off at ${max.toLocaleString('en-US')} tokens.`);
     const text = msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim();
-    try { return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); }
+    let out: unknown;
+    try { out = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); }
     catch { throw new ClaudeError('bad_reply', 'Claude did not return the expected answer.'); }
+    const wrong = opts.check?.(out);
+    if (wrong) throw new ClaudeError('bad_reply', `Claude's answer was incomplete: ${wrong}.`);
+    return out;
   } catch (e) {
-    if (e instanceof ClaudeError) throw e;
-    if (e instanceof Anthropic.RateLimitError) throw new ClaudeError('rate_limited', 'Claude is busy.', 429);
-    if (e instanceof Anthropic.AuthenticationError) throw new ClaudeError('not_configured', 'The Claude API key was refused.', 503);
-    if (e instanceof Anthropic.APIError) throw new ClaudeError('api_error', `Claude error ${e.status}.`);
-    throw new ClaudeError('api_error', 'Could not reach Claude.');
+    throw (err = toClaudeError(e));
+  } finally {
+    clearTimeout(timer);
+    await logUsage({ tier, model, part: opts.part || 'whole', attempt, files: docs.length + images.length, max_tokens: max, input_tokens: usage?.input_tokens ?? null, output_tokens: usage?.output_tokens ?? null,
+      stop_reason: stop, outcome: err ? err.code : 'ok', error: err?.message ?? null, ms: Date.now() - t0 });
   }
 }

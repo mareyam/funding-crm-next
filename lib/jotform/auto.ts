@@ -2,7 +2,7 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { download, nyToIso, todayStart } from './api';
-import { processJotform, type JotResult } from '@/lib/google/jotformProcess';
+import { processJotform, type IntakeOpts, type JotResult } from '@/lib/google/jotformProcess';
 import { deadline, drain, enqueue, queueClient } from '@/lib/jobs/queue';
 
 type Sb = SupabaseClient<any, any, any>;
@@ -11,13 +11,13 @@ type Sb = SupabaseClient<any, any, any>;
 export const isFundingForm = (title: string) => /application|apply|statement|document/i.test(title) && !/survey|contract|addendum|template|disclosure/i.test(title);
 
 /** Runs one stored submission through Claude → deal → lender match, and records the outcome on the row. */
-export async function processRow(sb: Sb, ws: string, memberId: string, s: any, force = false, dealId?: string, fillOnly = false): Promise<JotResult> {
+export async function processRow(sb: Sb, ws: string, memberId: string, s: any, force = false, dealId?: string, fillOnly = false, o: IntakeOpts = {}): Promise<JotResult> {
   const text = (s.answers as { label: string; value: string }[]).map((a) => `${a.label}: ${a.value}`).join('\n');
   const files = (s.files as { name: string; url: string }[]).map((f) => ({ name: f.name, mime: /\.pdf$/i.test(f.name) ? 'application/pdf' : '', size: 0, url: f.url }));
   let r: JotResult;
   try {
     r = await processJotform(sb, ws, memberId, async (f) => { try { return await download(f.url!); } catch (e) { return { error: (e as Error).message }; } },
-      { id: s.submission_id, subject: `${s.form_title} (Jotform)`, from: s.email, date: Date.parse(s.submitted_at), text, files, submissionId: s.submission_id }, undefined, force, dealId, fillOnly);
+      { id: s.submission_id, subject: `${s.form_title} (Jotform)`, from: s.email, date: Date.parse(s.submitted_at), text, files, submissionId: s.submission_id }, undefined, force, dealId, fillOnly, false, o);
   } catch (e) { r = { mail: s.submission_id, subject: s.form_title, status: 'failed', note: (e as Error).message }; }
   const { data: deal } = r.deal ? await sb.from('deals').select('id').eq('workspace_id', ws).eq('code', r.deal).maybeSingle() : { data: null };
   await sb.from('jotform_submissions').update({ status: r.status === 'failed' ? 'failed' : 'processed', deal_id: deal?.id ?? null, result: r }).eq('id', s.id);
@@ -42,7 +42,7 @@ export async function processNew(sb: Sb, ws: string, memberId: string, max = 2, 
     if (!isFundingForm((s as any).form_title)) { await sb.from('jotform_submissions').update({ status: 'skipped' }).eq('id', (s as any).id); return ctx.ok(it); }
     const { data: mine } = await sb.from('jotform_submissions').update({ status: 'processing' }).eq('id', (s as any).id).in('status', ['new', 'failed']).select('*').maybeSingle();
     if (!mine) { await ctx.bad(it, 'Busy: another run is processing this form'); return; }
-    const r = await processRow(sb, ws, memberId, mine);
+    const r = await processRow(sb, ws, memberId, mine, false, undefined, false, { stopAt, split: /too long/i.test(it.last_error || '') });
     done.push(r);
     if (r.status !== 'failed') return ctx.ok(it);
     const next = await ctx.bad(it, r.note || 'failed');
