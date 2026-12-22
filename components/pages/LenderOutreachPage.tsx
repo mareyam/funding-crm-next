@@ -50,6 +50,7 @@ export function LenderOutreachPage() {
   const [addQ, setAddQ] = useState('');
   const [lenders, setLenders] = useState<any[]>([]);
   const [addBusy, setAddBusy] = useState(false);
+  const [stepFilter, setStepFilter] = useState<number | null>(null);
 
   const inSeq = useCallback((m: any) => m.sequence === 'lender_outreach', []);
 
@@ -69,8 +70,35 @@ export function LenderOutreachPage() {
   const list = useMemo(() => {
     const ms: any[] = (data?.merchants || []).filter(inSeq);
     const t = q.trim().toLowerCase();
-    return ms.filter((m) => m.status !== 'excluded').filter((m) => !t || [m.business, m.contact_name, m.email, m.lender].some((v) => String(v || '').toLowerCase().includes(t)));
-  }, [data, q, inSeq]);
+    let out = ms.filter((m) => m.status !== 'excluded').filter((m) => !t || [m.business, m.contact_name, m.email, m.lender].some((v) => String(v || '').toLowerCase().includes(t)));
+    if (stepFilter !== null) {
+      if (stepFilter === 0) out = out.filter((m) => (m.current_step ?? 0) === 0);
+      else out = out.filter((m) => m.current_step === stepFilter || m.next_step === stepFilter);
+    }
+    return out;
+  }, [data, q, inSeq, stepFilter]);
+
+  const stepCounts = useMemo(() => {
+    const ms: any[] = (data?.merchants || []).filter(inSeq).filter((m: any) => m.status !== 'excluded');
+    const counts: Record<number, { waiting: number; active: number; sent: number; replied: number }> = {};
+    for (const t of TEMPLATES) counts[t.step] = { waiting: 0, active: 0, sent: 0, replied: 0 };
+    counts[0] = { waiting: 0, active: 0, sent: 0, replied: 0 };
+    for (const m of ms) {
+      const cs = m.current_step ?? 0;
+      const ns = m.next_step ?? null;
+      if (['completed', 'stopped', 'opted_out', 'no_response'].includes(m.status)) {
+        if (counts[cs]) counts[cs].sent++;
+      } else if (m.last_reply_at) {
+        if (counts[cs]) counts[cs].replied++;
+      } else if (cs > 0) {
+        if (ns && counts[ns]) counts[ns].active++;
+        else if (counts[cs]) counts[cs].sent++;
+      } else {
+        counts[0].waiting++;
+      }
+    }
+    return counts;
+  }, [data, inSeq]);
 
   const ids = [...sel];
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -157,6 +185,33 @@ export function LenderOutreachPage() {
           </div>
         </div>
 
+        {/* Workflow Pipeline */}
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Workflow</h3>
+            {stepFilter !== null && <button className="btn sm ghost" onClick={() => setStepFilter(null)} style={{ fontSize: 12 }}>Show all</button>}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 0, overflowX: 'auto', padding: '4px 0' }}>
+            <div onClick={() => setStepFilter(stepFilter === 0 ? null : 0)} style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 80, padding: '8px 6px', borderRadius: 8, border: stepFilter === 0 ? '2px solid var(--acc)' : '2px solid transparent', background: stepFilter === 0 ? 'var(--accsoft)' : undefined }}>
+              <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'var(--panel)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 14, border: '2px solid var(--line)' }}>{stepCounts[0]?.waiting ?? 0}</div>
+              <div style={{ fontSize: 11, marginTop: 4, color: 'var(--mute)', fontWeight: 500, textAlign: 'center' }}>Not started</div>
+            </div>
+            {TEMPLATES.map((t, i) => {
+              const c = stepCounts[t.step];
+              const total = (c?.waiting ?? 0) + (c?.active ?? 0) + (c?.sent ?? 0) + (c?.replied ?? 0);
+              const isActive = stepFilter === t.step;
+              return (<div key={t.step} style={{ display: 'flex', alignItems: 'center' }}>
+                <div style={{ width: 24, height: 2, background: 'var(--line)' }} />
+                <div onClick={() => setStepFilter(isActive ? null : t.step)} style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 80, padding: '8px 6px', borderRadius: 8, border: isActive ? '2px solid var(--acc)' : '2px solid transparent', background: isActive ? 'var(--accsoft)' : undefined }}>
+                  <div style={{ width: 36, height: 36, borderRadius: '50%', background: DAY_COLORS[i], color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 14 }}>{total}</div>
+                  <div style={{ fontSize: 11, marginTop: 4, fontWeight: 600, textAlign: 'center' }}>Day {t.day}</div>
+                  {c?.replied ? <div style={{ fontSize: 10, color: 'var(--warn)', fontWeight: 500 }}>{c.replied} replied</div> : null}
+                </div>
+              </div>);
+            })}
+          </div>
+        </div>
+
         {/* Lenders heading + action bar */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Enrolled Lenders</h3>
@@ -180,7 +235,7 @@ export function LenderOutreachPage() {
           <table className="stack" style={{ width: '100%' }}>
             <thead><tr>
               <th style={{ width: 32 }}><input type="checkbox" aria-label="Select all" checked={!!list.length && list.every((m) => sel.has(m.id))} onChange={(e) => setSel(e.target.checked ? new Set(list.map((m) => m.id)) : new Set())} /></th>
-              <th>Lender Name</th><th>Contact / Email</th><th>Phone</th><th>Status</th><th>Next action</th>
+              <th>Lender Name</th><th>Contact / Email</th><th>Phone</th><th>Step</th><th>Status</th><th>Next action</th>
             </tr></thead>
             <tbody>
               {pager(pg, list).items.map((m) => (
@@ -189,6 +244,7 @@ export function LenderOutreachPage() {
                   <td className="t1">{m.business}</td>
                   <td><div>{m.contact_name || '—'}</div><div className="t2">{m.email}</div></td>
                   <td className="t2">{m.phone || '—'}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{m.current_step ? <span className="mute" style={{ fontSize: 12 }}>{m.sent} of 5</span> : <span className="mute" style={{ fontSize: 12 }}>—</span>}</td>
                   <td><Badge s={m.status} /></td>
                   <td style={{ maxWidth: 360 }}><span className="t2">{m.next_action || (m.status === 'not_started' ? 'Generate the emails' : '')}</span></td>
                 </tr>

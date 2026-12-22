@@ -37,8 +37,11 @@ export async function GET() {
       const sent = list.filter((e) => e.status === 'sent');
       const next = list.find((e) => e.status === 'approved');
       const d = m.deal_id ? dealOf.get(m.deal_id) : null;
+      const lastSentStep = sent.length ? sent[sent.length - 1].step : 0;
+      const nextStep = next?.step ?? (list.find((e: any) => e.status === 'draft')?.step ?? null);
       return { ...m, deal_code: d?.code || null, deal_stage: d?.stage || null, emails: list.length, sent: sent.length, approved: list.filter((e) => e.status === 'approved').length,
-        day: sent.length ? sent[sent.length - 1].day : 0, next_send: next?.scheduled_for || null, last_sent: sent.length ? sent[sent.length - 1].sent_at : null };
+        day: sent.length ? sent[sent.length - 1].day : 0, next_send: next?.scheduled_for || null, last_sent: sent.length ? sent[sent.length - 1].sent_at : null,
+        current_step: lastSentStep, next_step: nextStep };
     });
     const statsOf = (merchants: any[]) => { const live = merchants.filter((m) => m.status !== 'excluded'); return {
       eligible: live.length, active: merchants.filter((m) => m.status === 'active').length,

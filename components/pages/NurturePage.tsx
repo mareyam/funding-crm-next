@@ -8,6 +8,41 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHead } from '@/components/crm/ui';
 
+type Step = { step: number; day: number; purpose: string };
+const OFFER_STEPS: Step[] = [
+  { step: 1, day: 1, purpose: 'Remind them about their previous funding offer' },
+  { step: 2, day: 3, purpose: 'Ask if they are still interested' },
+  { step: 3, day: 5, purpose: 'Reconnect and discuss their funding opportunity' },
+  { step: 4, day: 7, purpose: 'Ask if anything prevented them from moving forward' },
+  { step: 5, day: 10, purpose: 'Offer help reviewing their options' },
+  { step: 6, day: 14, purpose: 'Final friendly follow-up' },
+];
+const STMT_STEPS: Step[] = [
+  { step: 1, day: 1, purpose: 'Check in and ask for their latest business bank statements' },
+  { step: 2, day: 4, purpose: 'Short reminder: which statements and how to send them' },
+  { step: 3, day: 8, purpose: 'Why fresh statements help: options can change month to month' },
+  { step: 4, day: 11, purpose: 'Offer help: reply with a question or a good time to talk' },
+  { step: 5, day: 15, purpose: 'Make it easy: just reply with the PDFs attached' },
+  { step: 6, day: 18, purpose: 'A different, gentle angle' },
+  { step: 7, day: 22, purpose: 'Ask if later is better timing' },
+  { step: 8, day: 25, purpose: 'Last friendly note: the door stays open' },
+];
+const RENEW_STEPS: Step[] = [
+  { step: 1, day: 1, purpose: 'Check in: they may qualify for a renewal or more working capital' },
+  { step: 2, day: 3, purpose: 'What we need: latest 3-4 months of bank statements' },
+  { step: 3, day: 6, purpose: 'Ask about their plans: growth, inventory, slow season' },
+  { step: 4, day: 10, purpose: 'Offer a quick call at a time that suits them' },
+  { step: 5, day: 14, purpose: 'Last friendly note: the door stays open' },
+];
+const STAGE_STEPS: Record<string, Step[]> = {
+  stage_docs: Array.from({ length: 7 }, (_, i) => ({ step: i + 1, day: i + 1, purpose: ['Request missing documents', 'Reminder: which documents and how to send', 'Why we need these documents', 'Just reply with the PDFs', 'Can I help with the documents?', 'Anything in the way?', 'Last reminder'][i] })),
+  stage_ona: Array.from({ length: 7 }, (_, i) => ({ step: i + 1, day: i + 1, purpose: ['Following up on your offer', 'What would make it work?', 'Other options for you', 'Quick call?', 'Is later better?', 'Any questions?', 'The door stays open'][i] })),
+  stage_review: [{ step: 1, day: 1, purpose: 'Your file is being reviewed' }],
+  stage_accepted: [{ step: 1, day: 1, purpose: 'Congratulations: get ready for the agreement' }],
+  stage_funded: [{ step: 1, day: 1, purpose: 'Congratulations on your funding' }, { step: 2, day: 7, purpose: 'One-week check-in' }, { step: 3, day: 30, purpose: '30-day check-in' }, { step: 4, day: 60, purpose: '60-day check-in' }, { step: 5, day: 90, purpose: '90-day check-in: future needs' }],
+};
+const PIPE_COLORS = ['var(--acc)', 'var(--good)', '#6366f1', '#f59e0b', '#ec4899', '#14b8a6', '#8b5cf6', '#f97316'];
+
 const FILTERS: [string, string, (m: any) => boolean][] = [
   ['all', 'All', (m) => m.status !== 'excluded'],
   ['not_started', 'Not Started', (m) => m.status === 'not_started'],
@@ -60,6 +95,10 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
   }, []);
   useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [load]);
 
+  const [stepFilter, setStepFilter] = useState<number | null>(null);
+  const [tplOpen, setTplOpen] = useState<number | null>(null);
+  const steps: Step[] = ST ? STMT_STEPS : RN ? RENEW_STEPS : SG ? (grp ? STAGE_STEPS[grp] || [] : []) : OFFER_STEPS;
+
   const run = async (label: string, fn: () => Promise<string | void>) => {
     setBusy(label); setMsg('');
     try { const m = await fn(); if (m) setMsg(m); await load(); } catch (e) { setMsg((e as Error).message); } finally { setBusy(''); }
@@ -68,8 +107,13 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
     const ms: any[] = (data?.merchants || []).filter(inSeq);
     const flt = FILTERS.find((x) => x[0] === f)![2];
     const t = q.trim().toLowerCase();
-    return ms.filter(flt).filter((m) => !t || [m.business, m.contact_name, m.email, m.lender].some((v) => String(v || '').toLowerCase().includes(t)));
-  }, [data, f, q, inSeq]);
+    let out = ms.filter(flt).filter((m) => !t || [m.business, m.contact_name, m.email, m.lender].some((v) => String(v || '').toLowerCase().includes(t)));
+    if (stepFilter !== null) {
+      if (stepFilter === 0) out = out.filter((m) => (m.current_step ?? 0) === 0 && m.status !== 'excluded');
+      else out = out.filter((m) => (m.current_step === stepFilter || m.next_step === stepFilter));
+    }
+    return out;
+  }, [data, f, q, inSeq, stepFilter]);
   const ids = [...sel];
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -91,6 +135,28 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
   const seqCount = (k: string) => (data?.merchants || []).filter((m: any) => m.sequence === k && !['excluded', 'completed', 'stopped'].includes(m.status)).length;
   const segCount = (g: string) => (data?.merchants || []).filter((m: any) => m.sequence === 'statements' && m.segment === g && m.status !== 'excluded').length;
   const B = (label: string, onClick: () => void, pri = false) => <button className={'btn sm' + (pri ? ' pri' : '')} disabled={!!busy || !sel.size} onClick={onClick}>{label}</button>;
+
+  const stepCounts = useMemo(() => {
+    const ms: any[] = (data?.merchants || []).filter(inSeq).filter((m: any) => m.status !== 'excluded');
+    const counts: Record<number, { waiting: number; active: number; sent: number; replied: number }> = {};
+    for (const st of steps) counts[st.step] = { waiting: 0, active: 0, sent: 0, replied: 0 };
+    counts[0] = { waiting: 0, active: 0, sent: 0, replied: 0 };
+    for (const m of ms) {
+      const cs = m.current_step ?? 0;
+      const ns = m.next_step ?? null;
+      if (['completed', 'stopped', 'opted_out', 'no_response'].includes(m.status)) {
+        if (counts[cs]) counts[cs].sent++;
+      } else if (m.last_reply_at) {
+        if (counts[cs]) counts[cs].replied++;
+      } else if (cs > 0) {
+        if (ns && counts[ns]) counts[ns].active++;
+        else if (counts[cs]) counts[cs].sent++;
+      } else {
+        counts[0].waiting++;
+      }
+    }
+    return counts;
+  }, [data, inSeq, steps]);
 
   return (
     <main className="view" style={{ maxWidth: 'none' }}>
@@ -124,6 +190,67 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
             .map(([a, b, c]) => <div key={a} className="card" style={{ padding: '10px 14px', margin: 0 }}><div className="mute" style={{ fontSize: 12 }}>{a}</div><b style={{ fontSize: 24, color: c || undefined }}>{b ?? 0}</b></div>)}
         </div>
 
+
+        {/* Email Templates */}
+        {steps.length > 0 && (
+          <div style={{ marginBottom: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Email Templates</h3>
+              <span className="mute" style={{ fontSize: 13 }}>{steps.length} email{steps.length === 1 ? '' : 's'} · {SG && grp ? (STAGE_STEPS[grp]?.[0]?.day === 1 && STAGE_STEPS[grp]?.length > 1 && STAGE_STEPS[grp]?.[1]?.day === 2 ? 'daily, weekdays' : '') : ST ? '4 weeks' : `${steps[steps.length - 1].day} days`}</span>
+            </div>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {steps.map((st, i) => (
+                <div key={st.step} className="card" style={{ margin: 0, padding: 0, overflow: 'hidden', borderColor: tplOpen === st.step ? 'var(--acc)' : undefined }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', cursor: 'pointer' }}
+                    onClick={() => setTplOpen(tplOpen === st.step ? null : st.step)}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 7, background: PIPE_COLORS[i % PIPE_COLORS.length], color: '#fff', fontWeight: 700, fontSize: 12, flexShrink: 0 }}>D{st.day}</span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>{SG ? `Email ${st.step}` : `Day ${st.day}`} — {st.purpose}</div>
+                    </div>
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ flexShrink: 0, opacity: .4, transform: tplOpen === st.step ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}><path d="M4 6l4 4 4-4" /></svg>
+                  </div>
+                  {tplOpen === st.step && (
+                    <div style={{ padding: '0 14px 12px', borderTop: '1px solid var(--line)' }}>
+                      <div className="mute" style={{ fontSize: 13, padding: '10px 0 0', lineHeight: 1.5 }}>
+                        Emails are written by AI for each merchant individually. The purpose above guides what the AI writes. Open a merchant to see and edit their actual emails.
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Workflow Pipeline */}
+        {steps.length > 1 && (
+          <div style={{ marginBottom: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Workflow</h3>
+              {stepFilter !== null && <button className="btn sm ghost" onClick={() => setStepFilter(null)} style={{ fontSize: 12 }}>Show all</button>}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 0, overflowX: 'auto', padding: '4px 0' }}>
+              {/* Not started node */}
+              <div onClick={() => setStepFilter(stepFilter === 0 ? null : 0)} style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 80, padding: '8px 6px', borderRadius: 8, border: stepFilter === 0 ? '2px solid var(--acc)' : '2px solid transparent', background: stepFilter === 0 ? 'var(--accsoft)' : undefined }}>
+                <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'var(--panel)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 14, border: '2px solid var(--line)' }}>{stepCounts[0]?.waiting ?? 0}</div>
+                <div style={{ fontSize: 11, marginTop: 4, color: 'var(--mute)', fontWeight: 500, textAlign: 'center' }}>Not started</div>
+              </div>
+              {steps.map((st, i) => {
+                const c = stepCounts[st.step];
+                const total = (c?.waiting ?? 0) + (c?.active ?? 0) + (c?.sent ?? 0) + (c?.replied ?? 0);
+                const isActive = stepFilter === st.step;
+                return (<div key={st.step} style={{ display: 'flex', alignItems: 'center' }}>
+                  <div style={{ width: 24, height: 2, background: 'var(--line)' }} />
+                  <div onClick={() => setStepFilter(isActive ? null : st.step)} style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 80, padding: '8px 6px', borderRadius: 8, border: isActive ? '2px solid var(--acc)' : '2px solid transparent', background: isActive ? 'var(--accsoft)' : undefined }}>
+                    <div style={{ width: 36, height: 36, borderRadius: '50%', background: PIPE_COLORS[i % PIPE_COLORS.length], color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 14 }}>{total}</div>
+                    <div style={{ fontSize: 11, marginTop: 4, fontWeight: 600, textAlign: 'center' }}>{SG ? `E${st.step}` : `D${st.day}`}</div>
+                    {c?.replied ? <div style={{ fontSize: 10, color: 'var(--warn)', fontWeight: 500 }}>{c.replied} replied</div> : null}
+                  </div>
+                </div>);
+              })}
+            </div>
+          </div>
+        )}
 
         {SG ? <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
           <button className={'btn sm' + (!grp ? ' pri' : '')} onClick={() => setGrp('')}>All</button>
@@ -162,7 +289,7 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
           <table className="stack" style={{ width: '100%' }}>
             <thead><tr>
               <th><input type="checkbox" aria-label="Select all" checked={!!list.length && list.every((m) => sel.has(m.id))} onChange={(e) => setSel(e.target.checked ? new Set(list.map((m) => m.id)) : new Set())} /></th>
-              <th>Business</th><th>Contact / Email</th>{ST || SG ? <><th>{SG ? 'Sequence' : 'Group'}</th><th>From</th></> : <><th>{RN ? 'Lender' : 'Previous lender'}</th><th className="num">{RN ? 'Funded' : 'Previous offer'}</th></>}<th>Deal ID</th><th>Status</th><th>Next action</th>
+              <th>Business</th><th>Contact / Email</th>{ST || SG ? <><th>{SG ? 'Sequence' : 'Group'}</th><th>From</th></> : <><th>{RN ? 'Lender' : 'Previous lender'}</th><th className="num">{RN ? 'Funded' : 'Previous offer'}</th></>}<th>Deal ID</th><th>Step</th><th>Status</th><th>Next action</th>
             </tr></thead>
             <tbody>
               {pager(pg, list).items.map((m) => (
@@ -173,6 +300,7 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
                   {ST || SG ? <><td><span className="badge">{m.segment}</span></td><td className="t2">{m.extra?.from || '—'}</td></> : <><td>{m.lender || '—'}</td>
                   <td className="num">{money(m.offer_amount)}</td></>}
                   <td style={{ whiteSpace: 'nowrap' }}>{m.deal_code ? <Link href={`/deals/${m.deal_code}`} onClick={(e) => e.stopPropagation()}>{m.deal_code}</Link> : <span className="mute">—</span>}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{m.current_step ? <span className="mute" style={{ fontSize: 12 }}>{m.sent} of {m.emails || nEmails}</span> : <span className="mute" style={{ fontSize: 12 }}>—</span>}</td>
                   <td><Badge s={m.status} /></td>
                   <td style={{ minWidth: 260, maxWidth: 420 }}><span className="t2">{m.next_action || (m.status === 'not_started' ? 'Generate the emails' : m.excluded_reason || '')}</span></td>
                 </tr>
