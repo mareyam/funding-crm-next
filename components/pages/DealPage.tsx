@@ -424,6 +424,8 @@ export function DealPage({ id }: { id: string }) {
   }
 
   if (tab === 'activity') {
+    // same rule as the database: without this, a note looked saved and was gone after a reload
+    const canEdit = owner || d.owner === session?.memberId || d.owner === S.settings.user;
     const sorted = [...d.act].sort((a: any, b: any) => {
       const ap = a.pinned_by ? 1 : 0, bp = b.pinned_by ? 1 : 0;
       if (ap !== bp) return bp - ap;
@@ -432,12 +434,12 @@ export function DealPage({ id }: { id: string }) {
     });
     body = (
       <div className="card">
-        <form id="noteform" data-id={d.id} className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
+        {canEdit ? <form id="noteform" data-id={d.id} className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
           <select name="type" className="inp" aria-label="Type" defaultValue="Note"><Options items={['Note', 'Call', 'Email', 'SMS', 'Meeting']} /></select>
           <input name="text" className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="What happened?" aria-label="Activity" required />
           <button className="btn pri">Log</button>
-        </form>
-        <div className="tl">{pager(pgA, sorted).items.map((a: any, i: number) => <ActRow key={a.dbId || `${a.t}-${i}`} crm={crm} a={a} onAction={actAction} canEdit={owner || d.owner === session?.memberId || d.owner === S.settings.user} canDelete={owner} />)}</div>
+        </form> : <p className="mut" style={{ margin: '0 0 10px' }}>Only {crm.h.user(d.owner)?.name || 'the deal owner'} (deal owner) or an owner account can log activity on this deal. You can still pin.</p>}
+        <div className="tl">{pager(pgA, sorted).items.map((a: any, i: number) => <ActRow key={a.dbId || `${a.t}-${i}`} crm={crm} a={a} onAction={actAction} canEdit={canEdit} canDelete={owner} />)}</div>
         {pager(pgA, sorted).bar}
       </div>
     );

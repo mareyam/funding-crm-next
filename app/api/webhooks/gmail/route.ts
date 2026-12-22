@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { after } from 'next/server';
 import { adminClient, connectedWorkspaces, gmailJob, markHook } from '@/lib/google/background';
+import { writeFundingBook } from '@/lib/google/fundingBookWrite';
 
 export const maxDuration = 300;
 
@@ -41,4 +42,6 @@ async function runOnce(sb: any, ws: string) {
     if (!(after2?.config as any)?.again) break;
   }
   await sb.from('integrations').upsert({ workspace_id: ws, key: 'gmail_push', connected: true, config: { running_until: null, again: false, last_run: new Date().toISOString() } }, { onConflict: 'workspace_id,key' });
+  // new FUNDED entries in the submission tab reach the Funding Book within about 10 minutes on a busy day (hourly otherwise)
+  try { await writeFundingBook(sb, ws, { minGapMs: 10 * 60_000 }); } catch (e) { console.error('[funding book]', (e as Error).message); }
 }

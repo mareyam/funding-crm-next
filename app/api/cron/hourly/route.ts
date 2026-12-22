@@ -1,6 +1,7 @@
 import { unreadDocsJob } from '@/lib/google/readDocs';
 import { adminClient, connectedWorkspaces, gmailJob, hookFresh, jotformJob, sheetWatchJob, sheetsJob, type HookSource } from '@/lib/google/background';
 import { workspaceToken } from '@/lib/google/server';
+import { writeFundingBook } from '@/lib/google/fundingBookWrite';
 import { tick } from '@/lib/nurture/engine';
 import { dailyBackup } from '@/lib/backup';
 import { stipFollowup } from '@/lib/google/stips';
@@ -30,6 +31,8 @@ export async function GET(req: Request) {
     // a source whose instant alert arrived in the last 15 minutes is skipped; otherwise it is checked here
     const run = async (src: HookSource, f: () => Promise<unknown>) => { const seen = await hookFresh(sb, ws, src).catch(() => null); return seen ? { skipped: `instant alert received ${seen}` } : job(f); };
     [r.sheets, r.gmail, r.jotform] = await Promise.all([run('sheets', () => sheetsJob(sb, ws, until)), run('gmail', () => gmailJob(sb, ws, until)), run('jotform', () => jotformJob(sb, ws, until))]);
+    // every CRM funding and every FUNDED entry in the monthly submission tab has a row in the Funding Book
+    r.fundingBook = await job(() => writeFundingBook(sb, ws));
     // lender document requests: 2-hour reminders; uploads → reply draft in the lender's thread + task closed
     if (Date.now() - t0 < 250_000) { try { const { token } = await workspaceToken(sb, ws); r.stips = await stipFollowup(sb, ws, token); } catch (e) { r.stips = { error: (e as Error).message }; } }
     else r.stips = { waiting: 'next run (out of time)' };

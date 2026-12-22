@@ -1,10 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createClient } from '@/lib/supabase/server';
+import { bookAfter } from '@/lib/google/fundingBookAfter';
+
+export const maxDuration = 120;
 
 // Mark Funded. Runs mark_funded() in the database as the logged-in user: the database checks that
 // this person may mark deals funded (members.can_fund), saves the funding, moves the deal to Funded,
 // locks the stage, adds the Renewals tag for renewals, works out the renewal date and logs who did it.
-// The CRM never writes to Google Sheets: the team updates the sheet by hand.
+// Then the funding is written to the Funding Book (Google Sheet) in the background.
 export async function POST(req: Request) {
   try {
     const sb = await createClient();
@@ -19,6 +22,7 @@ export async function POST(req: Request) {
       p_freq: String(b.freq || ''), p_type: String(b.type || ''), p_rep: b.rep ? String(b.rep).slice(0, 90) : null,
     });
     if (error) return Response.json({ error: error.message }, { status: error.code === '42501' ? 403 : 400 });
+    bookAfter(user.id);
     return Response.json(data);
   } catch (e) { return Response.json({ error: (e as Error).message }, { status: 500 }); }
 }

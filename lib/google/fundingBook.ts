@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { google, workspaceToken } from '@/lib/google/server';
 
-// Funding Book sync (read only: the CRM never writes to Google Sheets).
+// Funding Book → CRM (this file only reads the sheet; CRM → Funding Book is fundingBookWrite.ts).
 // Reads the "Team Funding" tab (DATE, REPS NAME, COMPANY, FUNDED $$, PTS, PSF, LENDER ...) and keeps one CRM
 // funding per row. A funding is matched by business + lender + funded date, so re-syncing never makes copies,
 // and a second lender on the same merchant is added next to the first (e.g. Glamour: Wide Merchant + Bitty).
@@ -83,6 +83,10 @@ export async function fundingBookJob(sb: any, ws: string, opts: { dryRun?: boole
       // same deal + lender + amount on another day: probably the same funding with a different date
       const near = (funds || []).find((f: any) => f.deal_id === d.id && f.lender_id === l.id && Math.abs(+f.amount - amount) < 0.01);
       if (near) { review.push({ ...base, why: `CRM has this funding dated ${String(near.funded_at).slice(0, 10)} (Funding Book says ${day}): not changed` }); continue; }
+      // the CRM writes its own fundings to the Book with the submission sheet's lender: a different lender name on the
+      // same deal, amount and days is that same funding, never a second one
+      const twin = (funds || []).find((f: any) => f.deal_id === d.id && Math.abs(+f.amount - amount) < 0.01 && Math.abs(Date.parse(f.funded_at) - Date.parse(nyNoon(day))) < 4 * 864e5);
+      if (twin) { review.push({ ...base, why: `CRM has this funding under ${(lenders || []).find((x: any) => x.id === twin.lender_id)?.name || 'another lender'} (Funding Book says ${lname}): not changed` }); continue; }
       plan.push(p);
       if (!dry) {
         const n = countBy.get(d.id) || 0; let code = n === 0 && !usedCodes.has(d.code) ? d.code : `${d.code}-F${n + 1}`, j = n + 1;

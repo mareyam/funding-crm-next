@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createClient } from '@/lib/supabase/server';
 import { normBiz } from '@/lib/google/fundingBook';
+import { bookAfter } from '@/lib/google/fundingBookAfter';
 
 // Owners only. Adds past fundings (from the SUBMISSION PAGE 2026 sheet, read by hand) so their renewals show in the CRM.
 // For each item: finds the deal by business name, or creates one (stage Funded, source "Submission sheet 2026");
@@ -63,6 +64,7 @@ export async function POST(req: Request) {
         out.push({ ...r, ok: true });
       } catch (e) { out.push({ ...r, ok: false, error: (e as Error).message }); }
     }
+    if (!dry && out.some((r) => r.ok)) bookAfter(user.id);
     return Response.json({ ok: true, dryRun: dry, results: out });
   } catch (e) { return Response.json({ error: (e as Error).message }, { status: 500 }); }
 }
