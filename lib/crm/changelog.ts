@@ -5,6 +5,21 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-23', title: 'New emails create deals; AI answers are never cut off',
+    what: [
+      'A new merchant emailing an application or documents gets a deal straight away, without waiting for Jotform',
+      'Gmail and Jotform match on business name or DBA, and the same merchant from both gives one deal',
+      'Emails to or from a lender never create a deal; they are logged for review',
+      'New deals keep working after January 1 (they were limited to December 2026)',
+      'Document reading can use 32,000 tokens; an answer that is cut off is read again in smaller groups, and nothing half-finished is saved',
+      'Every file is sent to the AI; if one cannot be read, it is listed on the deal and the verdict stays pending',
+      'The old numbers and verdict are kept on the deal when new ones replace them',
+      'Tokens, retries and failures of every AI call are logged in the database (ai_usage)',
+    ],
+    before: 'Gmail only updated existing deals, deals could only start in December 2026, and document answers were limited to 16,000 tokens with no check for cut-offs',
+    commits: ['93e0c7a'],
+  },
+  {
     date: '2026-12-23', title: 'Activity: everyone can edit, pin and delete; soft delete with Deleted panel',
     what: [
       'Everyone on the team can now edit, pin, unpin and delete any activity (not just owners)',
