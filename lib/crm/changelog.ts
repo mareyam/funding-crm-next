@@ -12,7 +12,7 @@ export const CHANGES: Change[] = [
       'On a phone, the pin, edit and delete buttons sit under the text so the text has the full width',
     ],
     before: 'Rows were packed together, pinned rows ran into each other, and Gmail text was one long bold block',
-    commits: ['3e1d41f'],
+    commits: ['3e1d41f', '0f9a0fa'],
   },
   {
     date: '2026-12-23', title: 'Activity tab: dates and pin history',
