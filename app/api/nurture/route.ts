@@ -6,6 +6,7 @@ import { importStatements, SEGMENTS } from '@/lib/nurture/statements';
 import { canDraft } from '@/lib/google/drafts';
 import { enrollRenewals } from '@/lib/crm/renewalSequence';
 import { enrollStages, STAGE_SEQS } from '@/lib/nurture/stages';
+import { enrollNewLenders, LENDER_OUTREACH_KEY, LENDER_OUTREACH_STEPS } from '@/lib/nurture/lenderOutreach';
 
 export const maxDuration = 300;
 
@@ -47,8 +48,9 @@ export async function GET() {
       negative: merchants.filter((m) => m.last_reply_at && NEGATIVE.has(m.reply_category)).length, ready: merchants.filter((m) => m.status === 'ready').length,
     }; };
     const stage = (m: any) => /^stage_/.test(m.sequence);
-    const stats: Record<string, any> = { offer: statsOf(merchants.filter((m) => !['statements', 'renewal'].includes(m.sequence) && !stage(m))), statements: statsOf(merchants.filter((m) => m.sequence === 'statements')),
-      renewal: statsOf(merchants.filter((m) => m.sequence === 'renewal')), stages: statsOf(merchants.filter(stage)) };
+    const stats: Record<string, any> = { offer: statsOf(merchants.filter((m) => !['statements', 'renewal', LENDER_OUTREACH_KEY].includes(m.sequence) && !stage(m))), statements: statsOf(merchants.filter((m) => m.sequence === 'statements')),
+      renewal: statsOf(merchants.filter((m) => m.sequence === 'renewal')), stages: statsOf(merchants.filter(stage)),
+      [LENDER_OUTREACH_KEY]: statsOf(merchants.filter((m) => m.sequence === LENDER_OUTREACH_KEY)) };
     for (const sq of STAGE_SEQS) stats[sq.key] = statsOf(merchants.filter((m) => m.sequence === sq.key));
     const nurtureStages = new Set(STAGE_SEQS.flatMap((s) => s.stages));
     const enrolledDealIds = new Set(merchants.map((m) => m.deal_id).filter(Boolean));
@@ -56,7 +58,9 @@ export async function GET() {
       .filter((d) => nurtureStages.has(d.stage) && !d.contact_email && !enrolledDealIds.has(d.id) && !/^test/i.test(d.business || ''))
       .map((d) => ({ id: d.id, code: d.code, business: d.business, contact_name: d.contact_name, stage: d.stage,
         sequence: STAGE_SEQS.find((s) => s.stages.includes(d.stage))?.name || d.stage }));
-    return Response.json({ sheet: NURTURE_SHEET, segments: SEGMENTS, stageSeqs: STAGE_SEQS.map((x) => ({ key: x.key, name: x.name, steps: x.steps.length, daily: x.daily })), settings: st.data || { send_enabled: false }, stats, merchants, missingEmail });
+    return Response.json({ sheet: NURTURE_SHEET, segments: SEGMENTS, stageSeqs: STAGE_SEQS.map((x) => ({ key: x.key, name: x.name, steps: x.steps.length, daily: x.daily })),
+      lenderOutreach: { key: LENDER_OUTREACH_KEY, steps: LENDER_OUTREACH_STEPS.length },
+      settings: st.data || { send_enabled: false }, stats, merchants, missingEmail });
   } catch (e) { return fail(e); }
 }
 
@@ -70,6 +74,7 @@ export async function POST(req: Request) {
     switch (body.action) {
       case 'import': if (body.sequence === 'stages') return Response.json(await enrollStages(sb, ws, { dryRun: !!body.dryRun }));
       if (body.sequence === 'renewal') return Response.json(await enrollRenewals(sb, ws, { dryRun: !!body.dryRun }));
+      if (body.sequence === 'lender_outreach') return Response.json(await enrollNewLenders(sb, ws, { dryRun: !!body.dryRun }));
       if (body.sequence === 'statements') {
         const { token } = await accessToken(ctx); const r = await importStatements(sb, ws, token);
         await sb.from('nurture_settings').upsert({ workspace_id: ws, statements_imported_at: new Date().toISOString() }); return Response.json(r);

@@ -5,6 +5,16 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-22', title: 'New Lender Outreach nurture sequence + Praxis lenders removed',
+    what: [
+      'New nurture automation: "New Lender Outreach" — 5 emails over 21 days to lenders with no submissions, introducing Allstate Fund Pros and building the relationship',
+      'Lenders with no email, already submitted to, or already in a sequence are skipped',
+      'Emails: introduction, what we bring, ask for preferences, offer to send a file, keep the door open',
+      'Deleted all 48 Praxis lenders from the database per user request',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-22', title: 'Clickable items across the CRM + nurture alert fix',
     what: [
       'Nurture missing-email alert: fixed color scheme for dark mode (uses .alert.warn), each deal row is now a clickable link to its deal page, test deals filtered out',

@@ -14,6 +14,7 @@ const ITEMS = [
   { href: '/nurture/stages?grp=stage_accepted', seq: 'stage_accepted', title: 'Offer Accepted (1 email)', sub: 'Congratulations + get ready for the agreement' },
   { href: '/nurture/stages?grp=stage_funded', seq: 'stage_funded', title: 'Funded (90 days)', sub: '5 emails · days 1, 7, 30, 60, 90 · added by themselves · nothing sent before Approve' },
   { href: '/nurture/renewal', seq: 'renewal', title: 'Renewal follow-up (14 days)', sub: 'Funded merchants at their renewal date (50% of the term) · 5 emails · added by themselves' },
+  { href: '/nurture/lender-outreach', seq: 'lender_outreach', title: 'New Lender Outreach (21 days)', sub: 'Lenders you have never submitted to · 5 emails · days 1, 3, 7, 14, 21 · nothing sent before Approve' },
 ];
 
 export function NurtureOverview() {

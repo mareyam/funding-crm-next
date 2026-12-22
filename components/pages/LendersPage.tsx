@@ -12,7 +12,7 @@ import * as C from '@/lib/crm/calc';
 type Tab = 'directory' | 'compare' | 'performance' | 'changes';
 const CHIPS: [string, string][] = [['all', 'All'], ['1', 'Stage 1'], ['2', 'Stage 2'], ['3', 'Stage 3'], ['4', 'Stage 4'], ['5', 'Stage 5'], ['6', 'Stage 6'], ['none', 'No stage'], ['inactive', 'Inactive']];
 // Lender groups: a separate filter row, combined with the stage chips above
-const GROUPS: [string, string][] = [['all', 'All lenders'], ['crm', 'CRM lenders'], ['b2', 'B2 lenders'], ['praxis', 'Praxis Lenders']];
+const GROUPS: [string, string][] = [['all', 'All lenders'], ['crm', 'CRM lenders'], ['b2', 'B2 lenders']];
 const fdate = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
 export function LendersPage() {
@@ -41,7 +41,7 @@ export function LendersPage() {
   if (tab === 'directory') {
     const inStage = (l: any, st: string) => st === 'all' ? true : st === 'inactive' ? l.active === false : st === 'none' ? (l.active !== false && !l.stage) : (l.active !== false && String(l.stage) === st);
     // CRM lenders = in neither group, plus group lenders that are also active in the CRM
-    const inGroup = (l: any, g: string) => g === 'all' ? true : g === 'crm' ? (!l.b2 && !l.praxis) || l.active !== false : l[g] === true;
+    const inGroup = (l: any, g: string) => g === 'all' ? true : g === 'crm' ? !l.b2 || l.active !== false : l[g] === true;
     const ql = q.toLowerCase();
     const rows = S.lenders.filter((l: any) => inGroup(l, lenGroup) && inStage(l, lenStage) && (!ql || (l.name + ' ' + (l.contact || '') + ' ' + (l.email || '')).toLowerCase().includes(ql)))
       .sort((a: any, b: any) => (+(a.active === false) - +(b.active === false)) || C.lstg(a) - C.lstg(b) || a.name.localeCompare(b.name));
@@ -66,7 +66,7 @@ export function LendersPage() {
                 return (
                   <tr key={l.id} className="lk" data-act="edit-lender" data-id={l.id} title={'Open ' + l.name} style={l.active === false ? { opacity: 0.6 } : undefined}>
                     <td><div className="t1">{l.name}</div><div className="t2">{[l.contact, l.email || (l.portal ? 'Portal' : '')].filter(Boolean).join(' · ')}{l.inactiveWhy && l.active === false ? ' · ' + l.inactiveWhy : ''}</div></td>
-                    <td>{l.b2 || l.praxis ? <>{l.b2 ? <span className="badge" style={{ margin: 1 }} title={l.b2Name && l.b2Name !== l.name ? 'In B2 as ' + l.b2Name : 'In the B2 system'}>B2</span> : null}{l.praxis ? <span className="badge" style={{ margin: 1 }} title="Praxis Lenders">Praxis</span> : null}</> : <span className="mute">—</span>}</td>
+                    <td>{l.b2 ? <span className="badge" style={{ margin: 1 }} title={l.b2Name && l.b2Name !== l.name ? 'In B2 as ' + l.b2Name : 'In the B2 system'}>B2</span> : <span className="mute">—</span>}</td>
                     <td>{l.stage ? <span className="badge">Stage {l.stage}</span> : <span className="mute">None</span>}</td>
                     <td>{l.products.length ? l.products.map((p: string) => <span key={p} className="badge" style={{ margin: 1 }}>{p}</span>) : <span className="mute">None</span>}</td>
                     <td className="num">{l.minRev ? C.short(l.minRev) : 'none'}</td>

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { Crm } from '@/lib/crm/store';
 import * as C from '@/lib/crm/calc';
 
-type Filter = 'all' | 'b2' | 'praxis' | 'sheet';
+type Filter = 'all' | 'b2' | 'sheet';
 
 export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
   const [filter, setFilter] = useState<Filter>('all');
@@ -15,21 +15,17 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
 
   const m = filter === 'all' ? allM
     : filter === 'b2' ? allM.filter((x) => x.l.b2)
-    : filter === 'praxis' ? allM.filter((x) => x.l.praxis)
     : allM;
 
   const filteredGroups = filter === 'all' ? groups
     : filter === 'b2' ? groups.filter((g) => g.key === 'b2')
-    : filter === 'praxis' ? groups.filter((g) => g.key === 'praxis')
     : [];
 
   const el = m.filter((x) => x.f.ok && !sent.has(x.l.id));
   const s1 = el.filter((x) => x.l.stage === 1).length;
 
   const b2Count = allM.filter((x) => x.l.b2).length;
-  const praxisCount = allM.filter((x) => x.l.praxis).length;
   const b2GroupCount = groups.find((g) => g.key === 'b2')?.m.length || 0;
-  const praxisGroupCount = groups.find((g) => g.key === 'praxis')?.m.length || 0;
 
   return (
     <>
@@ -40,7 +36,6 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
       <div className="row" style={{ gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
         <button className={'btn sm' + (filter === 'all' ? ' pri' : '')} onClick={() => setFilter('all')}>All ({allM.length})</button>
         <button className={'btn sm' + (filter === 'b2' ? ' pri' : '')} onClick={() => setFilter('b2')}>B2 ({b2Count + b2GroupCount})</button>
-        <button className={'btn sm' + (filter === 'praxis' ? ' pri' : '')} onClick={() => setFilter('praxis')}>Praxis ({praxisCount + praxisGroupCount})</button>
         <button className={'btn sm' + (filter === 'sheet' ? ' pri' : '')} onClick={() => setFilter('sheet')}>Lender Match Sheet ({allM.length})</button>
       </div>
 
@@ -77,7 +72,7 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
               <tbody>
                 {g.m.map(({ l, f }) => (
                   <tr key={g.key + l.id} style={l.active === false ? { opacity: 0.75 } : undefined}>
-                    <td><div className="t1">{l.name}</div><div className="t2">{[g.key === 'b2' && l.b2Name && l.b2Name !== l.name ? 'B2: ' + l.b2Name : '', g.key === 'b2' ? l.b2Tier || '' : l.praxisGroup || ''].filter(Boolean).join(' · ')}</div></td>
+                    <td><div className="t1">{l.name}</div><div className="t2">{[l.b2Name && l.b2Name !== l.name ? 'B2: ' + l.b2Name : '', l.b2Tier || ''].filter(Boolean).join(' · ')}</div></td>
                     <td className="num"><span className="score" style={{ color: f.ok ? 'var(--good)' : f.score >= 75 ? 'var(--warn)' : 'var(--bad)' }}>{f.score}%</span></td>
                     <td>{f.checks.map(([ok, t], i) => <span key={i} className={'chk ' + (ok ? 'y' : 'n')}>{ok ? '✓' : '✕'} {t}</span>)}</td>
                     <td>{l.active !== false ? <span className="badge b-acc">Active in CRM</span> : <span className="mute">{g.badge} only</span>}</td>
