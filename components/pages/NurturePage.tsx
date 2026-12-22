@@ -7,6 +7,7 @@ import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHead } from '@/components/crm/ui';
+import { WorkflowBuilder } from '@/components/crm/WorkflowBuilder';
 
 type Step = { step: number; day: number; purpose: string };
 const OFFER_STEPS: Step[] = [
@@ -232,123 +233,25 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
               ))}
             </div>
 
-            {/* Builder tab */}
+            {/* Builder tab — React Flow */}
             {wfTab === 'builder' && (
-              <div style={{ padding: 20 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px 0' }}>
                   <span className="mute" style={{ fontSize: 13 }}>{steps.length} step{steps.length === 1 ? '' : 's'} · {SG && grp ? (STAGE_STEPS[grp]?.[0]?.day === 1 && STAGE_STEPS[grp]?.length > 1 && STAGE_STEPS[grp]?.[1]?.day === 2 ? 'daily, weekdays' : '') : ST ? '4 weeks' : `${steps[steps.length - 1].day} days`} · Drip mode</span>
                   {stepFilter !== null && <button className="btn sm ghost" onClick={() => setStepFilter(null)} style={{ fontSize: 12 }}>Show all</button>}
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0 }}>
-                  {/* Trigger node */}
-                  <div onClick={() => setStepFilter(stepFilter === 0 ? null : 0)}
-                    style={{ cursor: 'pointer', width: '100%', maxWidth: 440, padding: '12px 16px', borderRadius: 10, border: stepFilter === 0 ? '2px solid var(--acc)' : '2px solid var(--line)', background: stepFilter === 0 ? 'var(--accsoft)' : 'var(--panel)', display: 'flex', alignItems: 'center', gap: 12, transition: 'all .15s' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: 8, background: '#6366f1', color: '#fff', fontSize: 16, flexShrink: 0 }}>⚡</span>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>Add Trigger</div>
-                      <div className="mute" style={{ fontSize: 12 }}>Merchant enrolled into sequence</div>
-                    </div>
-                    <span style={{ background: 'var(--line)', borderRadius: 10, padding: '2px 10px', fontSize: 12, fontWeight: 600 }}>{stepCounts[0]?.waiting ?? 0} people</span>
-                  </div>
-
-                  {steps.map((st, i) => {
-                    const c = stepCounts[st.step];
-                    const total = (c?.waiting ?? 0) + (c?.active ?? 0) + (c?.sent ?? 0) + (c?.replied ?? 0);
-                    const isActive = stepFilter === st.step;
-                    const isOpen = tplOpen === st.step;
-                    const waitDays = i > 0 ? st.day - steps[i - 1].day : st.day > 1 ? st.day - 1 : 0;
-                    const leads = leadsPerStep[st.step] || [];
-                    return (<div key={st.step} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
-                      {/* Connector line */}
-                      <div style={{ width: 2, height: 12, background: 'var(--line)' }} />
-
-                      {/* Wait node */}
-                      {waitDays > 0 && (<>
-                        <div style={{ width: '100%', maxWidth: 440, padding: '8px 16px', borderRadius: 8, border: '2px dashed var(--line)', background: 'var(--panel)', display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 6, background: '#f59e0b', color: '#fff', fontSize: 13, flexShrink: 0 }}>⏰</span>
-                          <span style={{ fontWeight: 600, fontSize: 13 }}>Wait {waitDays} day{waitDays === 1 ? '' : 's'}</span>
-                          <span className="mute" style={{ fontSize: 12 }}>· Drip</span>
-                        </div>
-                        <div style={{ width: 2, height: 8, background: 'var(--line)' }} />
-                      </>)}
-
-                      {/* People count badge on connector */}
-                      {total > 0 && (<>
-                        <div style={{ background: PIPE_COLORS[i % PIPE_COLORS.length], color: '#fff', fontSize: 11, fontWeight: 700, borderRadius: 10, padding: '1px 10px', lineHeight: '18px', minWidth: 28, textAlign: 'center' }}>{total} {total === 1 ? 'person' : 'people'}</div>
-                        <div style={{ width: 2, height: 6, background: 'var(--line)' }} />
-                      </>)}
-
-                      {/* Arrow */}
-                      <div style={{ width: 0, height: 0, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderTop: '6px solid var(--line)' }} />
-
-                      {/* Email step node */}
-                      <div style={{ width: '100%', maxWidth: 440, borderRadius: 10, border: isActive ? '2px solid var(--acc)' : '2px solid var(--line)', background: isActive ? 'var(--accsoft)' : 'var(--bg)', overflow: 'hidden', transition: 'all .15s' }}>
-                        <div onClick={() => { setStepFilter(isActive ? null : st.step); setTplOpen(isOpen ? null : st.step); }}
-                          style={{ cursor: 'pointer', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: 8, background: PIPE_COLORS[i % PIPE_COLORS.length], color: '#fff', fontWeight: 700, fontSize: 13, flexShrink: 0 }}>✉</span>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontWeight: 600, fontSize: 14 }}>Email {st.step} — Day {st.day}</div>
-                            <div className="mute" style={{ fontSize: 12 }}>{st.purpose}</div>
-                          </div>
-                          {c?.replied ? <span style={{ fontSize: 11, background: 'var(--warn)', color: '#fff', borderRadius: 10, padding: '1px 8px', fontWeight: 600, whiteSpace: 'nowrap' }}>{c.replied} replied</span> : null}
-                          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ flexShrink: 0, opacity: .4, transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}><path d="M4 6l4 4 4-4" /></svg>
-                        </div>
-                        {isOpen && (
-                          <div style={{ borderTop: '1px solid var(--line)' }}>
-                            <div style={{ padding: '10px 16px', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-                              <div style={{ background: 'var(--panel)', borderRadius: 6, padding: '6px 10px' }}>
-                                <div className="mute" style={{ fontSize: 11 }}>Waiting</div>
-                                <b style={{ fontSize: 15 }}>{c?.waiting ?? 0}</b>
-                              </div>
-                              <div style={{ background: 'var(--panel)', borderRadius: 6, padding: '6px 10px' }}>
-                                <div className="mute" style={{ fontSize: 11 }}>Active</div>
-                                <b style={{ fontSize: 15 }}>{c?.active ?? 0}</b>
-                              </div>
-                              <div style={{ background: 'var(--panel)', borderRadius: 6, padding: '6px 10px' }}>
-                                <div className="mute" style={{ fontSize: 11 }}>Sent</div>
-                                <b style={{ fontSize: 15 }}>{c?.sent ?? 0}</b>
-                              </div>
-                            </div>
-                            {/* Leads at this step */}
-                            {leads.length > 0 && (
-                              <div style={{ padding: '0 16px 12px' }}>
-                                <div className="mute" style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Leads at this step</div>
-                                <div style={{ display: 'grid', gap: 4, maxHeight: 200, overflowY: 'auto' }}>
-                                  {leads.map((ld: any) => (
-                                    <div key={ld.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: 'var(--panel)', borderRadius: 6, fontSize: 13 }}>
-                                      <div style={{ flex: 1, minWidth: 0 }}>
-                                        <span style={{ fontWeight: 600 }}>{ld.business}</span>
-                                        <span className="mute" style={{ marginLeft: 6 }}>{ld.email}</span>
-                                      </div>
-                                      <Badge s={ld.status} />
-                                      <button className="btn sm ghost" style={{ fontSize: 11, padding: '2px 8px', color: 'var(--bad)' }} onClick={(e) => { e.stopPropagation(); removeFromSeq(ld.id, ld.business); }}>Remove</button>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                            {leads.length === 0 && (
-                              <div style={{ padding: '0 16px 12px' }}>
-                                <div className="mute" style={{ fontSize: 13 }}>No leads at this step right now.</div>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>);
-                  })}
-
-                  {/* END node */}
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <div style={{ width: 2, height: 16, background: 'var(--line)' }} />
-                    <div style={{ width: 0, height: 0, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderTop: '6px solid var(--line)' }} />
-                    <div style={{ width: '100%', maxWidth: 440, padding: '8px 16px', borderRadius: 10, border: '2px solid var(--line)', background: 'var(--panel)', display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'center' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 6, background: 'var(--bad)', color: '#fff', fontSize: 13 }}>✓</span>
-                      <span style={{ fontWeight: 600, fontSize: 14 }}>End Sequence</span>
-                      <span className="mute" style={{ fontSize: 12 }}>· {allInSeq.filter((m: any) => ['completed', 'stopped', 'opted_out', 'no_response'].includes(m.status)).length} completed</span>
-                    </div>
-                  </div>
-                </div>
+                <WorkflowBuilder
+                  steps={steps}
+                  stepCounts={stepCounts}
+                  leadsPerStep={leadsPerStep}
+                  stepFilter={stepFilter}
+                  setStepFilter={setStepFilter}
+                  tplOpen={tplOpen}
+                  setTplOpen={setTplOpen}
+                  onRemoveLead={removeFromSeq}
+                  completedCount={allInSeq.filter((m: any) => ['completed', 'stopped', 'opted_out', 'no_response'].includes(m.status)).length}
+                  isStage={SG}
+                />
               </div>
             )}
 

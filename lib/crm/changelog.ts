@@ -5,6 +5,19 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-23', title: 'React Flow workflow builder (@xyflow/react)',
+    what: [
+      'Rebuilt workflow builder using @xyflow/react library for proper node-based flowchart rendering',
+      'Custom node types: TriggerNode, WaitNode, EmailNode, EndNode with SVG bezier edges',
+      'People count badges rendered as edge labels between connected nodes',
+      'Pan, zoom and controls — proper canvas-based workflow view',
+      'Shared WorkflowBuilder component used across all nurture sequences and lender outreach',
+      'Lender outreach: editable email templates rendered inside email nodes via renderTplEditor prop',
+    ],
+    before: 'Inline divs with CSS connector lines simulating a flowchart',
+    commits: [],
+  },
+  {
     date: '2026-12-22', title: 'GHL-style vertical workflow builder on all nurture sequences',
     what: [
       'Replaced horizontal pipeline + template cards with vertical flowchart builder (like GoHighLevel)',
