@@ -5,6 +5,17 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-23', title: 'Activity tab: dates and pin history',
+    what: [
+      'Every activity shows its real date and time, and pins show when they were pinned or unpinned',
+      'Activities are grouped under a heading for each day; pinned ones stay on top',
+      'From and To boxes show only the activity between two dates',
+      'Every pin and unpin is kept with the name and date: click "Pin history" on a row',
+    ],
+    before: 'Rows only said "3d ago", there was no way to look at one day, and only the last pin or unpin was kept',
+    commits: ['21b4d3f'],
+  },
+  {
     date: '2026-12-23', title: 'Every funding is written to the Funding Book automatically',
     what: [
       'Mark a deal funded, or edit a funding: its row is added or corrected in "2026 Team Funding" and "Funded By Source 2026"',
