@@ -19,7 +19,7 @@ export const CHANGES: Change[] = [
       'Lender Outreach: same builder with editable email templates inline in each step node',
       'Applies to all sequences: offer, statements, renewal, stages, lender outreach',
     ],
-    commits: [],
+    commits: ['ad4122e'],
   },
   {
     date: '2026-12-22', title: 'All nurture sequences: email templates + workflow pipeline',
