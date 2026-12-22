@@ -14,7 +14,7 @@ export const CHANGES: Change[] = [
       'Only the deal owner or an owner account can still log new activity (the Log form)',
     ],
     before: 'Only the deal owner could edit, only owner-role could delete, and delete was permanent (gone forever)',
-    commits: [],
+    commits: ['e1330b9'],
   },
   {
     date: '2026-12-23', title: 'Activity tab: proper spacing',
