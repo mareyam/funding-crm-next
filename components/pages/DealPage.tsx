@@ -95,6 +95,14 @@ export function DealPage({ id }: { id: string }) {
     mo.observe(document.head, { childList: true, subtree: true, characterData: true });
     return () => mo.disconnect();
   }, [title]);
+  const actAction = useCallback(async (action: string, code: string, extra?: any) => {
+    if (!crm) return;
+    try {
+      const r = await fetch('/api/deals/activity', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, code, ...extra }) });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); alert(j.error || 'Failed'); return; }
+      crm.render();
+    } catch { alert('Network error.'); }
+  }, [crm]);
   if (!crm) return <Loading />;
   const S = crm.S as any, h = crm.h;
   const d = S.deals.find((x: any) => x.id === id);
@@ -113,14 +121,6 @@ export function DealPage({ id }: { id: string }) {
   const tabs: [string, string, (number | '')?][] = [['overview', 'Overview'], ['underwriting', 'Underwriting'], ['documents', 'Documents', m.length || ''], ['match', 'Lender match'],
     ['submissions', 'Submissions', d.subs.length || ''], ['offers', 'Offers & funding', d.offers.length || ''], ['exchange', 'Exchange', convo?.msgs.length || ''], ['activity', 'Activity', d.act.length], ['history', 'History']];
   const lname = (lid: string) => (S.lenders.find((l: any) => l.id === lid) || { name: 'Unknown lender' }).name;
-
-  const actAction = useCallback(async (action: string, code: string, extra?: any) => {
-    try {
-      const r = await fetch('/api/deals/activity', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, code, ...extra }) });
-      if (!r.ok) { const j = await r.json().catch(() => ({})); alert(j.error || 'Failed'); return; }
-      crm.render();
-    } catch { alert('Network error.'); }
-  }, [crm]);
 
   let body: React.ReactNode = null;
   if (tab === 'overview') {
