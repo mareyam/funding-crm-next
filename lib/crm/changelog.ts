@@ -16,7 +16,7 @@ export const CHANGES: Change[] = [
       'Added pinned_at timestamp for proper sort order',
     ],
     before: 'Pin/edit/delete icons were messy, overlapping text, no proper sort for multiple pins',
-    commits: [],
+    commits: ['c821ef2'],
   },
   {
     date: '2026-12-23', title: 'Pinnable activity items with edit & delete',
