@@ -5,6 +5,23 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-22', title: 'GHL-style vertical workflow builder on all nurture sequences',
+    what: [
+      'Replaced horizontal pipeline + template cards with vertical flowchart builder (like GoHighLevel)',
+      'Four tabs: Builder, Settings, Enrollment History, Execution Logs',
+      'Builder: vertical nodes with connector lines, wait nodes between steps (dashed), drip mode label',
+      'People count badges on connector lines showing how many leads are at each step',
+      'Click any step to expand: shows stats (waiting/active/sent), leads at that step with names, Remove button',
+      'Trigger node at top, End Sequence node at bottom with completed count',
+      'Settings tab: sequence name, steps, duration, drip mode, stop triggers, sending rules, enrollment count',
+      'Enrollment History: table of all enrolled merchants/lenders with status, step, enrolled date, Remove action',
+      'Execution Logs: table of leads that have had emails sent, current step badge, last sent date, click to open',
+      'Lender Outreach: same builder with editable email templates inline in each step node',
+      'Applies to all sequences: offer, statements, renewal, stages, lender outreach',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-22', title: 'All nurture sequences: email templates + workflow pipeline',
     what: [
       'Email Templates section at top of every sequence page — expandable cards showing step, day, and purpose',

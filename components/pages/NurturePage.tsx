@@ -97,6 +97,7 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
 
   const [stepFilter, setStepFilter] = useState<number | null>(null);
   const [tplOpen, setTplOpen] = useState<number | null>(null);
+  const [wfTab, setWfTab] = useState<'builder' | 'settings' | 'history' | 'logs'>('builder');
   const steps: Step[] = ST ? STMT_STEPS : RN ? RENEW_STEPS : SG ? (grp ? STAGE_STEPS[grp] || [] : []) : OFFER_STEPS;
 
   const run = async (label: string, fn: () => Promise<string | void>) => {
@@ -158,6 +159,36 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
     return counts;
   }, [data, inSeq, steps]);
 
+  const leadsPerStep = useMemo(() => {
+    const ms: any[] = (data?.merchants || []).filter(inSeq).filter((m: any) => m.status !== 'excluded');
+    const map: Record<number, any[]> = { 0: [] };
+    for (const st of steps) map[st.step] = [];
+    for (const m of ms) {
+      const cs = m.current_step ?? 0;
+      if (map[cs]) map[cs].push(m);
+      else if (map[0]) map[0].push(m);
+    }
+    return map;
+  }, [data, inSeq, steps]);
+
+  const allInSeq = useMemo(() => (data?.merchants || []).filter(inSeq), [data, inSeq]);
+  const sentEmails = useMemo(() => {
+    const logs: any[] = [];
+    for (const m of allInSeq) {
+      if (m.sent && m.sent > 0) {
+        for (let s = 1; s <= m.sent; s++) {
+          logs.push({ business: m.business, email: m.email, step: s, status: 'sent', id: m.id });
+        }
+      }
+    }
+    return logs;
+  }, [allInSeq]);
+
+  const removeFromSeq = async (mid: string, biz: string) => {
+    if (!confirm(`Remove ${biz} from this sequence? Unsent emails are cancelled.`)) return;
+    await run('Removing…', async () => { await call('stop', { ids: [mid] }); return `${biz} removed from sequence.`; });
+  };
+
   return (
     <main className="view" style={{ maxWidth: 'none' }}>
       <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / {SG ? (stageName || 'Stage emails') : ST ? 'Get bank statements' : RN ? 'Renewal follow-up' : 'Offer follow-up'}</>} title={SG ? (stageName || 'Stage emails (5 automations)') : ST ? 'Get bank statements (4 weeks)' : RN ? 'Renewal follow-up (14 days)' : 'Offer follow-up (14 days)'}
@@ -191,64 +222,223 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
         </div>
 
 
-        {/* Email Templates */}
+        {/* GHL-Style Workflow Builder with Tabs */}
         {steps.length > 0 && (
-          <div style={{ marginBottom: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Email Templates</h3>
-              <span className="mute" style={{ fontSize: 13 }}>{steps.length} email{steps.length === 1 ? '' : 's'} · {SG && grp ? (STAGE_STEPS[grp]?.[0]?.day === 1 && STAGE_STEPS[grp]?.length > 1 && STAGE_STEPS[grp]?.[1]?.day === 2 ? 'daily, weekdays' : '') : ST ? '4 weeks' : `${steps[steps.length - 1].day} days`}</span>
-            </div>
-            <div style={{ display: 'grid', gap: 6 }}>
-              {steps.map((st, i) => (
-                <div key={st.step} className="card" style={{ margin: 0, padding: 0, overflow: 'hidden', borderColor: tplOpen === st.step ? 'var(--acc)' : undefined }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', cursor: 'pointer' }}
-                    onClick={() => setTplOpen(tplOpen === st.step ? null : st.step)}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 7, background: PIPE_COLORS[i % PIPE_COLORS.length], color: '#fff', fontWeight: 700, fontSize: 12, flexShrink: 0 }}>D{st.day}</span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{SG ? `Email ${st.step}` : `Day ${st.day}`} — {st.purpose}</div>
-                    </div>
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ flexShrink: 0, opacity: .4, transform: tplOpen === st.step ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}><path d="M4 6l4 4 4-4" /></svg>
-                  </div>
-                  {tplOpen === st.step && (
-                    <div style={{ padding: '0 14px 12px', borderTop: '1px solid var(--line)' }}>
-                      <div className="mute" style={{ fontSize: 13, padding: '10px 0 0', lineHeight: 1.5 }}>
-                        Emails are written by AI for each merchant individually. The purpose above guides what the AI writes. Open a merchant to see and edit their actual emails.
-                      </div>
-                    </div>
-                  )}
-                </div>
+          <div className="card" style={{ margin: '0 0 16px', padding: 0, overflow: 'hidden' }}>
+            {/* Tab bar */}
+            <div style={{ display: 'flex', borderBottom: '2px solid var(--line)', background: 'var(--panel)' }}>
+              {([['builder', 'Builder'], ['settings', 'Settings'], ['history', 'Enrollment History'], ['logs', 'Execution Logs']] as const).map(([k, label]) => (
+                <button key={k} onClick={() => setWfTab(k)} style={{ padding: '10px 20px', fontSize: 14, fontWeight: wfTab === k ? 700 : 500, border: 'none', borderBottom: wfTab === k ? '2px solid var(--acc)' : '2px solid transparent', marginBottom: -2, background: 'transparent', cursor: 'pointer', color: wfTab === k ? 'var(--acc)' : 'var(--fg)', transition: 'color .15s' }}>{label}</button>
               ))}
             </div>
-          </div>
-        )}
 
-        {/* Workflow Pipeline */}
-        {steps.length > 1 && (
-          <div style={{ marginBottom: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Workflow</h3>
-              {stepFilter !== null && <button className="btn sm ghost" onClick={() => setStepFilter(null)} style={{ fontSize: 12 }}>Show all</button>}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 0, overflowX: 'auto', padding: '4px 0' }}>
-              {/* Not started node */}
-              <div onClick={() => setStepFilter(stepFilter === 0 ? null : 0)} style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 80, padding: '8px 6px', borderRadius: 8, border: stepFilter === 0 ? '2px solid var(--acc)' : '2px solid transparent', background: stepFilter === 0 ? 'var(--accsoft)' : undefined }}>
-                <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'var(--panel)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 14, border: '2px solid var(--line)' }}>{stepCounts[0]?.waiting ?? 0}</div>
-                <div style={{ fontSize: 11, marginTop: 4, color: 'var(--mute)', fontWeight: 500, textAlign: 'center' }}>Not started</div>
-              </div>
-              {steps.map((st, i) => {
-                const c = stepCounts[st.step];
-                const total = (c?.waiting ?? 0) + (c?.active ?? 0) + (c?.sent ?? 0) + (c?.replied ?? 0);
-                const isActive = stepFilter === st.step;
-                return (<div key={st.step} style={{ display: 'flex', alignItems: 'center' }}>
-                  <div style={{ width: 24, height: 2, background: 'var(--line)' }} />
-                  <div onClick={() => setStepFilter(isActive ? null : st.step)} style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 80, padding: '8px 6px', borderRadius: 8, border: isActive ? '2px solid var(--acc)' : '2px solid transparent', background: isActive ? 'var(--accsoft)' : undefined }}>
-                    <div style={{ width: 36, height: 36, borderRadius: '50%', background: PIPE_COLORS[i % PIPE_COLORS.length], color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 14 }}>{total}</div>
-                    <div style={{ fontSize: 11, marginTop: 4, fontWeight: 600, textAlign: 'center' }}>{SG ? `E${st.step}` : `D${st.day}`}</div>
-                    {c?.replied ? <div style={{ fontSize: 10, color: 'var(--warn)', fontWeight: 500 }}>{c.replied} replied</div> : null}
+            {/* Builder tab */}
+            {wfTab === 'builder' && (
+              <div style={{ padding: 20 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+                  <span className="mute" style={{ fontSize: 13 }}>{steps.length} step{steps.length === 1 ? '' : 's'} · {SG && grp ? (STAGE_STEPS[grp]?.[0]?.day === 1 && STAGE_STEPS[grp]?.length > 1 && STAGE_STEPS[grp]?.[1]?.day === 2 ? 'daily, weekdays' : '') : ST ? '4 weeks' : `${steps[steps.length - 1].day} days`} · Drip mode</span>
+                  {stepFilter !== null && <button className="btn sm ghost" onClick={() => setStepFilter(null)} style={{ fontSize: 12 }}>Show all</button>}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0 }}>
+                  {/* Trigger node */}
+                  <div onClick={() => setStepFilter(stepFilter === 0 ? null : 0)}
+                    style={{ cursor: 'pointer', width: '100%', maxWidth: 440, padding: '12px 16px', borderRadius: 10, border: stepFilter === 0 ? '2px solid var(--acc)' : '2px solid var(--line)', background: stepFilter === 0 ? 'var(--accsoft)' : 'var(--panel)', display: 'flex', alignItems: 'center', gap: 12, transition: 'all .15s' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: 8, background: '#6366f1', color: '#fff', fontSize: 16, flexShrink: 0 }}>⚡</span>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 600, fontSize: 14 }}>Add Trigger</div>
+                      <div className="mute" style={{ fontSize: 12 }}>Merchant enrolled into sequence</div>
+                    </div>
+                    <span style={{ background: 'var(--line)', borderRadius: 10, padding: '2px 10px', fontSize: 12, fontWeight: 600 }}>{stepCounts[0]?.waiting ?? 0} people</span>
                   </div>
-                </div>);
-              })}
-            </div>
+
+                  {steps.map((st, i) => {
+                    const c = stepCounts[st.step];
+                    const total = (c?.waiting ?? 0) + (c?.active ?? 0) + (c?.sent ?? 0) + (c?.replied ?? 0);
+                    const isActive = stepFilter === st.step;
+                    const isOpen = tplOpen === st.step;
+                    const waitDays = i > 0 ? st.day - steps[i - 1].day : st.day > 1 ? st.day - 1 : 0;
+                    const leads = leadsPerStep[st.step] || [];
+                    return (<div key={st.step} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
+                      {/* Connector line */}
+                      <div style={{ width: 2, height: 12, background: 'var(--line)' }} />
+
+                      {/* Wait node */}
+                      {waitDays > 0 && (<>
+                        <div style={{ width: '100%', maxWidth: 440, padding: '8px 16px', borderRadius: 8, border: '2px dashed var(--line)', background: 'var(--panel)', display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 6, background: '#f59e0b', color: '#fff', fontSize: 13, flexShrink: 0 }}>⏰</span>
+                          <span style={{ fontWeight: 600, fontSize: 13 }}>Wait {waitDays} day{waitDays === 1 ? '' : 's'}</span>
+                          <span className="mute" style={{ fontSize: 12 }}>· Drip</span>
+                        </div>
+                        <div style={{ width: 2, height: 8, background: 'var(--line)' }} />
+                      </>)}
+
+                      {/* People count badge on connector */}
+                      {total > 0 && (<>
+                        <div style={{ background: PIPE_COLORS[i % PIPE_COLORS.length], color: '#fff', fontSize: 11, fontWeight: 700, borderRadius: 10, padding: '1px 10px', lineHeight: '18px', minWidth: 28, textAlign: 'center' }}>{total} {total === 1 ? 'person' : 'people'}</div>
+                        <div style={{ width: 2, height: 6, background: 'var(--line)' }} />
+                      </>)}
+
+                      {/* Arrow */}
+                      <div style={{ width: 0, height: 0, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderTop: '6px solid var(--line)' }} />
+
+                      {/* Email step node */}
+                      <div style={{ width: '100%', maxWidth: 440, borderRadius: 10, border: isActive ? '2px solid var(--acc)' : '2px solid var(--line)', background: isActive ? 'var(--accsoft)' : 'var(--bg)', overflow: 'hidden', transition: 'all .15s' }}>
+                        <div onClick={() => { setStepFilter(isActive ? null : st.step); setTplOpen(isOpen ? null : st.step); }}
+                          style={{ cursor: 'pointer', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: 8, background: PIPE_COLORS[i % PIPE_COLORS.length], color: '#fff', fontWeight: 700, fontSize: 13, flexShrink: 0 }}>✉</span>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, fontSize: 14 }}>Email {st.step} — Day {st.day}</div>
+                            <div className="mute" style={{ fontSize: 12 }}>{st.purpose}</div>
+                          </div>
+                          {c?.replied ? <span style={{ fontSize: 11, background: 'var(--warn)', color: '#fff', borderRadius: 10, padding: '1px 8px', fontWeight: 600, whiteSpace: 'nowrap' }}>{c.replied} replied</span> : null}
+                          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ flexShrink: 0, opacity: .4, transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}><path d="M4 6l4 4 4-4" /></svg>
+                        </div>
+                        {isOpen && (
+                          <div style={{ borderTop: '1px solid var(--line)' }}>
+                            <div style={{ padding: '10px 16px', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                              <div style={{ background: 'var(--panel)', borderRadius: 6, padding: '6px 10px' }}>
+                                <div className="mute" style={{ fontSize: 11 }}>Waiting</div>
+                                <b style={{ fontSize: 15 }}>{c?.waiting ?? 0}</b>
+                              </div>
+                              <div style={{ background: 'var(--panel)', borderRadius: 6, padding: '6px 10px' }}>
+                                <div className="mute" style={{ fontSize: 11 }}>Active</div>
+                                <b style={{ fontSize: 15 }}>{c?.active ?? 0}</b>
+                              </div>
+                              <div style={{ background: 'var(--panel)', borderRadius: 6, padding: '6px 10px' }}>
+                                <div className="mute" style={{ fontSize: 11 }}>Sent</div>
+                                <b style={{ fontSize: 15 }}>{c?.sent ?? 0}</b>
+                              </div>
+                            </div>
+                            {/* Leads at this step */}
+                            {leads.length > 0 && (
+                              <div style={{ padding: '0 16px 12px' }}>
+                                <div className="mute" style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Leads at this step</div>
+                                <div style={{ display: 'grid', gap: 4, maxHeight: 200, overflowY: 'auto' }}>
+                                  {leads.map((ld: any) => (
+                                    <div key={ld.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: 'var(--panel)', borderRadius: 6, fontSize: 13 }}>
+                                      <div style={{ flex: 1, minWidth: 0 }}>
+                                        <span style={{ fontWeight: 600 }}>{ld.business}</span>
+                                        <span className="mute" style={{ marginLeft: 6 }}>{ld.email}</span>
+                                      </div>
+                                      <Badge s={ld.status} />
+                                      <button className="btn sm ghost" style={{ fontSize: 11, padding: '2px 8px', color: 'var(--bad)' }} onClick={(e) => { e.stopPropagation(); removeFromSeq(ld.id, ld.business); }}>Remove</button>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            {leads.length === 0 && (
+                              <div style={{ padding: '0 16px 12px' }}>
+                                <div className="mute" style={{ fontSize: 13 }}>No leads at this step right now.</div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>);
+                  })}
+
+                  {/* END node */}
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div style={{ width: 2, height: 16, background: 'var(--line)' }} />
+                    <div style={{ width: 0, height: 0, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderTop: '6px solid var(--line)' }} />
+                    <div style={{ width: '100%', maxWidth: 440, padding: '8px 16px', borderRadius: 10, border: '2px solid var(--line)', background: 'var(--panel)', display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'center' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 6, background: 'var(--bad)', color: '#fff', fontSize: 13 }}>✓</span>
+                      <span style={{ fontWeight: 600, fontSize: 14 }}>End Sequence</span>
+                      <span className="mute" style={{ fontSize: 12 }}>· {allInSeq.filter((m: any) => ['completed', 'stopped', 'opted_out', 'no_response'].includes(m.status)).length} completed</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Settings tab */}
+            {wfTab === 'settings' && (
+              <div style={{ padding: 20 }}>
+                <h3 style={{ margin: '0 0 16px', fontSize: 16, fontWeight: 600 }}>Sequence Settings</h3>
+                <div style={{ display: 'grid', gap: 12, maxWidth: 500 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
+                    <span className="mute" style={{ fontSize: 13 }}>Sequence name</span>
+                    <span style={{ fontWeight: 600, fontSize: 14 }}>{SG ? (stageName || 'Stage emails') : ST ? 'Get bank statements' : RN ? 'Renewal follow-up' : 'Offer follow-up'}</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
+                    <span className="mute" style={{ fontSize: 13 }}>Total steps</span>
+                    <span style={{ fontWeight: 600 }}>{steps.length} emails</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
+                    <span className="mute" style={{ fontSize: 13 }}>Duration</span>
+                    <span style={{ fontWeight: 600 }}>{steps.length > 0 ? `${steps[steps.length - 1].day} days` : '—'}</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
+                    <span className="mute" style={{ fontSize: 13 }}>Drip mode</span>
+                    <span style={{ fontWeight: 600 }}>Enabled — emails are spaced over the schedule</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
+                    <span className="mute" style={{ fontSize: 13 }}>Stop triggers</span>
+                    <span style={{ fontSize: 13 }}>Reply received, opt-out, {SG ? 'deal moves to another stage, documents arrive' : RN ? 'renewal completed' : ST ? 'statements received' : 'merchant funds'}</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
+                    <span className="mute" style={{ fontSize: 13 }}>Sending</span>
+                    <span style={{ fontSize: 13 }}>Nothing sent until Approve is pressed. {ST ? 'Max 2 a week, weekdays only.' : SG ? 'Weekdays only.' : 'Sent on schedule after Day 1 approval.'}</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
+                    <span className="mute" style={{ fontSize: 13 }}>Enrolled</span>
+                    <span style={{ fontWeight: 600 }}>{allInSeq.length} merchants</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Enrollment History tab */}
+            {wfTab === 'history' && (
+              <div style={{ padding: 20 }}>
+                <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>Enrollment History</h3>
+                <div className="tw">
+                  <table className="stack" style={{ width: '100%' }}>
+                    <thead><tr><th>Business</th><th>Email</th><th>Status</th><th>Step</th><th>Enrolled</th><th>Action</th></tr></thead>
+                    <tbody>
+                      {allInSeq.length === 0 && <tr><td colSpan={6}><span className="mute">No merchants enrolled yet.</span></td></tr>}
+                      {allInSeq.slice(0, 50).map((m: any) => (
+                        <tr key={m.id}>
+                          <td className="t1">{m.business}</td>
+                          <td className="t2">{m.email}</td>
+                          <td><Badge s={m.status} /></td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{m.current_step ? <span className="mute" style={{ fontSize: 12 }}>{m.sent || m.current_step} of {m.emails || nEmails}</span> : <span className="mute" style={{ fontSize: 12 }}>—</span>}</td>
+                          <td className="t2">{day(m.created_at || m.enrolled_at)}</td>
+                          <td>{!['completed', 'stopped', 'opted_out'].includes(m.status) ? <button className="btn sm ghost" style={{ fontSize: 11, color: 'var(--bad)' }} onClick={() => removeFromSeq(m.id, m.business)}>Remove</button> : <span className="mute" style={{ fontSize: 11 }}>Done</span>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {allInSeq.length > 50 && <p className="mute" style={{ padding: 8, fontSize: 13 }}>Showing 50 of {allInSeq.length}. Use the table below to see all.</p>}
+                </div>
+              </div>
+            )}
+
+            {/* Execution Logs tab */}
+            {wfTab === 'logs' && (
+              <div style={{ padding: 20 }}>
+                <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>Execution Logs</h3>
+                <div className="tw">
+                  <table className="stack" style={{ width: '100%' }}>
+                    <thead><tr><th>Business</th><th>Email</th><th>Step</th><th>Status</th><th>Current Step</th><th>Last Sent</th></tr></thead>
+                    <tbody>
+                      {allInSeq.filter((m: any) => m.sent > 0 || m.current_step > 0).length === 0 && <tr><td colSpan={6}><span className="mute">No emails have been executed yet.</span></td></tr>}
+                      {allInSeq.filter((m: any) => m.sent > 0 || m.current_step > 0).map((m: any) => (
+                        <tr key={m.id} style={{ cursor: 'pointer' }} onClick={() => setOpen(m.id)}>
+                          <td className="t1">{m.business}</td>
+                          <td className="t2">{m.email}</td>
+                          <td><span className="mute" style={{ fontSize: 12 }}>{m.sent || 0} of {m.emails || nEmails} sent</span></td>
+                          <td><Badge s={m.status} /></td>
+                          <td style={{ whiteSpace: 'nowrap' }}><span style={{ background: PIPE_COLORS[(m.current_step || 1) - 1] || 'var(--line)', color: '#fff', borderRadius: 10, padding: '1px 8px', fontSize: 11, fontWeight: 700 }}>Step {m.current_step || 0}</span></td>
+                          <td className="t2">{when(m.last_sent_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
