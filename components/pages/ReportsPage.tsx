@@ -1,6 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useCrm } from '@/lib/crm/store';
 import { Loading, PageHead } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
@@ -12,6 +13,7 @@ const pl = (n: number, w: string) => n + ' ' + w + (n === 1 ? '' : 's');
 
 export function ReportsPage() {
   const crm = useCrm();
+  const router = useRouter();
   const [month, setMonth] = useState('');
   if (!crm) return <Loading />;
   const S = crm.S as any;
@@ -112,7 +114,7 @@ export function ReportsPage() {
           <table className="stack">
             <thead><tr><th>Lender</th><th className="num">Submitted</th><th className="num">Approved</th><th className="num">Approval rate</th><th className="num">Funded</th><th className="num">Volume</th></tr></thead>
             <tbody>{lp.map((x: any) => (
-              <tr key={x.l.id}><td className="t1">{x.l.name}</td><td className="num">{x.n}</td><td className="num">{x.ap}</td><td className="num">{Math.round((x.ap / x.n) * 100)}%</td><td className="num">{x.f}</td><td className="num">{C.short(x.v)}</td></tr>
+              <tr key={x.l.id} className="lk" style={{ cursor: 'pointer' }} onClick={() => router.push('/lenders')}><td className="t1">{x.l.name}</td><td className="num">{x.n}</td><td className="num">{x.ap}</td><td className="num">{Math.round((x.ap / x.n) * 100)}%</td><td className="num">{x.f}</td><td className="num">{C.short(x.v)}</td></tr>
             ))}</tbody>
           </table>
         </div>

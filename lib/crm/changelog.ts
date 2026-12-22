@@ -5,6 +5,16 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-22', title: 'Clickable items across the CRM + nurture alert fix',
+    what: [
+      'Nurture missing-email alert: fixed color scheme for dark mode (uses .alert.warn), each deal row is now a clickable link to its deal page, test deals filtered out',
+      'Home dashboard: pipeline-by-stage bars now click through to deals filtered by that stage, newest leads click through to Leads page',
+      'Deals page: "How far deals get" funnel bars now click through to deals filtered by that stage',
+      'Reports page: lender performance table rows now click through to lenders page',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-22', title: 'Nurture page shows deals missing email',
     what: [
       'Yellow alert at the top of the Nurture Sequence page listing deals that qualify for a nurture sequence but have no email on file',

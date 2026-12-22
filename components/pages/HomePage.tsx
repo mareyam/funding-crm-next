@@ -115,11 +115,11 @@ export function HomePage() {
             {byStage.map(({ st, ds }: any) => {
               const v = ds.reduce((a: number, d: Deal) => a + d.amount, 0);
               return (
-                <div key={st.id} className="hbar">
+                <Link key={st.id} href={`/deals?stage=${st.id}`} className="hbar" style={{ textDecoration: 'none', color: 'inherit', cursor: 'pointer' }}>
                   <span>{st.name} <span className="mute">{ds.length}</span></span>
                   <span className="tr"><i style={{ width: `${(v / maxV) * 100}%` }} /></span>
                   <span className="num">{h.short(v)}</span>
-                </div>
+                </Link>
               );
             })}
           </div>
@@ -134,10 +134,10 @@ export function HomePage() {
             <div className="hd"><h2>Newest leads</h2><Link className="btn sm ghost" href="/leads">Leads →</Link></div>
             <div className="list">
               {[...S.leads].sort((a: any, b: any) => b.created - a.created).slice(0, 5).map((l: any) => (
-                <div key={l.id}>
+                <Link key={l.id} href="/leads" style={{ textDecoration: 'none', color: 'inherit' }}>
                   <div style={{ flex: 1 }}><div className="t1">{l.business}</div><div className="t2">{l.name} · {l.source} · {h.ago(l.created)}</div></div>
                   <StBadge s={l.status} />
-                </div>
+                </Link>
               ))}
             </div>
           </div>

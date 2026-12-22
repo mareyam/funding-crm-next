@@ -3,6 +3,7 @@ import { usePager, pager } from '@/components/crm/Pager';
 import { useEffect, useState } from 'react';
 import { SourceTags } from '@/components/crm/SourceTags';
 import * as C from '@/lib/crm/calc';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { setMine, useCrm, useMine, type Deal } from '@/lib/crm/store';
 import { GmailBoard } from '@/components/crm/GmailBoard';
@@ -168,11 +169,11 @@ export function DealsPage({ initialMode = 'list', initialProduct = '' }: { initi
         <div className="card">
           <h2 style={{ marginBottom: 10 }}>How far deals get</h2>
           {reached.map(({ s, n }: any) => (
-            <div key={s.id} className="hbar">
+            <Link key={s.id} href={`/deals?stage=${s.id}`} className="hbar" style={{ textDecoration: 'none', color: 'inherit', cursor: 'pointer' }}>
               <span>{s.name}</span>
               <span className="tr"><i style={{ width: `${(n / mx) * 100}%` }} /></span>
               <span className="num">{n} · {Math.round((n / mx) * 100)}%</span>
-            </div>
+            </Link>
           ))}
         </div>
         {session?.role === 'owner' ? <GmailBoard /> : null}

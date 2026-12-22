@@ -53,7 +53,7 @@ export async function GET() {
     const nurtureStages = new Set(STAGE_SEQS.flatMap((s) => s.stages));
     const enrolledDealIds = new Set(merchants.map((m) => m.deal_id).filter(Boolean));
     const missingEmail = ((deals.data || []) as any[])
-      .filter((d) => nurtureStages.has(d.stage) && !d.contact_email && !enrolledDealIds.has(d.id))
+      .filter((d) => nurtureStages.has(d.stage) && !d.contact_email && !enrolledDealIds.has(d.id) && !/^test/i.test(d.business || ''))
       .map((d) => ({ id: d.id, code: d.code, business: d.business, contact_name: d.contact_name, stage: d.stage,
         sequence: STAGE_SEQS.find((s) => s.stages.includes(d.stage))?.name || d.stage }));
     return Response.json({ sheet: NURTURE_SHEET, segments: SEGMENTS, stageSeqs: STAGE_SEQS.map((x) => ({ key: x.key, name: x.name, steps: x.steps.length, daily: x.daily })), settings: st.data || { send_enabled: false }, stats, merchants, missingEmail });
