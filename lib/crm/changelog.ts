@@ -13,7 +13,7 @@ export const CHANGES: Change[] = [
       'Lender table shows: name, contact/email, phone, status, next action (like the offer page)',
       'Removed "Find new lenders" button — replaced with "Find eligible lenders" auto-enroll + manual add',
     ],
-    commits: [],
+    commits: ['8e7d7a1'],
   },
   {
     date: '2026-12-22', title: 'New Lender Outreach nurture sequence + Praxis lenders removed',
