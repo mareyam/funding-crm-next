@@ -35,7 +35,7 @@ async function call(action: string, extra: any = {}) {
   return j;
 }
 
-export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' | 'stages' | 'lender_outreach' }) {
+export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' | 'stages' }) {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
@@ -43,10 +43,10 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
   const f = 'all';
   const [grp, setGrp] = useState(() => typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('grp') || '' : '');
   const [app, setApp] = useState<string | null>(null);
-  const ST = seq === 'statements', RN = seq === 'renewal', SG = seq === 'stages', LO = seq === 'lender_outreach';
+  const ST = seq === 'statements', RN = seq === 'renewal', SG = seq === 'stages';
   const STAGE_NAMES: Record<string, string> = { stage_docs: 'Missing Bank Statements', stage_ona: 'Offer Not Accepted', stage_review: 'In Underwriting', stage_accepted: 'Offer Accepted', stage_funded: 'Funded' };
   const stageName = grp && SG ? STAGE_NAMES[grp] || '' : '';
-  const inSeq = useCallback((m: any) => (SG ? /^stage_/.test(m.sequence || '') && (!grp || m.sequence === grp) : LO ? m.sequence === 'lender_outreach' : (m.sequence || 'offer') === seq && (!ST || !grp || m.segment === grp)), [seq, ST, SG, LO, grp]);
+  const inSeq = useCallback((m: any) => (SG ? /^stage_/.test(m.sequence || '') && (!grp || m.sequence === grp) : (m.sequence || 'offer') === seq && (!ST || !grp || m.segment === grp)), [seq, ST, SG, grp]);
   const [q, setQ] = useState('');
   const pg = usePager();
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -87,23 +87,19 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
 
   const s = data?.stats?.[seq];
   const notStarted = (data?.merchants || []).filter(inSeq).filter((m: any) => m.status === 'not_started').map((m: any) => m.id);
-  const nEmails = ST ? 8 : RN ? 5 : LO ? 5 : 6;
+  const nEmails = ST ? 8 : RN ? 5 : 6;
   const seqCount = (k: string) => (data?.merchants || []).filter((m: any) => m.sequence === k && !['excluded', 'completed', 'stopped'].includes(m.status)).length;
   const segCount = (g: string) => (data?.merchants || []).filter((m: any) => m.sequence === 'statements' && m.segment === g && m.status !== 'excluded').length;
   const B = (label: string, onClick: () => void, pri = false) => <button className={'btn sm' + (pri ? ' pri' : '')} disabled={!!busy || !sel.size} onClick={onClick}>{label}</button>;
 
   return (
     <main className="view" style={{ maxWidth: 'none' }}>
-      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / {SG ? (stageName || 'Stage emails') : ST ? 'Get bank statements' : RN ? 'Renewal follow-up' : LO ? 'New Lender Outreach' : 'Offer follow-up'}</>} title={SG ? (stageName || 'Stage emails (5 automations)') : ST ? 'Get bank statements (4 weeks)' : RN ? 'Renewal follow-up (14 days)' : LO ? 'New Lender Outreach (21 days)' : 'Offer follow-up (14 days)'}
+      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / {SG ? (stageName || 'Stage emails') : ST ? 'Get bank statements' : RN ? 'Renewal follow-up' : 'Offer follow-up'}</>} title={SG ? (stageName || 'Stage emails (5 automations)') : ST ? 'Get bank statements (4 weeks)' : RN ? 'Renewal follow-up (14 days)' : 'Offer follow-up (14 days)'}
         sub={SG ? 'Deals are added by themselves when they reach a stage, with their emails already written. NOTHING is sent until you open a merchant and press Approve. Missing Bank Statements and Offer Not Accepted: 1 email a weekday for 7 days. Under review and Offer Accepted: 1 email. Funded: days 1, 7, 30, 60, 90. Stops when the deal moves to another stage, documents arrive, a reply comes in or they opt out.'
           : ST ? 'Get bank statements: 8 emails over 4 weeks (max 2 a week, weekdays) for 7 groups. Stops on reply, statements or opt-out.'
           : RN ? 'Funded merchants who reached their renewal date (50% of the term) are added here by themselves. 5 emails over 14 days. Nothing is sent until you press Approve. Stops on reply, renewal or opt-out.'
-          : LO ? '5 emails over 21 days to lenders you have never submitted a deal to. Introduce Allstate Fund Pros and build the relationship. NOTHING is sent until you press Approve.'
           : '14-day email follow-up for merchants who had an offer but did not fund. Gmail replies are read automatically.'}
-        actions={LO ? <button className="btn sm" disabled={!!busy} onClick={() => run('Finding new lenders…', async () => {
-          const r = await call('import', { sequence: 'lender_outreach' });
-          return `Checked: ${r.added} lender${r.added === 1 ? '' : 's'} added, ${r.skipped.length} skipped${r.skipped.length ? ': ' + r.skipped.slice(0, 5).map((x: any) => `${x.name} (${x.why})`).join('; ') : ''}. Nothing was sent.`;
-        })}>Find new lenders</button> : SG ? <button className="btn sm" disabled={!!busy} onClick={() => run('Checking stages…', async () => {
+        actions={SG ? <button className="btn sm" disabled={!!busy} onClick={() => run('Checking stages…', async () => {
           const r = await call('import', { sequence: 'stages' });
           return `Checked: ${r.added} added${r.stopped ? `, ${r.stopped} stopped (deal moved on)` : ''}, ${r.skipped.length} skipped${r.skipped.length ? ': ' + r.skipped.slice(0, 5).map((x: any) => `${x.code} (${x.why})`).join('; ') : ''}. Nothing was sent.`;
         })}>Check for new deals</button> : RN ? <button className="btn sm" disabled={!!busy} onClick={() => run('Checking renewals…', async () => {

@@ -5,6 +5,17 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-22', title: 'Lender Outreach: dedicated page with email templates, manual add, DB fix',
+    what: [
+      'Fixed DB constraint (nurture_merchants_sequence_check) to allow lender_outreach sequence',
+      'Built dedicated LenderOutreachPage with Email Templates section showing all 5 emails, editable subject/body',
+      'Added "Add lender" modal to manually search and enroll CRM lenders into the sequence',
+      'Lender table shows: name, contact/email, phone, status, next action (like the offer page)',
+      'Removed "Find new lenders" button — replaced with "Find eligible lenders" auto-enroll + manual add',
+    ],
+    commits: [],
+  },
+  {
     date: '2026-12-22', title: 'New Lender Outreach nurture sequence + Praxis lenders removed',
     what: [
       'New nurture automation: "New Lender Outreach" — 5 emails over 21 days to lenders with no submissions, introducing Allstate Fund Pros and building the relationship',

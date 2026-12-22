@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
-import { NurturePage } from '@/components/pages/NurturePage';
+import { LenderOutreachPage } from '@/components/pages/LenderOutreachPage';
 
 export const metadata = { title: 'New Lender Outreach · Nurture Sequence · Allstate Fund Pros CRM' };
 export default function Page() {
-  return <Suspense><NurturePage seq="lender_outreach" /></Suspense>;
+  return <Suspense><LenderOutreachPage /></Suspense>;
 }

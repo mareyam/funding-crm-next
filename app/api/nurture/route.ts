@@ -108,6 +108,11 @@ export async function POST(req: Request) {
         if (error) throw new Error(error.message);
         return Response.json({ ok: true });
       }
+      case 'search_lenders': {
+        const lenders = await sb.from('lenders').select('id, code, name, contact, email, phone, active, extra')
+          .eq('workspace_id', ws).eq('active', true).limit(2000);
+        return Response.json({ lenders: lenders.data || [] });
+      }
       case 'tick': {
         const { token, row } = await accessToken(ctx);
         return Response.json(await tick(sb, ws, token, row.google_email));
