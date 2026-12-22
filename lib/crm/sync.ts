@@ -39,6 +39,8 @@ function codes<T>(list: T[], base: (x: T) => string, prefix = ''): string[] {
   return list.map((x) => { const b = prefix + fnv(base(x)); const n = (seen.get(b) || 0) + 1; seen.set(b, n); return n > 1 ? `${b}~${n}` : b; });
 }
 
+export const activityCodes = (d: Obj) => codes(d.act || [], (a: Obj) => `${a.t}|${a.type}|${a.by}|${a.text}`, d.id + ':');
+
 async function all(sb: Sb, table: string, ws: string, cols = '*') {
   const out: Obj[] = [];
   for (let from = 0; ; from += 1000) {
@@ -169,7 +171,7 @@ export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: 
         subs: [...(subsBy.get(d.id) || []).map((s) => ({ ...ex(s), pos: s.extra?.pos ?? 0, id: s.code, lender: lc(s.lender_id), date: ms(s.submitted_at), status: s.status, note: s.note, sheetRow: s.sheet_row })), ...(subsUnlinked || [])].sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0)).map(({ pos: _p, ...s }) => s),
         offers: [...(offersBy.get(d.id) || []).map((o) => ({ ...ex(o), pos: o.extra?.pos ?? 0, id: o.code, lender: lc(o.lender_id), amount: num(o.amount), factor: num(o.factor), term: o.term, freq: o.frequency, points: num(o.points), status: o.status, date: ms(o.offered_at) })), ...(offersUnlinked || [])].sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0)).map(({ pos: _p, ...o }) => o),
         funding: f, fundings: fl,
-        act: timeline(actsBy.get(d.id) || [], byPos).map((a) => { const { pos: _p, by, ...e } = a.extra || {}; return { ...e, code: a.code, t: ms(a.occurred_at), type: a.kind, by: by ?? mk(a.actor_id), text: a.body }; }),
+        act: timeline(actsBy.get(d.id) || [], byPos).map((a) => { const { pos: _p, by, ...e } = a.extra || {}; return { ...e, dbId: a.id, t: ms(a.occurred_at), type: a.kind, by: by ?? mk(a.actor_id), text: a.body }; }),
         ref: d.external_ref, sourceRaw: d.source_raw, agent: x.agent ?? (d.agent_name || null),
       };
     }),
@@ -202,7 +204,7 @@ export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: 
 // =====================================================================================
 // S -> rows, per table, in write order (parents before children)
 // =====================================================================================
-type Spec = { table: string; conflict: string; key: string; rows: (S: Obj, m: Maps, c: SyncCtx) => Obj[]; insertOnly?: boolean; plainForAgent?: boolean; ownerOnly?: boolean; softDelete?: boolean; returning?: (rows: Obj[], m: Maps) => void };
+type Spec = { table: string; conflict: string; key: string; rows: (S: Obj, m: Maps, c: SyncCtx) => Obj[]; insertOnly?: boolean; plainForAgent?: boolean; ownerOnly?: boolean; softDelete?: boolean; keepRemoved?: boolean; returning?: (rows: Obj[], m: Maps) => void };
 
 const SPECS: Spec[] = [
   { table: 'members', conflict: 'workspace_id,legacy_key', key: 'legacy_key', ownerOnly: true, softDelete: true,
@@ -276,12 +278,12 @@ const SPECS: Spec[] = [
       return keys.map((k) => ({ workspace_id: c.ws, code: `${d.id}:${k}`, deal_id: m.deal.get(d.id), doc_key: k, received: !!(d.docs || {})[k], file_name: (d.files || {})[k] != null ? String(d.files[k]) : null,
         storage_path: (d.blobs || {})[k]?.id ?? null, mime_type: (d.blobs || {})[k]?.type || null, size_bytes: int((d.blobs || {})[k]?.size) ?? null }));
     }) },
-  { table: 'activities', conflict: 'workspace_id,code', key: 'code', insertOnly: true,
+  { table: 'activities', conflict: 'workspace_id,code', key: 'code', insertOnly: true, keepRemoved: true,
     rows: (S, m, c) => (S.deals || []).filter((d: Obj) => m.deal.has(d.id)).flatMap((d: Obj) => {
-      const list = d.act || []; const cs = codes(list, (a: Obj) => `${a.t}|${a.type}|${a.by}|${a.text}`, d.id + ':');
+      const list = d.act || []; const cs = activityCodes(d);
       // position counted from the oldest entry, so new entries (added at the front) do not change older rows
       return list.map((a: Obj, i: number) => ({ workspace_id: c.ws, code: cs[i], deal_id: m.deal.get(d.id), kind: str(a.type) || 'Note', body: str(a.text), actor_id: m.member.get(a.by) ?? null, occurred_at: iso(a.t) ?? undefined, extra: { ...rest(a, ['t', 'type', 'text']), pos: i - list.length } }))
-        .filter((_r: Obj, i: number) => !list[i].gmail);   // emails read from Gmail are saved by the server, not here
+        .filter((_r: Obj, i: number) => !list[i].gmail && !list[i].dbId);   // rows already in the database are changed only by /api/deals/activity; saving them here would add copies
     }) },
   { table: 'tasks', conflict: 'workspace_id,code', key: 'code',
     rows: (S, m, c) => (S.tasks || []).map((t: Obj, pos: number) => ({ workspace_id: c.ws, code: t.id, title: str(t.title) || 'Task', deal_id: m.deal.get(t.deal) ?? null, lead_id: m.lead.get(t.deal) ?? null,
@@ -374,7 +376,7 @@ export function createSync(ctx: SyncCtx, maps: Maps, onStatus: (s: SyncStatus) =
         writes += chunk.length;
         if (spec.returning && data) spec.returning(data as Obj[], maps);
       }
-      if (ok) { snap.set(spec.table, next); if (gone.length) deletes.push([spec, gone]); }
+      if (ok) { snap.set(spec.table, next); if (gone.length && !spec.keepRemoved) deletes.push([spec, gone]); }
     }
     // deletes run children-first
     for (const [spec, gone] of deletes.reverse()) {

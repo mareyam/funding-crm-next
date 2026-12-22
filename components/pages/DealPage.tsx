@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { UwCard, UwBadge } from '@/components/crm/UwCard';
 import { pager, usePager } from '@/components/crm/Pager';
 import { SentProof, SourceTag } from '@/components/crm/SourceTag';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AiReadBanner, AiFileLabel, AiProcessButton } from '@/components/crm/AiRead';
 import { useCrm, type Crm } from '@/lib/crm/store';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, StageBadge, TaskRow } from '@/components/crm/ui';
@@ -15,6 +15,7 @@ import { OfferRow } from '@/components/pages/OffersPage';
 import { TAB_IC } from '@/components/crm/tabIcons';
 import * as C from '@/lib/crm/calc';
 import { useSession } from '@/components/auth/SessionProvider';
+import { activityCodes } from '@/lib/crm/sync';
 
 // Deal page (original dealView()). The open tab and the History filter belong to the original code, so its own
 // jumps (to Offers after adding an offer, to Underwriting after Claude reads files) still work. Every button,
@@ -39,35 +40,51 @@ function nextAction(S: any, d: any): [string, string, string] {
   }
 }
 
-const ActRow = ({ crm, a, onAction }: { crm: Crm; a: any; onAction?: (action: string, code: string, extra?: any) => void }) => {
-  const isPinned = !!a.pinned_by;
-  const [editing, setEditing] = useState(false);
-  const [editText, setEditText] = useState(a.text);
+type ActAction = (action: 'pin' | 'unpin' | 'edit' | 'delete', a: any, text?: string) => Promise<boolean>;
+const ActIcon = ({ d, fill }: { d: string; fill?: boolean }) => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+);
+const PIN = 'M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.7l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z';
+const PENCIL = 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z';
+const TRASH = 'M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v6M14 11v6';
+const ActRow = ({ crm, a, onAction, canEdit, canDelete }: { crm: Crm; a: any; onAction?: ActAction; canEdit?: boolean; canDelete?: boolean }) => {
+  const pinned = !!a.pinned_by;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (action: Parameters<ActAction>[0], text?: string) => {
+    setBusy(true);
+    const ok = await onAction!(action, a, text);
+    setBusy(false);
+    if (ok) setDraft(null);
+  };
+  const icon = (label: string, d: string, click: () => void, on = false) => (
+    <button type="button" className="btn sm ghost" title={label} aria-label={label} aria-pressed={on || undefined} disabled={busy} onClick={click}
+      style={{ width: 28, height: 28, padding: 0, display: 'grid', placeItems: 'center', color: on ? 'var(--acc)' : 'var(--mute)' }}><ActIcon d={d} fill={on} /></button>
+  );
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6, ...(isPinned ? { background: '#dbeafe', fontWeight: 600 } : {}) }}>
-      <span className="ic" style={{ flexShrink: 0 }}>{isPinned ? '📌' : (a.type || '?').slice(0, 2)}</span>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px', ...(pinned ? { background: 'var(--accsoft)', borderRadius: 8 } : {}) }}>
+      <span className="ic" style={{ flexShrink: 0 }}>{(a.type || '?').slice(0, 2)}</span>
       <div style={{ flex: 1, minWidth: 0 }}>
-        {editing ? (
-          <div className="row" style={{ gap: 6 }}>
-            <input className="inp" style={{ flex: 1 }} value={editText} onChange={e => setEditText(e.target.value)} />
-            <button className="btn sm pri" onClick={() => { onAction?.('edit', a.code, { text: editText }); setEditing(false); }}>Save</button>
-            <button className="btn sm" onClick={() => setEditing(false)}>Cancel</button>
+        {draft !== null ? (
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <textarea className="inp" aria-label="Edit activity" rows={2} style={{ flex: '1 1 200px', minWidth: 0 }} value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus />
+            <button type="button" className="btn sm pri" disabled={busy || !draft.trim()} onClick={() => run('edit', draft)}>Save</button>
+            <button type="button" className="btn sm" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
           </div>
-        ) : (
-          <div style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.text}</div>
-        )}
-        <div className="t2" style={{ fontSize: 11 }}>
+        ) : <div style={{ overflowWrap: 'anywhere', fontWeight: pinned ? 700 : undefined }}>{a.text}</div>}
+        <div className="t2">
           {a.type}{a.by ? ' · ' + crm.h.user(a.by).name : ''} · {crm.h.ago(a.t)}
-          {isPinned && a.pinned_by_name && <span style={{ color: 'var(--acc, #2563eb)' }}> · Pinned by {a.pinned_by_name}</span>}
+          {pinned ? <span style={{ color: 'var(--acc)' }}> · Pinned by {a.pinned_by_name}{a.pinned_at ? ' ' + crm.h.ago(a.pinned_at) : ''}</span>
+            : a.pin_last ? ` · Unpinned by ${a.pin_last.name} ${crm.h.ago(a.pin_last.at)}` : ''}
         </div>
       </div>
-      {onAction && a.code && !editing && (
-        <div style={{ display: 'flex', gap: 2, alignItems: 'center', flexShrink: 0 }}>
-          <button className="btn sm ghost" title={isPinned ? 'Unpin' : 'Pin'} onClick={() => onAction(isPinned ? 'unpin' : 'pin', a.code)} style={{ fontSize: 12, padding: '2px 5px', opacity: isPinned ? 1 : 0.5 }}>📌</button>
-          <button className="btn sm ghost" title="Edit" onClick={() => { setEditText(a.text); setEditing(true); }} style={{ fontSize: 12, padding: '2px 5px', opacity: 0.5 }}>✏️</button>
-          <button className="btn sm ghost" title="Delete" onClick={() => { if (confirm('Delete this activity?')) onAction('delete', a.code); }} style={{ fontSize: 12, padding: '2px 5px', opacity: 0.5, color: 'var(--bad)' }}>🗑</button>
+      {onAction && draft === null ? (
+        <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+          {icon(pinned ? 'Unpin' : 'Pin to top', PIN, () => run(pinned ? 'unpin' : 'pin'), pinned)}
+          {canEdit ? icon('Edit', PENCIL, () => setDraft(a.text)) : null}
+          {canDelete ? icon('Delete', TRASH, () => { if (confirm('Delete this activity? This cannot be undone.')) run('delete'); }) : null}
         </div>
-      )}
+      ) : null}
     </div>
   );
 };
@@ -95,14 +112,6 @@ export function DealPage({ id }: { id: string }) {
     mo.observe(document.head, { childList: true, subtree: true, characterData: true });
     return () => mo.disconnect();
   }, [title]);
-  const actAction = useCallback(async (action: string, code: string, extra?: any) => {
-    if (!crm) return;
-    try {
-      const r = await fetch('/api/deals/activity', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, code, ...extra }) });
-      if (!r.ok) { const j = await r.json().catch(() => ({})); alert(j.error || 'Failed'); return; }
-      crm.render();
-    } catch { alert('Network error.'); }
-  }, [crm]);
   if (!crm) return <Loading />;
   const S = crm.S as any, h = crm.h;
   const d = S.deals.find((x: any) => x.id === id);
@@ -121,6 +130,21 @@ export function DealPage({ id }: { id: string }) {
   const tabs: [string, string, (number | '')?][] = [['overview', 'Overview'], ['underwriting', 'Underwriting'], ['documents', 'Documents', m.length || ''], ['match', 'Lender match'],
     ['submissions', 'Submissions', d.subs.length || ''], ['offers', 'Offers & funding', d.offers.length || ''], ['exchange', 'Exchange', convo?.msgs.length || ''], ['activity', 'Activity', d.act.length], ['history', 'History']];
   const lname = (lid: string) => (S.lenders.find((l: any) => l.id === lid) || { name: 'Unknown lender' }).name;
+
+  const actAction: ActAction = async (action, a, text) => {
+    try {
+      const key = a.dbId ? { id: a.dbId } : { code: activityCodes(d)[d.act.indexOf(a)] };
+      const r = await fetch('/api/deals/activity', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...key, text }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { alert(j.error || 'Could not save. Please try again.'); return false; }
+      a.dbId = j.id;
+      if (action === 'delete') d.act.splice(d.act.indexOf(a), 1);
+      else if (action === 'edit') a.text = j.text;
+      else { delete a.pinned_by; delete a.pinned_by_name; delete a.pinned_at; Object.assign(a, j.patch); }
+      crm.render();
+      return true;
+    } catch { alert('Network error. Please try again.'); return false; }
+  };
 
   let body: React.ReactNode = null;
   if (tab === 'overview') {
@@ -413,7 +437,7 @@ export function DealPage({ id }: { id: string }) {
           <input name="text" className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="What happened?" aria-label="Activity" required />
           <button className="btn pri">Log</button>
         </form>
-        <div className="tl">{pager(pgA, sorted).items.map((a: any, i: number) => <ActRow key={a.code || i} crm={crm} a={a} onAction={actAction} />)}</div>
+        <div className="tl">{pager(pgA, sorted).items.map((a: any, i: number) => <ActRow key={a.dbId || `${a.t}-${i}`} crm={crm} a={a} onAction={actAction} canEdit={owner || d.owner === session?.memberId || d.owner === S.settings.user} canDelete={owner} />)}</div>
         {pager(pgA, sorted).bar}
       </div>
     );

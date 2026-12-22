@@ -5,6 +5,18 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-23', title: 'Activity pin, edit and delete now really save',
+    what: [
+      'Pin, unpin, edit and delete save to the database and show on screen right away; if a save fails, you see the reason',
+      'All rows have the buttons, including the ones that come from Gmail',
+      'Pinned rows: blue background that is readable in dark mode, bold text, "Pinned by" name; unpinned rows show who unpinned them',
+      'Everyone can pin; the deal owner and owner accounts can edit; only owner accounts can delete',
+      'The Log box clears after you log an activity',
+    ],
+    before: 'Pin and edit reported success but the database ignored them, the screen did not update after a click, and Gmail rows had no buttons',
+    commits: [],
+  },
+  {
     date: '2026-12-23', title: 'Activity pin/edit/delete — UI cleanup',
     what: [
       'Pin/Edit/Delete icons moved to far right of each row, aligned horizontally',

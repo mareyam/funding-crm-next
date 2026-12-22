@@ -1272,7 +1272,7 @@ document.addEventListener('input',e=>{if(e.target.dataset.act==='dq'){DF.q=e.tar
 document.addEventListener('submit',e=>{const f=e.target;e.preventDefault();const v=Object.fromEntries(new FormData(f));
   if(f.id==='mform'&&onSave){const cb=onSave;closeModal();cb(v);return}
   if(f.id==='uwform'){const d=deal(f.dataset.id);const snap=dealSnap(d);['revenue','adb','deposits','nsf','fico','tib','positions'].forEach(k=>d.fin[k]=+v[k]||0);d.fin.confirmed=v.confirmed==='1';const diff=snapDiff(snap,dealSnap(d));log(d,'Underwriting',diff.length?'Underwriting: '+diff.length+' field'+(diff.length>1?'s':'')+' changed':'Underwriting saved');if(diff.length)d.act[0].diff=diff;rerender();toast('Underwriting saved')}
-  if(f.id==='noteform'){const d=deal(f.dataset.id);if(!v.text.trim())return;d.act.unshift({t:Date.now(),type:v.type,by:S.settings.user,text:v.text.trim()});d.updated=Date.now();rerender();toast('Logged')}
+  if(f.id==='noteform'){const d=deal(f.dataset.id);if(!v.text.trim())return;d.act.unshift({t:Date.now(),type:v.type,by:S.settings.user,text:v.text.trim()});d.updated=Date.now();f.reset();rerender();toast('Logged')}
   if(f.id==='wsform'){S.settings.company=v.company.trim()||'Allstate Fund Pros CRM';S.settings.user=v.user;S.settings.defPoints=+v.defPoints||0;rerender();toast('Workspace saved')}
 });
 $('#filepick').addEventListener('change',e=>{const file=e.target.files[0];if(!file||!filePurpose)return;
