@@ -12,7 +12,7 @@ export const CHANGES: Change[] = [
       'Emails: introduction, what we bring, ask for preferences, offer to send a file, keep the door open',
       'Deleted all 48 Praxis lenders from the database per user request',
     ],
-    commits: [],
+    commits: ['d656e0e'],
   },
   {
     date: '2026-12-22', title: 'Clickable items across the CRM + nurture alert fix',
