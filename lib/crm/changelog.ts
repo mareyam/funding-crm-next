@@ -14,7 +14,7 @@ export const CHANGES: Change[] = [
       'The Log box clears after you log an activity',
     ],
     before: 'Pin and edit reported success but the database ignored them, the screen did not update after a click, and Gmail rows had no buttons',
-    commits: [],
+    commits: ['94283af'],
   },
   {
     date: '2026-12-23', title: 'Activity pin/edit/delete — UI cleanup',
