@@ -5,6 +5,17 @@ export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
   {
+    date: '2026-12-23', title: 'Home: PSF this month',
+    what: [
+      'New card on Home with this month\'s total PSF, read from the "2026 Team Funding" tab of the Funding Book',
+      'It also shows how many of the month\'s fundings have a PSF',
+      'Only info@ and christine@ see it; the server refuses the number to every other login',
+      'The Funding Book is only read, never changed',
+    ],
+    before: 'PSF was not shown on Home',
+    commits: ['7f5486e'],
+  },
+  {
     date: '2026-12-23', title: 'New emails create deals; AI answers are never cut off',
     what: [
       'A new merchant emailing an application or documents gets a deal straight away, without waiting for Jotform',
