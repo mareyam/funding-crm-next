@@ -10,7 +10,7 @@ export const CHANGES: Change[] = [
       'Yellow alert at the top of the Nurture Sequence page listing deals that qualify for a nurture sequence but have no email on file',
       'Each deal links to its deal page so you can add the email — once added, the deal auto-enrolls on the next run',
     ],
-    commits: [],
+    commits: ['ea9295e'],
   },
   {
     date: '2026-12-22', title: 'Dialer connected to VAPI for real outbound calls',
