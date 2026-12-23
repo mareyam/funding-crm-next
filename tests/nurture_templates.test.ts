@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyFill, FOOTER, isExact, openBrackets, personalize, SEQUENCES, SHARED, templateSteps, unfilled, WORKDAYS } from '../lib/nurture/templates.ts';
+import { applyFill, audienceOf, FOOTER, isExact, openBrackets, personalize, SEQUENCES, SHARED, templateSteps, unfilled, WORKDAYS } from '../lib/nurture/templates.ts';
 import { exactEmail, renderHtml, renderText } from '../lib/email/template.ts';
 
 const TO = { name: 'Ana Ruiz', business: 'Ruiz [East] $& Co', lender: 'Kick' };
@@ -64,4 +64,9 @@ test('a template email goes out word for word, with real lists and links', () =>
   assert.match(html, /Pick &lt;one&gt;:/);
   assert.match(html, /<a href="https:\/\/x\.test\/a\?b=1&amp;c=2" [^>]*>https:\/\/x\.test\/a\?b=1&amp;c=2<\/a>\./);
   assert.doesNotMatch(html, /WHAT I NEED|Patrick/);
+});
+
+test('campaigns: lender outreach is for lenders, sequences that list missing papers are for deals', () => {
+  const of = Object.fromEntries(SEQUENCES.map((s) => [s.key, audienceOf(s.key)]));
+  assert.deepEqual(of, { offer: 'anyone', statements: 'anyone', stage_docs: 'deals', stage_ona: 'anyone', stage_review: 'anyone', stage_accepted: 'deals', stage_funded: 'anyone', renewal: 'anyone', lender_outreach: 'lenders' });
 });

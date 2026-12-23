@@ -11,6 +11,11 @@ export async function wfPost(action: string, extra: any = {}) {
   if (!r.ok) throw new Error(j?.error || `Error ${r.status}`);
   return j;
 }
+/** Saves the shared details of the template emails. */
+export async function saveFill(fill: Record<string, string>) {
+  const r = await fetch('/api/nurture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'settings', fill }) }), j: any = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error || `Error ${r.status}`);
+}
 export const UNITS = [['minutes', 1], ['hours', 60], ['days', 1440]] as const;
 /** 4320 -> [3, 1440] (3 days) */
 export const splitWait = (m: number): [number, number] => (m && m % 1440 === 0 ? [m / 1440, 1440] : m && m % 60 === 0 ? [m / 60, 60] : m ? [m, 1] : [0, 1440]);

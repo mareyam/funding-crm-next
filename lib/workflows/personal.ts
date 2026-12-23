@@ -12,17 +12,13 @@ export async function savedFill(sb: any, ws: string): Promise<Fill> {
   return (must(await sb.from('nurture_settings').select('*').eq('workspace_id', ws).maybeSingle(), 'settings') as any)?.fill || {};
 }
 
-/** j = an email handed out by email_workflow_claim. */
-export async function textFor(sb: any, ws: string, j: { person_id: string; name: string; subject: string; body: string }, fill: Fill) {
-  const text = j.subject + '\n' + j.body;
-  if (!/\{(FIRST-NAME|BUSINESS|LENDER)\}/.test(text)) return { subject: j.subject, body: j.body, open: [] as string[] };
-  const p = must(await sb.from('email_workflow_people').select('email, business, deal_id, workflow_id').eq('id', j.person_id).single(), 'person') as any;
+/** The text for one person of a sequence. seq = the Nurture folder or the campaign. */
+export async function fillFor(sb: any, ws: string, seq: string, p: { email: string; name: string; business: string; deal_id?: string | null }, mail: { subject: string; body: string }, fill: Fill) {
+  const text = mail.subject + '\n' + mail.body;
   let lender = '';
-  if (text.includes('{LENDER}')) {
-    const w = must(await sb.from('email_workflows').select('folder').eq('id', p.workflow_id).single(), 'workflow') as any;
-    // in New Lender Outreach the person's business is the lender
-    lender = w.folder === 'lender_outreach' ? p.business : (must(await sb.from('nurture_merchants').select('lender').eq('workspace_id', ws).eq('sequence', w.folder || '').eq('email', p.email).limit(1), 'lender') as any[])[0]?.lender || '';
-  }
+  // in New Lender Outreach the person's business is the lender
+  if (text.includes('{LENDER}')) lender = seq === 'lender_outreach' ? p.business
+    : (must(await sb.from('nurture_merchants').select('lender').eq('workspace_id', ws).eq('sequence', seq).eq('email', p.email).limit(1), 'lender') as any[])[0]?.lender || '';
   const own: Fill = {};
   if (p.deal_id && /\[(Missing months|Outstanding items)\]/.test(text)) {
     const s = await docStatus(sb, p.deal_id);
@@ -30,5 +26,13 @@ export async function textFor(sb: any, ws: string, j: { person_id: string; name:
     own['Missing months'] = list([...new Set(s.missingMonths)]);
     own['Outstanding items'] = list([...s.missing, ...(dl.length ? [] : ["driver's license"])]);
   }
-  return personalize(j.subject, j.body, { name: j.name, business: p.business, lender }, { ...fill, ...own });
+  return personalize(mail.subject, mail.body, { name: p.name, business: p.business, lender }, { ...fill, ...own });
+}
+
+/** j = an email handed out by email_workflow_claim. */
+export async function textFor(sb: any, ws: string, j: { person_id: string; name: string; subject: string; body: string }, fill: Fill) {
+  if (!/\{(FIRST-NAME|BUSINESS|LENDER)\}/.test(j.subject + j.body)) return { subject: j.subject, body: j.body, open: [] as string[] };
+  const p = must(await sb.from('email_workflow_people').select('email, business, deal_id, workflow_id').eq('id', j.person_id).single(), 'person') as any;
+  const w = must(await sb.from('email_workflows').select('*').eq('id', p.workflow_id).single(), 'workflow') as any;
+  return fillFor(sb, ws, w.folder || w.campaign || '', { ...p, name: j.name }, j, fill);
 }
