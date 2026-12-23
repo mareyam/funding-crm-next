@@ -2,21 +2,27 @@
 import { fail, globalContext, HttpError, ownerContext } from '@/lib/google/server';
 import { adminClient } from '@/lib/google/background';
 import { allRows, noTables } from '@/lib/workflows/engine';
+import { FOLDERS } from '@/lib/workflows/folders';
 
 export const maxDuration = 60;
 
 // Manual email workflows: the same people as the Nurture page. Deleting a workflow: Global Admin only (the CRM's delete rule).
 // GET            the list with its numbers
+// GET ?folder=   the workflow of a Nurture folder: { id } or { id: null } when it has none yet
 // GET ?id=       one workflow: steps and people      GET ?person= one person's history      GET ?contacts=1 who can be added
 // POST {action}: create | save | status | add | remove
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emailOf = (x: unknown) => (String(x || '').match(/[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+/) || [''])[0].toLowerCase();
 const SETUP = 'The workflow tables are not in the database yet. Run supabase/migrations/20261224000047_email_workflows.sql in the Supabase SQL Editor.';
+const FOLDER_SETUP = 'The folder field is not in the database yet. Run supabase/migrations/20261224000048_workflow_folder.sql in the Supabase SQL Editor.';
 const must = <T,>(r: { data: T; error: any }): NonNullable<T> => {
+  if (r.error?.code === '42703' || (r.error?.code === 'PGRST204' && /folder/.test(r.error.message))) throw new HttpError(409, FOLDER_SETUP);
   if (r.error) throw noTables(r.error) ? new HttpError(409, SETUP) : r.error.code === 'P0001' ? new HttpError(400, r.error.message) : new Error(r.error.message);
   return r.data as NonNullable<T>;
 };
 const id = (x: unknown) => { if (!UUID.test(String(x))) throw new HttpError(400, 'That does not exist.'); return String(x); };
+
+const folder = (x: unknown) => { if (!Object.hasOwn(FOLDERS, String(x))) throw new HttpError(400, 'That folder does not exist.'); return String(x); };
 
 async function context() {
   const c = await ownerContext(), db = adminClient();
@@ -42,6 +48,10 @@ export async function GET(req: Request) {
   try {
     const { db, ws, access } = await context(), q = new URL(req.url).searchParams;
     if (q.get('contacts')) return Response.json({ contacts: await contacts(db, ws) });
+    if (q.get('folder')) {
+      const f = must(await db.from('email_workflows').select('id').eq('workspace_id', ws).eq('folder', folder(q.get('folder'))).neq('status', 'deleted').limit(1)) as any[];
+      return Response.json({ id: f[0]?.id || null });
+    }
     if (q.get('person')) {
       const h = must(await db.from('email_workflow_history').select('id, step_id, kind, status, subject, body, detail, at').eq('workspace_id', ws).eq('person_id', id(q.get('person'))).order('at').limit(1000)) as any[];
       return Response.json({ history: h });
@@ -81,7 +91,9 @@ export async function POST(req: Request) {
     switch (b.action) {
       case 'create': {
         if (!name) throw new HttpError(400, 'Give the workflow a name.');
-        return Response.json(must(await db.from('email_workflows').insert({ workspace_id: ws, name, created_by: memberId }).select('id').single()));
+        const made = await db.from('email_workflows').insert({ workspace_id: ws, name, created_by: memberId, ...(b.folder ? { folder: folder(b.folder) } : {}) }).select('id').single();
+        if (made.error?.code === '23505') throw new HttpError(409, 'Someone else just made the workflow of this folder. Reload the page to open it.');
+        return Response.json(must(made));
       }
       case 'save': {
         if (!name) throw new HttpError(400, 'Give the workflow a name.');

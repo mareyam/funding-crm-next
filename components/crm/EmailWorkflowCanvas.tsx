@@ -60,8 +60,9 @@ function PlusEdge({ id, sourceX, sourceY, targetX, targetY, data }: any) {
 }
 const nodeTypes = { step: StepNode, end: EndNode }, edgeTypes = { plus: PlusEdge };
 
-export function EmailWorkflowCanvas({ steps, setSteps, selected, select, here, sent }: {
+export function EmailWorkflowCanvas({ steps, setSteps, selected, select, here, sent, inPage }: {
   steps: WfStep[]; setSteps: (s: WfStep[]) => void; selected: string | null; select: (id: string | null) => void; here: Record<string, number>; sent: Record<string, number>;
+  inPage?: boolean; // more content below: the wheel scrolls the page, drag moves the canvas
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<number | null>(null);
@@ -92,7 +93,7 @@ export function EmailWorkflowCanvas({ steps, setSteps, selected, select, here, s
           if (next.some((s, i) => s.id !== steps[i].id)) setSteps(next); else setNodes(laid);
         }}
         onInit={(f) => { const w = box.current?.clientWidth || 700, zoom = Math.min(1, (w - 24) / W); f.setViewport({ x: (w - W * zoom) / 2, y: 28, zoom }); }}
-        minZoom={0.3} maxZoom={1.4} nodesConnectable={false} deleteKeyCode={null} panOnScroll proOptions={{ hideAttribution: true }}>
+        minZoom={0.3} maxZoom={1.4} nodesConnectable={false} deleteKeyCode={null} panOnScroll={!inPage} zoomOnScroll={!inPage} preventScrolling={!inPage} proOptions={{ hideAttribution: true }}>
         <Background gap={20} size={1} color="var(--line)" /><Controls showInteractive={false} />
       </ReactFlow>
     </div>

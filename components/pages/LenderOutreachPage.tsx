@@ -4,7 +4,7 @@ import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHead } from '@/components/crm/ui';
-import { WorkflowBuilder } from '@/components/crm/WorkflowBuilder';
+import { EmailWorkflowPage } from './EmailWorkflowPage';
 
 const LABEL: Record<string, [string, string]> = {
   not_started: ['Not started', ''], drafts_ready: ['Drafts ready', 'b-acc'], active: ['Active', 'b-good'], replied: ['Replied', 'b-warn'],
@@ -21,19 +21,6 @@ async function call(action: string, extra: any = {}) {
   return j;
 }
 
-const TEMPLATES = [
-  { step: 1, day: 1, subject: 'Introduction: Allstate Fund Pros',
-    body: `Hi {name},\n\nMy name is Christine and I am with Allstate Fund Pros. We are a funding brokerage that works with business owners looking for working capital.\n\nWe send well-documented files with complete bank statements, applications and ID. I wanted to introduce ourselves and see if we could start sending deals your way.\n\nLooking forward to connecting.` },
-  { step: 2, day: 3, subject: 'What we bring to the table',
-    body: `Hi {name},\n\nJust following up on my last email. Here is what you can expect from files that come from us:\n\n- Complete bank statements (3-6 months)\n- Signed applications\n- Driver's license on file\n- Full business details verified\n\nWe focus on quality over quantity. Every file we send is ready for underwriting.\n\nWould you be open to receiving submissions from us?` },
-  { step: 3, day: 7, subject: 'What are you looking for?',
-    body: `Hi {name},\n\nI would love to know what types of deals work best for you:\n\n- What industries do you prefer?\n- What is your sweet spot for deal size?\n- Any minimum FICO, time in business or revenue requirements?\n\nThis way I can make sure I only send you files that are a good fit. A quick reply helps me match the right deals to you.` },
-  { step: 4, day: 14, subject: 'Want to see a file?',
-    body: `Hi {name},\n\nI have a few deals coming through that might be a fit. Would you like me to send one over so you can see the quality of our submissions?\n\nNo pressure — just want to get on your radar for when the right deal comes along.` },
-  { step: 5, day: 21, subject: 'Keeping the door open',
-    body: `Hi {name},\n\nThis is my last note for now. Whenever you are looking for new brokers to work with, we are here.\n\nFeel free to reply anytime and we will pick things up. Have a great week.` },
-];
-
 const DAY_COLORS = ['var(--acc)', 'var(--good)', '#6366f1', '#f59e0b', '#ec4899'];
 
 export function LenderOutreachPage() {
@@ -45,14 +32,10 @@ export function LenderOutreachPage() {
   const pg = usePager();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState('');
-  const [editTpl, setEditTpl] = useState<number | null>(null);
-  const [tplEdits, setTplEdits] = useState<{ subject: string; body: string }>({ subject: '', body: '' });
   const [addOpen, setAddOpen] = useState(false);
   const [addQ, setAddQ] = useState('');
   const [lenders, setLenders] = useState<any[]>([]);
   const [addBusy, setAddBusy] = useState(false);
-  const [stepFilter, setStepFilter] = useState<number | null>(null);
-  const [wfTab, setWfTab] = useState<'builder' | 'settings' | 'history' | 'logs'>('builder');
 
   const inSeq = useCallback((m: any) => m.sequence === 'lender_outreach', []);
 
@@ -72,53 +55,9 @@ export function LenderOutreachPage() {
   const list = useMemo(() => {
     const ms: any[] = (data?.merchants || []).filter(inSeq);
     const t = q.trim().toLowerCase();
-    let out = ms.filter((m) => m.status !== 'excluded').filter((m) => !t || [m.business, m.contact_name, m.email, m.lender].some((v) => String(v || '').toLowerCase().includes(t)));
-    if (stepFilter !== null) {
-      if (stepFilter === 0) out = out.filter((m) => (m.current_step ?? 0) === 0);
-      else out = out.filter((m) => m.current_step === stepFilter || m.next_step === stepFilter);
-    }
+    const out = ms.filter((m) => m.status !== 'excluded').filter((m) => !t || [m.business, m.contact_name, m.email, m.lender].some((v) => String(v || '').toLowerCase().includes(t)));
     return out;
-  }, [data, q, inSeq, stepFilter]);
-
-  const stepCounts = useMemo(() => {
-    const ms: any[] = (data?.merchants || []).filter(inSeq).filter((m: any) => m.status !== 'excluded');
-    const counts: Record<number, { waiting: number; active: number; sent: number; replied: number }> = {};
-    for (const t of TEMPLATES) counts[t.step] = { waiting: 0, active: 0, sent: 0, replied: 0 };
-    counts[0] = { waiting: 0, active: 0, sent: 0, replied: 0 };
-    for (const m of ms) {
-      const cs = m.current_step ?? 0;
-      const ns = m.next_step ?? null;
-      if (['completed', 'stopped', 'opted_out', 'no_response'].includes(m.status)) {
-        if (counts[cs]) counts[cs].sent++;
-      } else if (m.last_reply_at) {
-        if (counts[cs]) counts[cs].replied++;
-      } else if (cs > 0) {
-        if (ns && counts[ns]) counts[ns].active++;
-        else if (counts[cs]) counts[cs].sent++;
-      } else {
-        counts[0].waiting++;
-      }
-    }
-    return counts;
-  }, [data, inSeq]);
-
-  const allInSeq = useMemo(() => (data?.merchants || []).filter(inSeq), [data, inSeq]);
-  const leadsPerStep = useMemo(() => {
-    const ms: any[] = allInSeq.filter((m: any) => m.status !== 'excluded');
-    const map: Record<number, any[]> = { 0: [] };
-    for (const t of TEMPLATES) map[t.step] = [];
-    for (const m of ms) {
-      const cs = m.current_step ?? 0;
-      if (map[cs]) map[cs].push(m);
-      else map[0].push(m);
-    }
-    return map;
-  }, [allInSeq]);
-
-  const removeFromSeq = async (mid: string, biz: string) => {
-    if (!confirm(`Remove ${biz} from this sequence? Unsent emails are cancelled.`)) return;
-    await run('Removing…', async () => { await call('stop', { ids: [mid] }); return `${biz} removed from sequence.`; });
-  };
+  }, [data, q, inSeq]);
 
   const ids = [...sel];
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -163,140 +102,7 @@ export function LenderOutreachPage() {
 
         {msg || busy ? <div className="alert acc" role="status" style={{ marginBottom: 12 }}><span>{busy ? <><Spin />{busy.length > 12 ? busy : 'Working…'}</> : msg}</span></div> : null}
 
-        {/* GHL-Style Workflow Builder with Tabs */}
-        <div className="card" style={{ margin: '0 0 16px', padding: 0, overflow: 'hidden' }}>
-          {/* Tab bar */}
-          <div style={{ display: 'flex', borderBottom: '2px solid var(--line)', background: 'var(--panel)' }}>
-            {([['builder', 'Builder'], ['settings', 'Settings'], ['history', 'Enrollment History'], ['logs', 'Execution Logs']] as const).map(([k, label]) => (
-              <button key={k} onClick={() => setWfTab(k)} style={{ padding: '10px 20px', fontSize: 14, fontWeight: wfTab === k ? 700 : 500, border: 'none', borderBottom: wfTab === k ? '2px solid var(--acc)' : '2px solid transparent', marginBottom: -2, background: 'transparent', cursor: 'pointer', color: wfTab === k ? 'var(--acc)' : 'var(--fg)', transition: 'color .15s' }}>{label}</button>
-            ))}
-          </div>
-
-          {/* Builder tab — React Flow */}
-          {wfTab === 'builder' && (
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px 0' }}>
-                <span className="mute" style={{ fontSize: 13 }}>5 steps · 21 days · Drip mode · {'{name}'} = contact name</span>
-                {stepFilter !== null && <button className="btn sm ghost" onClick={() => setStepFilter(null)} style={{ fontSize: 12 }}>Show all</button>}
-              </div>
-              <WorkflowBuilder
-                steps={TEMPLATES}
-                stepCounts={stepCounts}
-                leadsPerStep={leadsPerStep}
-                stepFilter={stepFilter}
-                setStepFilter={setStepFilter}
-                tplOpen={editTpl}
-                setTplOpen={(v) => { if (v !== null) { setEditTpl(v); const t = TEMPLATES.find(t => t.step === v); if (t) setTplEdits({ subject: t.subject, body: t.body }); } else setEditTpl(null); }}
-                onRemoveLead={removeFromSeq}
-                completedCount={allInSeq.filter((m: any) => ['completed', 'stopped', 'opted_out', 'no_response'].includes(m.status)).length}
-                renderTplEditor={(st) => {
-                  const t = TEMPLATES.find(t => t.step === st.step);
-                  if (!t || editTpl !== st.step) return null;
-                  return (
-                    <div style={{ padding: '12px 16px' }}>
-                      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--mute)', display: 'block', marginBottom: 4 }}>Subject</label>
-                      <input className="srch" style={{ width: '100%' }} value={tplEdits.subject} onChange={(e) => setTplEdits({ ...tplEdits, subject: e.target.value })} />
-                      <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--mute)', display: 'block', margin: '10px 0 4px' }}>Body</label>
-                      <textarea style={{ width: '100%', minHeight: 120, padding: 10, borderRadius: 8, border: '1px solid var(--line)', background: 'var(--bg)', color: 'var(--ink)', font: 'inherit', fontSize: 13, lineHeight: 1.5, resize: 'vertical' }} value={tplEdits.body} onChange={(e) => setTplEdits({ ...tplEdits, body: e.target.value })} />
-                      <div className="row" style={{ gap: 6, marginTop: 8 }}>
-                        <button className="btn sm pri" onClick={() => { TEMPLATES[t.step - 1].subject = tplEdits.subject; TEMPLATES[t.step - 1].body = tplEdits.body; setEditTpl(null); setMsg(`Template ${t.step} saved.`); }}>Save template</button>
-                        <button className="btn sm" onClick={() => setEditTpl(null)}>Cancel</button>
-                      </div>
-                    </div>
-                  );
-                }}
-              />
-            </div>
-          )}
-
-          {/* Settings tab */}
-          {wfTab === 'settings' && (
-            <div style={{ padding: 20 }}>
-              <h3 style={{ margin: '0 0 16px', fontSize: 16, fontWeight: 600 }}>Sequence Settings</h3>
-              <div style={{ display: 'grid', gap: 12, maxWidth: 500 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                  <span className="mute" style={{ fontSize: 13 }}>Sequence name</span>
-                  <span style={{ fontWeight: 600, fontSize: 14 }}>New Lender Outreach</span>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                  <span className="mute" style={{ fontSize: 13 }}>Total steps</span>
-                  <span style={{ fontWeight: 600 }}>5 emails</span>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                  <span className="mute" style={{ fontSize: 13 }}>Duration</span>
-                  <span style={{ fontWeight: 600 }}>21 days</span>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                  <span className="mute" style={{ fontSize: 13 }}>Drip mode</span>
-                  <span style={{ fontWeight: 600 }}>Enabled — emails are spaced over the schedule</span>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                  <span className="mute" style={{ fontSize: 13 }}>Stop triggers</span>
-                  <span style={{ fontSize: 13 }}>Reply received, opt-out, lender responds</span>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                  <span className="mute" style={{ fontSize: 13 }}>Sending</span>
-                  <span style={{ fontSize: 13 }}>Nothing sent until Approve is pressed. Emails go out on schedule after Day 1 approval.</span>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                  <span className="mute" style={{ fontSize: 13 }}>Enrolled</span>
-                  <span style={{ fontWeight: 600 }}>{allInSeq.length} lenders</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Enrollment History tab */}
-          {wfTab === 'history' && (
-            <div style={{ padding: 20 }}>
-              <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>Enrollment History</h3>
-              <div className="tw">
-                <table className="stack" style={{ width: '100%' }}>
-                  <thead><tr><th>Lender</th><th>Email</th><th>Status</th><th>Step</th><th>Enrolled</th><th>Action</th></tr></thead>
-                  <tbody>
-                    {allInSeq.length === 0 && <tr><td colSpan={6}><span className="mute">No lenders enrolled yet.</span></td></tr>}
-                    {allInSeq.slice(0, 50).map((m: any) => (
-                      <tr key={m.id}>
-                        <td className="t1">{m.business}</td>
-                        <td className="t2">{m.email}</td>
-                        <td><Badge s={m.status} /></td>
-                        <td style={{ whiteSpace: 'nowrap' }}><span className="mute" style={{ fontSize: 12 }}>{m.sent || 0} of 5</span></td>
-                        <td className="t2">{when(m.created_at || m.enrolled_at)}</td>
-                        <td>{!['completed', 'stopped', 'opted_out'].includes(m.status) ? <button className="btn sm ghost" style={{ fontSize: 11, color: 'var(--bad)' }} onClick={() => removeFromSeq(m.id, m.business)}>Remove</button> : <span className="mute" style={{ fontSize: 11 }}>Done</span>}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {allInSeq.length > 50 && <p className="mute" style={{ padding: 8, fontSize: 13 }}>Showing 50 of {allInSeq.length}.</p>}
-              </div>
-            </div>
-          )}
-
-          {/* Execution Logs tab */}
-          {wfTab === 'logs' && (
-            <div style={{ padding: 20 }}>
-              <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>Execution Logs</h3>
-              <div className="tw">
-                <table className="stack" style={{ width: '100%' }}>
-                  <thead><tr><th>Lender</th><th>Email</th><th>Step</th><th>Status</th><th>Current Step</th><th>Last Sent</th></tr></thead>
-                  <tbody>
-                    {allInSeq.filter((m: any) => m.sent > 0 || m.current_step > 0).length === 0 && <tr><td colSpan={6}><span className="mute">No emails have been executed yet.</span></td></tr>}
-                    {allInSeq.filter((m: any) => m.sent > 0 || m.current_step > 0).map((m: any) => (
-                      <tr key={m.id} style={{ cursor: 'pointer' }} onClick={() => setOpen(m.id)}>
-                        <td className="t1">{m.business}</td>
-                        <td className="t2">{m.email}</td>
-                        <td><span className="mute" style={{ fontSize: 12 }}>{m.sent || 0} of 5 sent</span></td>
-                        <td><Badge s={m.status} /></td>
-                        <td style={{ whiteSpace: 'nowrap' }}><span style={{ background: DAY_COLORS[(m.current_step || 1) - 1] || 'var(--line)', color: '#fff', borderRadius: 10, padding: '1px 8px', fontSize: 11, fontWeight: 700 }}>Step {m.current_step || 0}</span></td>
-                        <td className="t2">{when(m.last_sent_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
+        <EmailWorkflowPage folder="lender_outreach" />
 
         {/* Lenders heading + action bar */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>

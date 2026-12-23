@@ -5,44 +5,11 @@
 // Replies are read and sorted automatically (server: lib/nurture/engine.ts).
 import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHead } from '@/components/crm/ui';
-import { WorkflowBuilder } from '@/components/crm/WorkflowBuilder';
+import { EmailWorkflowPage } from './EmailWorkflowPage';
 
-type Step = { step: number; day: number; purpose: string };
-const OFFER_STEPS: Step[] = [
-  { step: 1, day: 1, purpose: 'Remind them about their previous funding offer' },
-  { step: 2, day: 3, purpose: 'Ask if they are still interested' },
-  { step: 3, day: 5, purpose: 'Reconnect and discuss their funding opportunity' },
-  { step: 4, day: 7, purpose: 'Ask if anything prevented them from moving forward' },
-  { step: 5, day: 10, purpose: 'Offer help reviewing their options' },
-  { step: 6, day: 14, purpose: 'Final friendly follow-up' },
-];
-const STMT_STEPS: Step[] = [
-  { step: 1, day: 1, purpose: 'Check in and ask for their latest business bank statements' },
-  { step: 2, day: 4, purpose: 'Short reminder: which statements and how to send them' },
-  { step: 3, day: 8, purpose: 'Why fresh statements help: options can change month to month' },
-  { step: 4, day: 11, purpose: 'Offer help: reply with a question or a good time to talk' },
-  { step: 5, day: 15, purpose: 'Make it easy: just reply with the PDFs attached' },
-  { step: 6, day: 18, purpose: 'A different, gentle angle' },
-  { step: 7, day: 22, purpose: 'Ask if later is better timing' },
-  { step: 8, day: 25, purpose: 'Last friendly note: the door stays open' },
-];
-const RENEW_STEPS: Step[] = [
-  { step: 1, day: 1, purpose: 'Check in: they may qualify for a renewal or more working capital' },
-  { step: 2, day: 3, purpose: 'What we need: latest 3-4 months of bank statements' },
-  { step: 3, day: 6, purpose: 'Ask about their plans: growth, inventory, slow season' },
-  { step: 4, day: 10, purpose: 'Offer a quick call at a time that suits them' },
-  { step: 5, day: 14, purpose: 'Last friendly note: the door stays open' },
-];
-const STAGE_STEPS: Record<string, Step[]> = {
-  stage_docs: Array.from({ length: 7 }, (_, i) => ({ step: i + 1, day: i + 1, purpose: ['Request missing documents', 'Reminder: which documents and how to send', 'Why we need these documents', 'Just reply with the PDFs', 'Can I help with the documents?', 'Anything in the way?', 'Last reminder'][i] })),
-  stage_ona: Array.from({ length: 7 }, (_, i) => ({ step: i + 1, day: i + 1, purpose: ['Following up on your offer', 'What would make it work?', 'Other options for you', 'Quick call?', 'Is later better?', 'Any questions?', 'The door stays open'][i] })),
-  stage_review: [{ step: 1, day: 1, purpose: 'Your file is being reviewed' }],
-  stage_accepted: [{ step: 1, day: 1, purpose: 'Congratulations: get ready for the agreement' }],
-  stage_funded: [{ step: 1, day: 1, purpose: 'Congratulations on your funding' }, { step: 2, day: 7, purpose: 'One-week check-in' }, { step: 3, day: 30, purpose: '30-day check-in' }, { step: 4, day: 60, purpose: '60-day check-in' }, { step: 5, day: 90, purpose: '90-day check-in: future needs' }],
-};
-const PIPE_COLORS = ['var(--acc)', 'var(--good)', '#6366f1', '#f59e0b', '#ec4899', '#14b8a6', '#8b5cf6', '#f97316'];
 
 const FILTERS: [string, string, (m: any) => boolean][] = [
   ['all', 'All', (m) => m.status !== 'excluded'],
@@ -77,7 +44,7 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState('');
   const f = 'all';
-  const [grp, setGrp] = useState(() => typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('grp') || '' : '');
+  const [grp, setGrp] = useState(useSearchParams().get('grp') || ''); // not window.location: it still holds the old page right after a click
   const [app, setApp] = useState<string | null>(null);
   const ST = seq === 'statements', RN = seq === 'renewal', SG = seq === 'stages';
   const STAGE_NAMES: Record<string, string> = { stage_docs: 'Missing Bank Statements', stage_ona: 'Offer Not Accepted', stage_review: 'In Underwriting', stage_accepted: 'Offer Accepted', stage_funded: 'Funded' };
@@ -96,10 +63,10 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
   }, []);
   useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [load]);
 
-  const [stepFilter, setStepFilter] = useState<number | null>(null);
-  const [tplOpen, setTplOpen] = useState<number | null>(null);
-  const [wfTab, setWfTab] = useState<'builder' | 'settings' | 'history' | 'logs'>('builder');
-  const steps: Step[] = ST ? STMT_STEPS : RN ? RENEW_STEPS : SG ? (grp ? STAGE_STEPS[grp] || [] : []) : OFFER_STEPS;
+  // the folder this page shows; "All" stages is not one folder, so it has no workflow
+  const folder = SG ? (STAGE_NAMES[grp] ? grp : '') : seq;
+  const [dirty, setDirty] = useState(false);
+  const goStage = (g: string) => { if (g !== grp && (!dirty || confirm('Your workflow changes are not saved. Leave them?'))) { setDirty(false); setGrp(g); } };
 
   const run = async (label: string, fn: () => Promise<string | void>) => {
     setBusy(label); setMsg('');
@@ -109,13 +76,9 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
     const ms: any[] = (data?.merchants || []).filter(inSeq);
     const flt = FILTERS.find((x) => x[0] === f)![2];
     const t = q.trim().toLowerCase();
-    let out = ms.filter(flt).filter((m) => !t || [m.business, m.contact_name, m.email, m.lender].some((v) => String(v || '').toLowerCase().includes(t)));
-    if (stepFilter !== null) {
-      if (stepFilter === 0) out = out.filter((m) => (m.current_step ?? 0) === 0 && m.status !== 'excluded');
-      else out = out.filter((m) => (m.current_step === stepFilter || m.next_step === stepFilter));
-    }
+    const out = ms.filter(flt).filter((m) => !t || [m.business, m.contact_name, m.email, m.lender].some((v) => String(v || '').toLowerCase().includes(t)));
     return out;
-  }, [data, f, q, inSeq, stepFilter]);
+  }, [data, f, q, inSeq]);
   const ids = [...sel];
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -137,58 +100,6 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
   const seqCount = (k: string) => (data?.merchants || []).filter((m: any) => m.sequence === k && !['excluded', 'completed', 'stopped'].includes(m.status)).length;
   const segCount = (g: string) => (data?.merchants || []).filter((m: any) => m.sequence === 'statements' && m.segment === g && m.status !== 'excluded').length;
   const B = (label: string, onClick: () => void, pri = false) => <button className={'btn sm' + (pri ? ' pri' : '')} disabled={!!busy || !sel.size} onClick={onClick}>{label}</button>;
-
-  const stepCounts = useMemo(() => {
-    const ms: any[] = (data?.merchants || []).filter(inSeq).filter((m: any) => m.status !== 'excluded');
-    const counts: Record<number, { waiting: number; active: number; sent: number; replied: number }> = {};
-    for (const st of steps) counts[st.step] = { waiting: 0, active: 0, sent: 0, replied: 0 };
-    counts[0] = { waiting: 0, active: 0, sent: 0, replied: 0 };
-    for (const m of ms) {
-      const cs = m.current_step ?? 0;
-      const ns = m.next_step ?? null;
-      if (['completed', 'stopped', 'opted_out', 'no_response'].includes(m.status)) {
-        if (counts[cs]) counts[cs].sent++;
-      } else if (m.last_reply_at) {
-        if (counts[cs]) counts[cs].replied++;
-      } else if (cs > 0) {
-        if (ns && counts[ns]) counts[ns].active++;
-        else if (counts[cs]) counts[cs].sent++;
-      } else {
-        counts[0].waiting++;
-      }
-    }
-    return counts;
-  }, [data, inSeq, steps]);
-
-  const leadsPerStep = useMemo(() => {
-    const ms: any[] = (data?.merchants || []).filter(inSeq).filter((m: any) => m.status !== 'excluded');
-    const map: Record<number, any[]> = { 0: [] };
-    for (const st of steps) map[st.step] = [];
-    for (const m of ms) {
-      const cs = m.current_step ?? 0;
-      if (map[cs]) map[cs].push(m);
-      else if (map[0]) map[0].push(m);
-    }
-    return map;
-  }, [data, inSeq, steps]);
-
-  const allInSeq = useMemo(() => (data?.merchants || []).filter(inSeq), [data, inSeq]);
-  const sentEmails = useMemo(() => {
-    const logs: any[] = [];
-    for (const m of allInSeq) {
-      if (m.sent && m.sent > 0) {
-        for (let s = 1; s <= m.sent; s++) {
-          logs.push({ business: m.business, email: m.email, step: s, status: 'sent', id: m.id });
-        }
-      }
-    }
-    return logs;
-  }, [allInSeq]);
-
-  const removeFromSeq = async (mid: string, biz: string) => {
-    if (!confirm(`Remove ${biz} from this sequence? Unsent emails are cancelled.`)) return;
-    await run('Removing…', async () => { await call('stop', { ids: [mid] }); return `${biz} removed from sequence.`; });
-  };
 
   return (
     <main className="view" style={{ maxWidth: 'none' }}>
@@ -223,131 +134,11 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
         </div>
 
 
-        {/* GHL-Style Workflow Builder with Tabs */}
-        {steps.length > 0 && (
-          <div className="card" style={{ margin: '0 0 16px', padding: 0, overflow: 'hidden' }}>
-            {/* Tab bar */}
-            <div style={{ display: 'flex', borderBottom: '2px solid var(--line)', background: 'var(--panel)' }}>
-              {([['builder', 'Builder'], ['settings', 'Settings'], ['history', 'Enrollment History'], ['logs', 'Execution Logs']] as const).map(([k, label]) => (
-                <button key={k} onClick={() => setWfTab(k)} style={{ padding: '10px 20px', fontSize: 14, fontWeight: wfTab === k ? 700 : 500, border: 'none', borderBottom: wfTab === k ? '2px solid var(--acc)' : '2px solid transparent', marginBottom: -2, background: 'transparent', cursor: 'pointer', color: wfTab === k ? 'var(--acc)' : 'var(--fg)', transition: 'color .15s' }}>{label}</button>
-              ))}
-            </div>
-
-            {/* Builder tab — React Flow */}
-            {wfTab === 'builder' && (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px 0' }}>
-                  <span className="mute" style={{ fontSize: 13 }}>{steps.length} step{steps.length === 1 ? '' : 's'} · {SG && grp ? (STAGE_STEPS[grp]?.[0]?.day === 1 && STAGE_STEPS[grp]?.length > 1 && STAGE_STEPS[grp]?.[1]?.day === 2 ? 'daily, weekdays' : '') : ST ? '4 weeks' : `${steps[steps.length - 1].day} days`} · Drip mode</span>
-                  {stepFilter !== null && <button className="btn sm ghost" onClick={() => setStepFilter(null)} style={{ fontSize: 12 }}>Show all</button>}
-                </div>
-                <WorkflowBuilder
-                  steps={steps}
-                  stepCounts={stepCounts}
-                  leadsPerStep={leadsPerStep}
-                  stepFilter={stepFilter}
-                  setStepFilter={setStepFilter}
-                  tplOpen={tplOpen}
-                  setTplOpen={setTplOpen}
-                  onRemoveLead={removeFromSeq}
-                  completedCount={allInSeq.filter((m: any) => ['completed', 'stopped', 'opted_out', 'no_response'].includes(m.status)).length}
-                  isStage={SG}
-                />
-              </div>
-            )}
-
-            {/* Settings tab */}
-            {wfTab === 'settings' && (
-              <div style={{ padding: 20 }}>
-                <h3 style={{ margin: '0 0 16px', fontSize: 16, fontWeight: 600 }}>Sequence Settings</h3>
-                <div style={{ display: 'grid', gap: 12, maxWidth: 500 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                    <span className="mute" style={{ fontSize: 13 }}>Sequence name</span>
-                    <span style={{ fontWeight: 600, fontSize: 14 }}>{SG ? (stageName || 'Stage emails') : ST ? 'Get bank statements' : RN ? 'Renewal follow-up' : 'Offer follow-up'}</span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                    <span className="mute" style={{ fontSize: 13 }}>Total steps</span>
-                    <span style={{ fontWeight: 600 }}>{steps.length} emails</span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                    <span className="mute" style={{ fontSize: 13 }}>Duration</span>
-                    <span style={{ fontWeight: 600 }}>{steps.length > 0 ? `${steps[steps.length - 1].day} days` : '—'}</span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                    <span className="mute" style={{ fontSize: 13 }}>Drip mode</span>
-                    <span style={{ fontWeight: 600 }}>Enabled — emails are spaced over the schedule</span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                    <span className="mute" style={{ fontSize: 13 }}>Stop triggers</span>
-                    <span style={{ fontSize: 13 }}>Reply received, opt-out, {SG ? 'deal moves to another stage, documents arrive' : RN ? 'renewal completed' : ST ? 'statements received' : 'merchant funds'}</span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                    <span className="mute" style={{ fontSize: 13 }}>Sending</span>
-                    <span style={{ fontSize: 13 }}>Nothing sent until Approve is pressed. {ST ? 'Max 2 a week, weekdays only.' : SG ? 'Weekdays only.' : 'Sent on schedule after Day 1 approval.'}</span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, alignItems: 'center' }}>
-                    <span className="mute" style={{ fontSize: 13 }}>Enrolled</span>
-                    <span style={{ fontWeight: 600 }}>{allInSeq.length} merchants</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Enrollment History tab */}
-            {wfTab === 'history' && (
-              <div style={{ padding: 20 }}>
-                <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>Enrollment History</h3>
-                <div className="tw">
-                  <table className="stack" style={{ width: '100%' }}>
-                    <thead><tr><th>Business</th><th>Email</th><th>Status</th><th>Step</th><th>Enrolled</th><th>Action</th></tr></thead>
-                    <tbody>
-                      {allInSeq.length === 0 && <tr><td colSpan={6}><span className="mute">No merchants enrolled yet.</span></td></tr>}
-                      {allInSeq.slice(0, 50).map((m: any) => (
-                        <tr key={m.id}>
-                          <td className="t1">{m.business}</td>
-                          <td className="t2">{m.email}</td>
-                          <td><Badge s={m.status} /></td>
-                          <td style={{ whiteSpace: 'nowrap' }}>{m.current_step ? <span className="mute" style={{ fontSize: 12 }}>{m.sent || m.current_step} of {m.emails || nEmails}</span> : <span className="mute" style={{ fontSize: 12 }}>—</span>}</td>
-                          <td className="t2">{day(m.created_at || m.enrolled_at)}</td>
-                          <td>{!['completed', 'stopped', 'opted_out'].includes(m.status) ? <button className="btn sm ghost" style={{ fontSize: 11, color: 'var(--bad)' }} onClick={() => removeFromSeq(m.id, m.business)}>Remove</button> : <span className="mute" style={{ fontSize: 11 }}>Done</span>}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {allInSeq.length > 50 && <p className="mute" style={{ padding: 8, fontSize: 13 }}>Showing 50 of {allInSeq.length}. Use the table below to see all.</p>}
-                </div>
-              </div>
-            )}
-
-            {/* Execution Logs tab */}
-            {wfTab === 'logs' && (
-              <div style={{ padding: 20 }}>
-                <h3 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>Execution Logs</h3>
-                <div className="tw">
-                  <table className="stack" style={{ width: '100%' }}>
-                    <thead><tr><th>Business</th><th>Email</th><th>Step</th><th>Status</th><th>Current Step</th><th>Last Sent</th></tr></thead>
-                    <tbody>
-                      {allInSeq.filter((m: any) => m.sent > 0 || m.current_step > 0).length === 0 && <tr><td colSpan={6}><span className="mute">No emails have been executed yet.</span></td></tr>}
-                      {allInSeq.filter((m: any) => m.sent > 0 || m.current_step > 0).map((m: any) => (
-                        <tr key={m.id} style={{ cursor: 'pointer' }} onClick={() => setOpen(m.id)}>
-                          <td className="t1">{m.business}</td>
-                          <td className="t2">{m.email}</td>
-                          <td><span className="mute" style={{ fontSize: 12 }}>{m.sent || 0} of {m.emails || nEmails} sent</span></td>
-                          <td><Badge s={m.status} /></td>
-                          <td style={{ whiteSpace: 'nowrap' }}><span style={{ background: PIPE_COLORS[(m.current_step || 1) - 1] || 'var(--line)', color: '#fff', borderRadius: 10, padding: '1px 8px', fontSize: 11, fontWeight: 700 }}>Step {m.current_step || 0}</span></td>
-                          <td className="t2">{when(m.last_sent_at)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        {folder ? <EmailWorkflowPage key={folder} folder={folder} onDirty={setDirty} /> : null}
 
         {SG ? <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-          <button className={'btn sm' + (!grp ? ' pri' : '')} onClick={() => setGrp('')}>All</button>
-          {(data.stageSeqs || []).map((g: any) => <button key={g.key} className={'btn sm' + (grp === g.key ? ' pri' : '')} onClick={() => setGrp(g.key)}>{g.name} ({seqCount(g.key)})</button>)}
+          <button className={'btn sm' + (!grp ? ' pri' : '')} onClick={() => goStage('')}>All</button>
+          {(data.stageSeqs || []).map((g: any) => <button key={g.key} className={'btn sm' + (grp === g.key ? ' pri' : '')} onClick={() => goStage(g.key)}>{g.name} ({seqCount(g.key)})</button>)}
         </div> : null}
         {ST ? <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
           <button className={'btn sm' + (!grp ? ' pri' : '')} onClick={() => setGrp('')}>All groups</button>

@@ -4,7 +4,6 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { PageHead } from '@/components/crm/ui';
-import { EmailWorkflowList } from '@/components/crm/EmailWorkflowList';
 
 const ITEMS = [
   { href: '/nurture/offer', seq: 'offer', title: 'Offer follow-up (14 days)', sub: 'Merchants who had an offer but did not fund · 6 emails' },
@@ -27,9 +26,7 @@ export function NurtureOverview() {
   }, []);
   return (
     <main className="view">
-      <PageHead crumb="Nurture Sequence" title="Nurture Sequence" sub="Build your own email workflow, or open an existing automation" />
-      <EmailWorkflowList />
-      <h2 style={{ fontSize: 18, margin: '0 0 10px' }}>Existing automations</h2>
+      <PageHead crumb="Nurture Sequence" title="Nurture Sequence" sub="Open a folder to build its email workflow" />
       {err ? <div className="alert warn" role="alert"><span>{err}</span></div> : null}
       {data?.missingEmail?.length > 0 && (
         <div className="alert warn" style={{ maxWidth: 900, flexDirection: 'column', alignItems: 'stretch' }}>

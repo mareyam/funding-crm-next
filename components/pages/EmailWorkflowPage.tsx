@@ -1,20 +1,23 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// folder = shown inside a Nurture folder: its one workflow, or an empty one that is created on the first Save.
 // One manual email workflow: canvas, people and controls (user, 12/23). The rules for people already in it are in
 // supabase/migrations/20261224000047_email_workflows.sql (email_workflow_save).
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PageHead } from '@/components/crm/ui';
 import { EmailWorkflowCanvas } from '@/components/crm/EmailWorkflowCanvas';
 import { WfModal } from '@/components/crm/WfModal';
+import { FOLDERS } from '@/lib/workflows/folders';
 import { PERSON, splitWait, STATUS, UNITS, waitText, wfGet, wfPost, type WfStep } from '@/lib/workflows/client';
 
 const when = (t: string) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 const clean = (s: any): WfStep => ({ id: s.id, kind: s.kind, subject: s.subject, body: s.body, wait_minutes: s.wait_minutes });
 
-export function EmailWorkflowPage({ id }: { id: string }) {
+export function EmailWorkflowPage({ id: given = '', folder, onDirty }: { id?: string; folder?: string; onDirty?: (d: boolean) => void }) {
+  const [id, setId] = useState(given);
   const router = useRouter();
   const [d, setD] = useState<any>(null);
   const [steps, setStepsRaw] = useState<WfStep[]>([]);
@@ -29,13 +32,19 @@ export function EmailWorkflowPage({ id }: { id: string }) {
   const [adding, setAdding] = useState(false);
   const setSteps = useCallback((s: WfStep[]) => { setStepsRaw(s); setDirty(true); }, []);
 
-  const load = useCallback(async (keepEdits = false) => {
-    const j = await wfGet('?id=' + encodeURIComponent(id));
+  const load = useCallback(async (keepEdits = false, open = id) => {
+    const j = open ? await wfGet('?id=' + encodeURIComponent(open)) : { workflow: { name: FOLDERS[folder!], status: 'draft', version: 1 }, steps: [], people: [], sentByStep: {}, canDelete: false };
     setD(j);
     if (!keepEdits) { setStepsRaw(j.steps.map(clean)); setNameRaw(j.workflow.name); setDirty(false); }
     return j;
-  }, [id]);
-  useEffect(() => { load().catch((e) => setErr(e.message)); }, [load]);
+  }, [id, folder]);
+  const first = useRef(load);
+  useEffect(() => { (async () => {
+    const own = folder ? (await wfGet('?folder=' + folder)).id || '' : given;
+    if (own) setId(own);
+    await first.current(false, own);
+  })().catch((e) => setErr(e.message)); }, [folder, given]);
+  useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
   useEffect(() => { if (!dirty) return; const w = (e: BeforeUnloadEvent) => e.preventDefault(); addEventListener('beforeunload', w); return () => removeEventListener('beforeunload', w); }, [dirty]);
 
   const act = async (what: string, f: () => Promise<string | void>) => {
@@ -44,6 +53,7 @@ export function EmailWorkflowPage({ id }: { id: string }) {
     setBusy('');
   };
   const here = useMemo(() => { const o: Record<string, number> = {}; for (const p of d?.people || []) if (p.status === 'active' && p.step_id) o[p.step_id] = (o[p.step_id] || 0) + 1; return o; }, [d]);
+  if (!d && folder) return <div className="card" style={{ margin: '0 0 16px' }}>{err ? <span role="alert">{err}</span> : <span className="mute"><span className="spinner" />Loading the workflow…</span>}</div>;
   if (!d) return <main className="view"><PageHead crumb={<Link href="/nurture">Nurture Sequence</Link>} title="Workflow" />{err ? <div className="alert warn" role="alert"><span>{err}</span></div> : <div className="mute"><span className="spinner" />Loading…</div>}</main>;
 
   const wf = d.workflow, inside = d.people.filter((p: any) => p.status === 'active').length, step = steps.find((s) => s.id === sel) || null;
@@ -51,7 +61,11 @@ export function EmailWorkflowPage({ id }: { id: string }) {
   const at = steps.findIndex((s) => s.id === sel);
   const move = (by: number) => { const n = [...steps]; const [s] = n.splice(at, 1); n.splice(at + by, 0, s); setSteps(n); };
 
-  const doSave = () => act('save', async () => { await wfPost('save', { id, version: wf.version, name, steps }); await load(); return 'Saved.'; });
+  const doSave = () => act('save', async () => {
+    let own = id;
+    if (!own) { own = (await wfPost('create', { name, folder })).id; setId(own); }
+    await wfPost('save', { id: own, version: wf.version, name, steps }); await load(false, own); return 'Saved.';
+  });
   const save = () => (inside ? act('save', async () => {
     const { preview: p } = await wfPost('save', { id, version: wf.version, name, steps, preview: true });
     const lines = [`${people(p.people)} ${p.people === 1 ? 'is' : 'are'} in this workflow. Everyone keeps their place and nobody gets the same email twice.`,
@@ -60,21 +74,20 @@ export function EmailWorkflowPage({ id }: { id: string }) {
       p.finished ? `${people(p.finished)}: no steps are left for them, so they finish.` : ''].filter(Boolean);
     setAsk({ title: 'Save these changes?', text: <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.6 }}>{lines.map((l) => <li key={l}>{l}</li>)}</ul>, yes: 'Save', go: doSave });
   }) : doSave());
-  const status = (s: string, done: string) => act(s, async () => { await wfPost('status', { id, status: s }); if (s === 'deleted') { router.push('/nurture'); return; } await load(true); return done; });
+  const status = (s: string, done: string) => act(s, async () => { await wfPost('status', { id, status: s }); if (s === 'deleted') { if (!folder) { router.push('/nurture'); return; } setId(''); setSel(null); setTab('builder'); await load(false, ''); return 'Deleted. This folder starts with an empty workflow again.'; } await load(true); return done; });
   const activate = () => setAsk({ title: 'Activate this workflow?', yes: 'Activate', go: () => status('active', 'Active. Emails go out by themselves from now on.'),
     text: <p style={{ margin: 0 }}>{inside ? `${people(inside)} will start getting its emails within about 15 minutes (when their step is due).` : 'Nobody is in it yet. Anyone you add starts within about 15 minutes.'} Emails go out from info@ without asking again.</p> });
   const remove = () => setAsk({ title: 'Delete this workflow?', yes: 'Delete', go: () => status('deleted', ''), text: <p style={{ margin: 0 }}>{inside ? `${people(inside)} will stop and get no more emails from it. ` : ''}The email history is kept in the database, but the workflow cannot be opened again.</p> });
 
-  return (
-    <main className="view">
-      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / Workflow</>} title={wf.name}
-        sub={<span className="row" style={{ gap: 8 }}><span className={'badge ' + STATUS[wf.status][1]}>{STATUS[wf.status][0]}</span><span>{inside} in workflow{dirty ? ' · Changes not saved yet' : ''}</span></span>}
-        actions={<>
+  const info = <span className="row" style={{ gap: 8 }}><span className={'badge ' + STATUS[wf.status][1]}>{STATUS[wf.status][0]}</span><span>{inside} in workflow{dirty ? ' · Changes not saved yet' : ''}</span></span>;
+  const buttons = <>
           <button className="btn" disabled={!dirty || !!busy} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
           {wf.status === 'active' ? <button className="btn" disabled={!!busy} onClick={() => status('paused', 'Paused. Nothing is sent until you activate it again.')}>Pause</button>
-            : <button className="btn pri" disabled={dirty || !!busy} title={dirty ? 'Save your changes first' : undefined} onClick={activate}>Activate</button>}
+            : <button className="btn pri" disabled={!id || dirty || !!busy} title={!id || dirty ? 'Save your changes first' : undefined} onClick={activate}>Activate</button>}
           {d.canDelete ? <button className="btn" style={{ color: 'var(--bad)' }} disabled={!!busy} onClick={remove}>Delete</button> : null}
-        </>} />
+  </>;
+  const inner = (
+    <>
       {err ? <div className="alert warn" role="alert"><span>{err}</span></div> : null}
       {note ? <div className="alert good" role="status"><span>{note}</span></div> : null}
       <div className="tabs">
@@ -86,7 +99,7 @@ export function EmailWorkflowPage({ id }: { id: string }) {
         <div className="wfb">
           <style>{'.wfb{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}.wfb>.card{margin:0}@media(max-width:1000px){.wfb{grid-template-columns:minmax(0,1fr)}}'}</style>
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-            <EmailWorkflowCanvas steps={steps} setSteps={setSteps} selected={sel} select={setSel} here={here} sent={d.sentByStep} />
+            <EmailWorkflowCanvas steps={steps} setSteps={setSteps} selected={sel} select={setSel} here={here} sent={d.sentByStep} inPage={!!folder} />
           </div>
           <div className="card">
             {!step ? (
@@ -112,7 +125,7 @@ export function EmailWorkflowPage({ id }: { id: string }) {
             )}
           </div>
         </div>
-      ) : <People d={d} busy={!!busy} onAdd={() => setAdding(true)} onRemove={(ids) => setAsk({ title: `Remove ${people(ids.length)}?`, yes: 'Remove', text: <p style={{ margin: 0 }}>They get no more emails from this workflow. Their history stays here.</p>,
+      ) : <People d={d} busy={!!busy || !id} onAdd={() => setAdding(true)} onRemove={(ids) => setAsk({ title: `Remove ${people(ids.length)}?`, yes: 'Remove', text: <p style={{ margin: 0 }}>They get no more emails from this workflow. Their history stays here.</p>,
         go: () => act('remove', async () => { const r = await wfPost('remove', { people: ids }); await load(true); return `${people(r.removed)} removed.`; }) })} />}
 
       {adding ? <AddPeople inIt={new Set(d.people.filter((p: any) => ['active', 'finished'].includes(p.status)).map((p: any) => p.email))} active={wf.status === 'active'} onClose={() => setAdding(false)}
@@ -122,6 +135,21 @@ export function EmailWorkflowPage({ id }: { id: string }) {
             r.blocked.length ? `not added: ${r.blocked.map((b: any) => `${b.email} (${b.why})`).join(', ')}` : ''].filter(Boolean).join(' · ') + '.';
         }); }} /> : null}
       {ask ? <WfModal title={ask.title} onClose={() => setAsk(null)}>{ask.text}<div className="mact"><button className="btn" onClick={() => setAsk(null)}>Cancel</button><button className="btn pri" onClick={ask.go}>{ask.yes}</button></div></WfModal> : null}
+    </>
+  );
+  if (folder) return (
+    <section className="card" style={{ margin: '0 0 16px' }} aria-label="Email workflow">
+      <div className="row" style={{ gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+        <div style={{ flex: 1, minWidth: 200 }}><h2 style={{ fontSize: 18, margin: '0 0 4px', overflowWrap: 'anywhere' }}>{wf.name}</h2>{info}</div>
+        <div className="row" style={{ gap: 8 }}>{buttons}</div>
+      </div>
+      {inner}
+    </section>
+  );
+  return (
+    <main className="view">
+      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / Workflow</>} title={wf.name} sub={info} actions={buttons} />
+      {inner}
     </main>
   );
 }
@@ -156,7 +184,7 @@ function People({ d, busy, onAdd, onRemove }: { d: any; busy: boolean; onAdd: ()
         {sel.length ? <button className="btn" disabled={busy} style={{ color: 'var(--bad)' }} onClick={() => onRemove(sel)}>Remove {sel.length}</button> : null}
         <input placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search people" />
       </div>
-      {!d.people.length ? <div className="card mute">Nobody is in this workflow yet.</div> : (
+      {!d.people.length ? <div className="card mute">{d.workflow.id ? 'Nobody is in this workflow yet.' : 'Save the workflow first, then add people here.'}</div> : (
         <div className="tw"><table>
           <thead><tr><th></th><th>Person</th><th>Status</th><th>Current step</th><th>Next</th><th>Emails sent</th><th></th></tr></thead>
           <tbody>{rows.slice(0, max).map((p: any) => (
