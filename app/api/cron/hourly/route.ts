@@ -8,6 +8,7 @@ import { dailyBackup } from '@/lib/backup';
 import { stipFollowup } from '@/lib/google/stips';
 import { tellErrors } from '@/lib/alerts/errors';
 import { runAutomations } from '@/lib/crm/serverAutomations';
+import { checkAgentless } from '@/lib/alerts/agentLookup';
 
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
@@ -45,6 +46,8 @@ export async function GET(req: Request) {
     try { r.automations = await runAutomations(sb, ws); } catch (e) { r.automations = { error: (e as Error).message }; }
     // manual email workflows: waits that ended and emails that are due
     try { r.workflows = await runWorkflows(sb, ws, async () => (await workspaceToken(sb, ws)).token, t0 + 260_000); } catch (e) { r.workflows = { error: (e as Error).message }; }
+    // deals with no agent: check the sheet, then ask in Slack
+    try { r.agents = await checkAgentless(sb, ws); } catch (e) { r.agents = { error: (e as Error).message }; }
     // automatic daily backup (the first run of each New York day makes it)
     try { r.backup = await dailyBackup(sb, ws); } catch (e) { r.backup = { error: (e as Error).message }; }
     // Nurture Sequences: daily list refresh, read replies, send emails you already approved that are due (weekdays for sequence 2)

@@ -118,7 +118,8 @@ export const docBullet = (m: string) => {
   const b = m.match(/^bank statement for (\w+) (\d{4})(.*)$/);
   return b ? `${SHORT[b[1]] || b[1]} ${b[2]} bank statement${b[3]}` : m.charAt(0).toUpperCase() + m.slice(1);
 };
-export const alertTitle = (what: string, business: string) => `🚨 ${what}: ${String(business || '').toUpperCase()}`;
+const ALERT_EMOJI: Record<string, string> = { 'Approval': '💵', 'Lender needs': '💼', 'Missing documents': '🚨' };
+export const alertTitle = (what: string, business: string) => `${ALERT_EMOJI[what] || '🚨'} ${what}: ${String(business || '').toUpperCase()}`;
 export const slackBullets = (title: string, items: string[], code: string, more: string[] = [], sendTo = true) =>
   [`*${esc(title)}*`, ...[...items, ...(sendTo ? [SEND_TO] : []), ...more].map((x) => `• ${esc(x)}`), `• Open deal: <${dealLink(code)}|${esc(code)}>`].join('\n');
 

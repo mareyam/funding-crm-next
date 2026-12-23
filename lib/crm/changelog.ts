@@ -4,6 +4,11 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-24', title: 'Agent lookup and notification emojis', what: [
+    'Deals with no agent are checked automatically: the submission sheet is read first, then a Slack message asks in #funding-doctors.',
+    'Each deal is asked about only once. If the sheet has the agent, the deal is updated without asking.',
+    'Notification emojis standardized: 💵 Approval, 💼 Lender needs, 🚨 Missing documents.',
+  ], before: 'All notifications used 🚨 regardless of type. Deals with no agent stayed blank.', commits: [] },
   { date: '2026-12-24', title: 'Sheet Posts: Google Sheet integration on social media page', what: [
     'New "Sheet Posts" tab on the social media page pulls posts from the Google Sheet (title, content, images, status).',
     'All 8 columns shown: Date, Post Title, Content, Generated Image, Status, Recreated Image 1-3.',
