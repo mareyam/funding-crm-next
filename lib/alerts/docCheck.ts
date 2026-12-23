@@ -122,6 +122,14 @@ export const alertTitle = (what: string, business: string) => `🚨 ${what}: ${S
 export const slackBullets = (title: string, items: string[], code: string, more: string[] = []) =>
   [`*${esc(title)}*`, ...[...items, SEND_TO, ...more].map((x) => `• ${esc(x)}`), `• Open deal: <${dealLink(code)}|${esc(code)}>`].join('\n');
 
+/** The same bullets by email to the team list (ALERT_TO, BCC Maryam). */
+export async function emailTeam(sb: any, ws: string, title: string, items: string[], code: string, more: string[] = []) {
+  const { token } = await workspaceToken(sb, ws);
+  const b64 = (t: string) => Buffer.from(t).toString('base64');
+  const body = [title, '', ...[...items, SEND_TO, ...more, `Open deal: ${dealLink(code)}`].map((x) => `• ${x}`), ''].join('\n');
+  await sendMime(token, `From: Allstate Fund Pros <${MAIL_FROM}>\r\nTo: ${[...new Set(ALERT_TO)].join(', ')}\r\nBcc: ${ALERT_BCC}\r\nSubject: =?UTF-8?B?${b64(`${title} (${code})`)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body)}`);
+}
+
 /** The document itself, without the account number or the reason, so a small wording change is never a "new" document. */
 const docKey = (m: string) => m.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
 
@@ -175,15 +183,8 @@ export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: {
   if (sent) { check.alerted = [...alerted, mail.id].slice(-30); check.alertedAt = check.at; }
   // email the team list (ALERT_TO, BCC Maryam)
   await once('email', String((prev as any)?.emailedKey || '').split('|').filter(Boolean), async () => {
-    try {
-      const { token } = await workspaceToken(sb, ws);
-      const b64 = (t: string) => Buffer.from(t).toString('base64');
-      const body = [title, '', ...[...bullets, SEND_TO, `Open deal: ${dealLink(deal.code)}`].map((x) => `• ${x}`), ''].join('\n');
-      const raw = `From: Allstate Fund Pros <${MAIL_FROM}>\r\nTo: ${[...new Set(ALERT_TO)].join(', ')}\r\nBcc: ${ALERT_BCC}\r\nSubject: =?UTF-8?B?${b64(`${title} (${deal.code})`)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body)}`;
-      await sendMime(token, raw);
-      (check as any).emailedAt = check.at;
-      return true;
-    } catch (e) { console.error('[missing docs email]', (e as Error).message); await tellErrors(sb, ws, 'Missing-documents email was not sent', [(e as Error).message], deal); return false; }
+    try { await emailTeam(sb, ws, title, bullets, deal.code); (check as any).emailedAt = check.at; return true; }
+    catch (e) { console.error('[missing docs email]', (e as Error).message); await tellErrors(sb, ws, 'Missing-documents email was not sent', [(e as Error).message], deal); return false; }
   });
   // fresh read so nothing written to extra in the meantime is lost
   await changeExtra(sb, dealId, (extra) => ({ ...extra, docCheck: { ...check, alerted: [...new Set([...(extra.docCheck?.alerted || []), ...(check.alerted || [])])].slice(-30), filesTold: [...new Set([...(extra.docCheck?.filesTold || []), ...told])].slice(-30) } }));

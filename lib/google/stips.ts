@@ -6,7 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { gmailFinders, recoverDrafting } from '@/lib/jobs/recover';
 import { withLender } from './gmailProcess';
 import { sendSlack } from '@/lib/alerts/slack';
-import { alertTitle, markTold, slackBullets, toldList, unmarkTold } from '@/lib/alerts/docCheck';
+import { alertTitle, emailTeam, markTold, slackBullets, toldList, unmarkTold } from '@/lib/alerts/docCheck';
 import { queueClient } from '@/lib/jobs/queue';
 import { createHash } from 'node:crypto';
 
@@ -51,7 +51,7 @@ export async function recordStip(sb: Sb, ws: string, deal: any, lender: any, ite
   return { items: list, task: task.id };
 }
 
-/** "Lender needs" in #funding-doctors: each request of a lender on a deal is posted once (kept on the job list, see toldList). */
+/** "Lender needs" in #funding-doctors and by email to the team: each request of a lender on a deal is posted once (kept on the job list, see toldList). */
 const words = (x: string) => new Set((x.toLowerCase().replace(/\bmtd\b/g, 'month to date').match(/[a-z0-9]+/g) || []).map((w) => (/^(jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)[a-z]*$/.test(w) ? w.slice(0, 3) : w.replace(/s$/, '')))
   .filter((w) => !['the', 'a', 'an', 'and', 'for', 'of', 'to', 'please', 'send', 'need', 'we'].includes(w)));
 /** The words of a request, scrambled: the list can be read by the whole team, the request itself only on the deal. */
@@ -61,12 +61,18 @@ const asked = (now: string, before: string[]) => before.some((b) => { const had 
 async function tellNeeds(sb: Sb, ws: string, d: any, lender: any, lines: string[], items: string[], question: string) {
   const clean = (Array.isArray(lines) ? lines : []).map((x) => String(x || '').replace(/\s+/g, ' ').replace(/^[•*\-\s]+/, '').trim().slice(0, 140)).filter(Boolean).slice(0, 10);
   const asks = clean.length ? clean : question.trim() ? [question.replace(/\s+/g, ' ').trim().slice(0, 300)] : items;
-  const q = queueClient(sb), prefix = `needs:${d.id}:${lender.id}:`, was = await toldList(q, ws, prefix);
-  const byKey = new Map(asks.map((a) => [askKey(a), a] as const).filter(([k]) => k && !asked(k, was)));
-  const mine = await markTold(q, ws, prefix, [...byKey.keys()]);
-  if (!mine.length) return;
-  const ok = await sendSlack(sb, ws, slackBullets(alertTitle('Lender needs', d.business), [...byKey].filter(([k]) => mine.includes(k)).map(([, x]) => x.charAt(0).toUpperCase() + x.slice(1)), d.code, [`Lender: ${lender.name}`]));
-  if (!ok) await unmarkTold(q, ws, prefix, mine);
+  const q = queueClient(sb), title = alertTitle('Lender needs', d.business), more = [`Lender: ${lender.name}`];
+  // Slack and email each keep their own list, so one failing never repeats the other
+  const once = async (prefix: string, send: (items: string[]) => Promise<boolean>) => {
+    const was = await toldList(q, ws, prefix), byKey = new Map(asks.map((a) => [askKey(a), a] as const).filter(([k]) => k && !asked(k, was)));
+    const mine = await markTold(q, ws, prefix, [...byKey.keys()]);
+    if (mine.length && !(await send([...byKey].filter(([k]) => mine.includes(k)).map(([, x]) => x.charAt(0).toUpperCase() + x.slice(1))))) await unmarkTold(q, ws, prefix, mine);
+  };
+  await once(`needs:${d.id}:${lender.id}:`, (items) => sendSlack(sb, ws, slackBullets(title, items, d.code, more)));
+  await once(`needs-email:${d.id}:${lender.id}:`, async (items) => {
+    try { await emailTeam(sb, ws, title, items, d.code, more); return true; }
+    catch (e) { await tellErrors(sb, ws, 'Lender needs email was not sent', [(e as Error).message], d); return false; }
+  });
 }
 
 // ---------- follow-up: reminders, uploads → reply draft + close ----------
