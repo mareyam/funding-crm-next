@@ -85,7 +85,7 @@ function mime(to: string, subject: string, body: string, inReplyTo: string | nul
 // Requests from before error alerts existed (35 old ones that keep failing, left alone by the user on 12/23) are not reported.
 const TELL_FROM = Date.parse('2026-12-23T15:00:00Z');
 // Only requests from after the reply fix went live are answered automatically. The 89 older ones are held (user, 12/23): the team sends those by hand.
-export const REPLY_FROM = Date.parse('2026-12-23T18:00:00Z');
+export const REPLY_FROM = Date.parse('2026-12-23T17:45:00Z');
 export const stipFollowup = (sb: Sb, ws: string, token: string | null) => watched(sb, ws, 'Lender document requests', () => followup(sb, ws, token), (r) => r.tell);
 async function followup(sb: Sb, ws: string, token: string | null) {
   const out = { reminded: 0, drafted: 0, closedByHand: 0, errors: [] as string[], tell: [] as string[], recovered: null as unknown };
