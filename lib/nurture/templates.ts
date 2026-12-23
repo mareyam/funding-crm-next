@@ -85,3 +85,9 @@ export function personalize(subject: string, body: string, to: { name?: string; 
   const put = (t: string) => (isExact(body) ? applyFill(t, fill) : t).replace(/\{(FIRST-NAME|BUSINESS|LENDER)\}/g, (all, k: string) => tags[k] || all);
   return { subject: put(subject), body: put(body), open };
 }
+
+/** Who a sequence is written for: lenders, deals (its emails list what is missing on the deal), or anyone who is not a lender. */
+export function audienceOf(key: string): 'lenders' | 'deals' | 'anyone' {
+  if (key === 'lender_outreach') return 'lenders';
+  return templateSteps(key).some((s) => FROM_DEAL.some((b) => (s.subject + s.body).includes(b))) ? 'deals' : 'anyone';
+}

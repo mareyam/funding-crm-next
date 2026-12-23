@@ -4,7 +4,8 @@ import { adminClient } from '@/lib/google/background';
 import { allRows, noTables, syncFolders } from '@/lib/workflows/engine';
 import { FOLDERS } from '@/lib/workflows/folders';
 import { savedFill } from '@/lib/workflows/personal';
-import { openBrackets } from '@/lib/nurture/templates';
+import { openBrackets, sequence, templateSteps } from '@/lib/nurture/templates';
+import { campaignPeople, contacts, previewFor } from '@/lib/workflows/campaigns';
 
 export const maxDuration = 60;
 
@@ -12,13 +13,15 @@ export const maxDuration = 60;
 // GET            the list with its numbers
 // GET ?folder=   the workflow of a Nurture folder: { id } or { id: null } when it has none yet
 // GET ?id=       one workflow: steps and people      GET ?person= one person's history      GET ?contacts=1 who can be added
+// GET ?campaigns=1 the campaigns on Marketing      GET ?audience= who can be in a campaign of a sequence, and why not
 // GET ?eligible= everyone in a Nurture folder, with their place in its workflow
-// POST {action}: create | save | status | add | remove | sync (add who is new in the folder) | pause / resume (people of a folder)
+// POST {action}: campaign (new campaign: a draft, or approved) | preview (its emails for one person) | create | save | status | add | remove | sync (add who is new in the folder) | pause / resume (people of a folder)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const emailOf = (x: unknown) => (String(x || '').match(/[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+/) || [''])[0].toLowerCase();
 const SETUP = 'The workflow tables are not in the database yet. Run supabase/migrations/20261224000047_email_workflows.sql in the Supabase SQL Editor.';
 const FOLDER_SETUP = 'The folder field is not in the database yet. Run supabase/migrations/20261224000048_workflow_folder.sql in the Supabase SQL Editor.';
+const CAMPAIGN_SETUP = 'Campaigns are not in the database yet. Run supabase/migrations/20261224000052_marketing_campaigns.sql in the Supabase SQL Editor.';
 const must = <T,>(r: { data: T; error: any }): NonNullable<T> => {
+  if (/campaign|start_stage/.test(r.error?.message || '') && ['42703', 'PGRST204'].includes(r.error.code)) throw new HttpError(409, CAMPAIGN_SETUP);
   if (r.error?.code === '42703' || (r.error?.code === 'PGRST204' && /folder/.test(r.error.message))) throw new HttpError(409, FOLDER_SETUP);
   if (r.error) throw noTables(r.error) ? new HttpError(409, SETUP) : r.error.code === 'P0001' ? new HttpError(400, r.error.message) : new Error(r.error.message);
   return r.data as NonNullable<T>;
@@ -33,6 +36,8 @@ async function checkBrackets(db: any, ws: string, steps: any[]) {
 }
 
 const folder = (x: unknown) => { if (!Object.hasOwn(FOLDERS, String(x))) throw new HttpError(400, 'That folder does not exist.'); return String(x); };
+
+const seqOf = (x: unknown) => { const s = sequence(String(x)); if (!s) throw new HttpError(400, 'That sequence does not exist.'); return s; };
 
 const FOLDER_PEOPLE = 'Pausing one person is not in the database yet. Run supabase/migrations/20261224000049_workflow_everyone_in.sql in the Supabase SQL Editor.';
 const flowOf = async (db: any, ws: string, f: string) => ((must(await db.from('email_workflows').select('id').eq('workspace_id', ws).eq('folder', f).neq('status', 'deleted').limit(1)) as any[])[0]?.id || null) as string | null;
@@ -67,23 +72,42 @@ async function context() {
   return { ...c, db };
 }
 
-/** Everyone the CRM has an email for: deals, leads, saved contacts and lenders (the Contacts page). */
-async function contacts(db: any, ws: string) {
-  const rows = (t: string, cols: string) => allRows(() => db.from(t).select(cols).eq('workspace_id', ws).order('id'), t);
-  const [deals, leads, saved, lenders] = await Promise.all([rows('deals', 'id, code, business, contact_name, contact_email, contact_phone, stage'),
-    rows('leads', 'id, business, name, email, phone, status'), rows('contacts', 'id, kind, name, company, email, phone'), rows('lenders', 'id, name, contact, email, phone')]);
-  return [
-    ...deals.map((d) => ({ ref: 'deal:' + d.id, type: 'Deal', code: d.code, stage: d.stage, name: d.contact_name, business: d.business, email: emailOf(d.contact_email), phone: d.contact_phone, deal_id: d.id })),
-    ...leads.filter((l) => l.status !== 'Converted').map((l) => ({ ref: 'lead:' + l.id, type: 'Lead', name: l.name, business: l.business, email: emailOf(l.email), phone: l.phone })),
-    ...saved.map((c) => ({ ref: 'contact:' + c.id, type: c.kind || 'Other', name: c.name, business: c.company, email: emailOf(c.email), phone: c.phone })),
-    ...lenders.map((l) => ({ ref: 'lender:' + l.id, type: 'Lender', name: l.contact, business: l.name, email: emailOf(l.email), phone: l.phone })),
-  ].map((x) => ({ ...x, name: x.name || '', business: x.business || '', phone: x.phone || '' }))
-    .sort((a, b) => (a.business || a.name).localeCompare(b.business || b.name, 'en', { numeric: true }));
+/** The chosen people. Names and addresses come from the CRM, not from the browser. */
+async function pick(db: any, ws: string, campaign: string, given: unknown) {
+  const refs = new Set((Array.isArray(given) ? given : []).map(String));
+  const people = (campaign ? await campaignPeople(db, ws, campaign) : await contacts(db, ws)).filter((c: any) => refs.has(c.ref) && c.email && !c.why) as any[];
+  if (!people.length) throw new HttpError(400, 'Choose at least one person with an email.');
+  return people;
+}
+async function addPicked(db: any, ws: string, wf: string, people: any[], actor: string) {
+  const r = must(await db.rpc('email_workflow_add', { p_ws: ws, p_workflow: wf, p_people: people.map((c) => ({ email: c.email, name: c.name, business: c.business, phone: c.phone, deal_id: c.deal_id || '' })), p_actor: actor })) as any;
+  // campaigns: a deal that moves on from this stage gets no more emails
+  if ((must(await db.from('email_workflows').select('*').eq('id', wf).limit(1)) as any[])[0]?.campaign) {
+    for (const stage of new Set(people.filter((c) => c.deal_id && c.stage).map((c) => c.stage))) {
+      const deals = people.filter((c) => c.stage === stage && c.deal_id).map((c) => c.deal_id);
+      for (let i = 0; i < deals.length; i += 100) must({ data: true, error: (await db.from('email_workflow_people').update({ start_stage: stage }).eq('workflow_id', wf).eq('status', 'active').in('deal_id', deals.slice(i, i + 100))).error });
+    }
+  }
+  return r;
 }
 
 export async function GET(req: Request) {
   try {
     const { db, ws, access } = await context(), q = new URL(req.url).searchParams;
+    if (q.get('campaigns')) {
+      const list = must(await db.from('email_workflows').select('id, name, status, campaign, created_at').eq('workspace_id', ws).not('campaign', 'is', null).neq('status', 'deleted').order('created_at', { ascending: false })) as any[];
+      const ids = list.map((w) => w.id);
+      const [people, sent] = ids.length ? await Promise.all([allRows(() => db.from('email_workflow_people').select('workflow_id, status').in('workflow_id', ids).order('id'), 'people'),
+        allRows(() => db.from('email_workflow_history').select('workflow_id').in('workflow_id', ids).eq('kind', 'email').eq('status', 'sent').order('id'), 'emails')]) : [[], []];
+      const n = (f: (p: any) => boolean) => count(people.filter(f).map((p) => p.workflow_id));
+      const all = n(() => true), inside = n((p) => p.status === 'active'), replied = n((p) => ['replied', 'opted_out'].includes(p.status)), mails = count(sent.map((h) => h.workflow_id));
+      return Response.json({ campaigns: list.map((w) => ({ ...w, people: all[w.id] || 0, active: inside[w.id] || 0, replied: replied[w.id] || 0, sent: mails[w.id] || 0 })) });
+    }
+    if (q.get('audience')) {
+      const { key } = seqOf(q.get('audience'));
+      must(await db.from('email_workflows').select('campaign').limit(1));
+      return Response.json({ people: await campaignPeople(db, ws, key), fill: await savedFill(db, ws) });
+    }
     if (q.get('contacts')) return Response.json({ contacts: await contacts(db, ws) });
     if (q.get('folder')) {
       const f = must(await db.from('email_workflows').select('id').eq('workspace_id', ws).eq('folder', folder(q.get('folder'))).neq('status', 'deleted').limit(1)) as any[];
@@ -106,7 +130,7 @@ export async function GET(req: Request) {
       ]);
       const code = new Map(deals.map((d) => [d.id, d.code])), n = new Map<string, number>();
       for (const h of sent) if (h.status === 'sent') n.set(h.person_id, (n.get(h.person_id) || 0) + 1);
-      return Response.json({ workflow: w[0], steps, canDelete: access === 'global_admin', sentByStep: count(sent.filter((h) => h.status === 'sent').map((h) => h.step_id)),
+      return Response.json({ workflow: w[0], ...(w[0].campaign ? { fill: await savedFill(db, ws) } : {}), steps, canDelete: access === 'global_admin', sentByStep: count(sent.filter((h) => h.status === 'sent').map((h) => h.step_id)),
         people: people.map((p) => ({ ...p, deal_code: code.get(p.deal_id) || null, sent: n.get(p.id) || 0 })) });
     }
     const r = await db.from('email_workflows').select('*').eq('workspace_id', ws).neq('status', 'deleted').order('created_at');
@@ -127,6 +151,32 @@ export async function POST(req: Request) {
     const { db, ws, memberId } = await context();
     const name = String(b.name || '').trim().slice(0, 120);
     switch (b.action) {
+      case 'preview': {
+        const { key } = seqOf(b.key), who = (await contacts(db, ws)).find((c) => c.ref === b.ref) || null;
+        const emails = (Array.isArray(b.emails) ? b.emails : []).slice(0, 20).map((e: any) => ({ subject: String(e?.subject || '').slice(0, 200), body: String(e?.body || '').slice(0, 10000) }));
+        return Response.json({ emails: await previewFor(db, ws, key, who, emails, await savedFill(db, ws)) });
+      }
+      case 'campaign': {
+        const { key } = seqOf(b.key), base = templateSteps(key), typed = Array.isArray(b.emails) ? b.emails : [];
+        if (!name) throw new HttpError(400, 'Give the campaign a name.');
+        let n = 0;
+        const steps = base.map((s) => { // the waits are always those of the sequence; the emails may have been edited
+          const e = s.kind === 'email' ? typed[n++] : null;
+          return { ...s, id: crypto.randomUUID(), ...(e ? { subject: String(e.subject || '').slice(0, 200), body: String(e.body || '').slice(0, 10000) } : {}) };
+        });
+        if (typed.length && typed.length !== n) throw new HttpError(400, 'The emails do not match this sequence. Reload the page.');
+        if (b.approve) await checkBrackets(db, ws, steps);
+        const people = await pick(db, ws, key, b.refs);
+        const made = must(await db.from('email_workflows').insert({ workspace_id: ws, name, created_by: memberId, campaign: key }).select('id').single()) as any;
+        const set = async (status: string) => must({ data: true, error: (await db.rpc('email_workflow_status', { p_ws: ws, p_workflow: made.id, p_status: status, p_actor: memberId })).error });
+        try {
+          must(await db.rpc('email_workflow_save', { p_ws: ws, p_workflow: made.id, p_version: 1, p_name: name, p_steps: steps, p_preview: false }));
+          const r = await addPicked(db, ws, made.id, people, memberId);
+          if (!r.added) throw new HttpError(400, 'Nobody could be added.');
+          if (b.approve) await set('active');
+          return Response.json({ id: made.id, ...r });
+        } catch (e) { await set('deleted'); throw e; } // all or nothing: a half-made campaign never sends
+      }
       case 'create': {
         if (!name) throw new HttpError(400, 'Give the workflow a name.');
         const made = await db.from('email_workflows').insert({ workspace_id: ws, name, created_by: memberId, ...(b.folder ? { folder: folder(b.folder) } : {}) }).select('id').single();
@@ -166,11 +216,8 @@ export async function POST(req: Request) {
         return Response.json(must(r));
       }
       case 'add': {
-        const refs = new Set((Array.isArray(b.refs) ? b.refs : []).map(String));
-        // names and addresses come from the CRM, not from the browser
-        const people = (await contacts(db, ws)).filter((c) => refs.has(c.ref) && c.email).map((c: any) => ({ email: c.email, name: c.name, business: c.business, phone: c.phone, deal_id: c.deal_id || '' }));
-        if (!people.length) throw new HttpError(400, 'Choose at least one person with an email.');
-        return Response.json(must(await db.rpc('email_workflow_add', { p_ws: ws, p_workflow: id(b.id), p_people: people, p_actor: memberId })));
+        const w = (must(await db.from('email_workflows').select('*').eq('workspace_id', ws).eq('id', id(b.id)).limit(1)) as any[])[0];
+        return Response.json(await addPicked(db, ws, id(b.id), await pick(db, ws, w?.campaign || '', b.refs), memberId));
       }
       case 'remove': {
         const ids = (Array.isArray(b.people) ? b.people : []).slice(0, 1000).map(id);

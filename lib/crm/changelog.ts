@@ -4,6 +4,12 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-24', title: 'Marketing: the 9 nurture sequences as campaigns', what: [
+    'Marketing > Campaigns shows the 9 sequences. Each is set up in 3 steps: choose the audience, preview the emails as a chosen person will get them, and approve. Nothing is sent before Approve.',
+    'The audience can be the marketing audiences, deal stages, leads, contacts or single people. Opted out, Do Not Call and people who already get the sequence cannot be chosen.',
+    'The emails and the shared details (name, phone, links) are the same as in Nurture. An email can be changed for one campaign only.',
+    'Emails stop when someone replies, opts out or their deal moves to another stage. Nobody starts the same sequence twice within 30 days, from Nurture and a campaign together.',
+  ], before: 'Campaigns only counted people as sent. No emails went out from Marketing.', commits: [] },
   { date: '2026-12-23', title: 'Nurture: new emails for all 9 sequences, 7 each over 14 workdays', what: [
     'Each folder without a workflow opens with its 7 template emails, word for word, on workdays 1, 3, 5, 7, 9, 11 and 14 (Monday to Friday, New York time). "Load templates" puts them in a folder that already has a workflow.',
     'The button that starts a folder is now called Approve. Nothing is sent before it, and it refuses while an email still has a [bracket] to fill in.',

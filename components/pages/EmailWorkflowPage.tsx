@@ -8,10 +8,11 @@ import { useRouter } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PageHead } from '@/components/crm/ui';
 import { EmailWorkflowCanvas } from '@/components/crm/EmailWorkflowCanvas';
+import { NurtureFill } from '@/components/crm/NurtureFill';
 import { WfModal } from '@/components/crm/WfModal';
 import { FOLDERS } from '@/lib/workflows/folders';
 import { isExact, templateSteps } from '@/lib/nurture/templates';
-import { PERSON, splitWait, STATUS, UNITS, waitText, wfGet, wfPost, type WfStep } from '@/lib/workflows/client';
+import { PERSON, saveFill, splitWait, STATUS, UNITS, waitText, wfGet, wfPost, type WfStep } from '@/lib/workflows/client';
 
 const when = (t: string) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
@@ -81,11 +82,11 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }
       p.finished ? `${people(p.finished)}: no steps are left for them, so they finish.` : ''].filter(Boolean);
     setAsk({ title: 'Save these changes?', text: <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.6 }}>{lines.map((l) => <li key={l}>{l}</li>)}</ul>, yes: 'Save', go: doSave });
   }) : doSave());
-  const status = (s: string, done: string) => act(s, async () => { await wfPost('status', { id, status: s }); if (s === 'deleted') { if (!folder) { router.push('/nurture'); return; } setId(''); setSel(null); setTab('builder'); await load(false, ''); return 'Deleted. This folder starts again with the 7 template emails.'; } await load(true); return done; });
+  const status = (s: string, done: string) => act(s, async () => { await wfPost('status', { id, status: s }); if (s === 'deleted') { if (!folder) { router.push(wf.campaign ? '/marketing' : '/nurture'); return; } setId(''); setSel(null); setTab('builder'); await load(false, ''); return 'Deleted. This folder starts again with the 7 template emails.'; } await load(true); return done; });
   const activate = () => act('check', async () => {
     if (folder) await wfPost('sync', { id }); // so the number below includes who joined the folder since
     const n = (await load(true)).people.filter((p: any) => p.status === 'active').length;
-    setAsk({ title: n ? `Start emailing ${people(n)}?` : folder ? 'Approve this sequence?' : 'Activate this workflow?', yes: `${folder ? 'Approve' : 'Activate'}${n ? ` for ${people(n)}` : ''}`, go: () => status('active', 'Active. Emails go out by themselves from now on.'),
+    setAsk({ title: n ? `Start emailing ${people(n)}?` : folder ? 'Approve this sequence?' : wf.campaign ? 'Approve this campaign?' : 'Activate this workflow?', yes: `${folder || wf.campaign ? 'Approve' : 'Activate'}${n ? ` for ${people(n)}` : ''}`, go: () => status('active', 'Active. Emails go out by themselves from now on.'),
       text: <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.6 }}>
         <li>{n ? <><b>{people(n)}</b> will get its emails, each when their step is due.</> : 'Nobody is in it yet. Anyone you add starts within about 15 minutes.'}</li>
         <li>Emails go out from info@ without asking again, up to 25 every 15 minutes.</li>
@@ -98,7 +99,7 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }
   const buttons = <>
           <button className="btn" disabled={(!dirty && !!id) || !!busy} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
           {wf.status === 'active' ? <button className="btn" disabled={!!busy} onClick={() => status('paused', 'Paused. Nothing is sent until you activate it again.')}>Pause</button>
-            : <button className="btn pri" disabled={!id || dirty || !!busy} title={!id || dirty ? 'Save your changes first' : undefined} onClick={activate}>{folder ? 'Approve' : 'Activate'}</button>}
+            : <button className="btn pri" disabled={!id || dirty || !!busy} title={!id || dirty ? 'Save your changes first' : undefined} onClick={activate}>{folder || wf.campaign ? 'Approve' : 'Activate'}</button>}
           {folder ? <button className="btn" disabled={!!busy} onClick={() => setAsk({ title: 'Load the 7 template emails?', yes: 'Load', text: <p style={{ margin: 0 }}>The steps on this page are replaced by the approved templates, on workdays 1, 3, 5, 7, 9, 11 and 14. Nothing changes for anyone until you press Save.</p>, go: () => { setAsk(null); setSel(null); setSteps(fromTemplates(folder)); } })}>Load templates</button> : null}
           {d.canDelete ? <button className="btn" style={{ color: 'var(--bad)' }} disabled={!!busy} onClick={remove}>Delete</button> : null}
   </>;
@@ -106,6 +107,7 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }
     <>
       {err ? <div className="alert warn" role="alert"><span>{err}</span></div> : null}
       {note ? <div className="alert good" role="status"><span>{note}</span></div> : null}
+      {wf.campaign ? <NurtureFill seq={wf.campaign} fill={d.fill || {}} save={async (f) => { await saveFill(f); await load(true); }} /> : null}
       <div className="tabs">
         <button className={tab === 'builder' ? 'on' : ''} onClick={() => setTab('builder')}>Builder</button>
         <button className={tab === 'people' ? 'on' : ''} onClick={() => setTab('people')}>People · {d.people.length}</button>
@@ -144,7 +146,7 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }
       ) : <People d={d} busy={!!busy || !id} onAdd={() => setAdding(true)} onRemove={(ids) => setAsk({ title: `Remove ${people(ids.length)}?`, yes: 'Remove', text: <p style={{ margin: 0 }}>They get no more emails from this workflow. Their history stays here.</p>,
         go: () => act('remove', async () => { const r = await wfPost('remove', { people: ids }); await load(true); return `${people(r.removed)} removed.`; }) })} />}
 
-      {adding ? <AddPeople inIt={new Set(d.people.filter((p: any) => ['active', 'paused', 'finished'].includes(p.status)).map((p: any) => p.email))} active={wf.status === 'active'} onClose={() => setAdding(false)}
+      {adding ? <AddPeople campaign={wf.campaign || ''} inIt={new Set(d.people.filter((p: any) => ['active', 'paused', 'finished'].includes(p.status)).map((p: any) => p.email))} active={wf.status === 'active'} onClose={() => setAdding(false)}
         onAdd={(refs) => { setAdding(false); act('add', async () => {
           const r = await wfPost('add', { id, refs }); await load(true);
           return [`${people(r.added)} added`, r.back ? `${r.back} added back (they go on where they stopped)` : '', r.alreadyIn ? `${r.alreadyIn} already in it` : '', r.finished ? `${r.finished} already finished it` : '',
@@ -164,7 +166,7 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }
   );
   return (
     <main className="view">
-      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / Workflow</>} title={wf.name} sub={info} actions={buttons} />
+      <PageHead crumb={wf.campaign ? <><Link href="/marketing">Marketing</Link> / Campaign</> : <><Link href="/nurture">Nurture Sequence</Link> / Workflow</>} title={wf.name} sub={info} actions={buttons} />
       {inner}
     </main>
   );
@@ -247,16 +249,16 @@ function History({ id, stamp }: { id: string; stamp: string }) {
   );
 }
 
-function AddPeople({ inIt, active, onClose, onAdd }: { inIt: Set<string>; active: boolean; onClose: () => void; onAdd: (refs: string[]) => void }) {
+function AddPeople({ campaign, inIt, active, onClose, onAdd }: { campaign: string; inIt: Set<string>; active: boolean; onClose: () => void; onAdd: (refs: string[]) => void }) {
   const [all, setAll] = useState<any[] | null>(null);
   const [err, setErr] = useState('');
-  const [type, setType] = useState('Deal');
+  const [type, setType] = useState(campaign === 'lender_outreach' ? 'Lender' : 'Deal');
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<Map<string, string>>(new Map()); // email -> which record
-  useEffect(() => { wfGet('?contacts=1').then((j) => setAll(j.contacts), (e) => setErr(e.message)); }, []);
-  const types = [...new Set(['Deal', ...(all || []).map((c) => c.type)])];
+  useEffect(() => { wfGet(campaign ? '?audience=' + campaign : '?contacts=1').then((j) => setAll(j.people || j.contacts), (e) => setErr(e.message)); }, [campaign]);
+  const types = [...new Set([...(campaign === 'lender_outreach' ? [] : ['Deal']), ...(all || []).map((c) => c.type)])];
   const rows = (all || []).filter((c) => c.type === type && (c.name + ' ' + c.business + ' ' + c.email + ' ' + (c.code || '') + ' ' + (c.stage || '')).toLowerCase().includes(q.toLowerCase()));
-  const free = rows.filter((c) => c.email && !inIt.has(c.email));
+  const free = rows.filter((c) => c.email && !inIt.has(c.email) && !c.why);
   const allOn = free.length > 0 && free.every((c) => picked.has(c.email));
   const toggle = (c: any) => { const m = new Map(picked); if (!m.delete(c.email)) m.set(c.email, c.ref); setPicked(m); };
   return (
@@ -269,7 +271,7 @@ function AddPeople({ inIt, active, onClose, onAdd }: { inIt: Set<string>; active
       {!all && !err ? <div className="mute"><span className="spinner" />Loading…</div> : null}
       <label className="row" style={{ padding: '6px 10px', fontWeight: 600, cursor: 'pointer' }}><input type="checkbox" checked={allOn} disabled={!free.length} onChange={() => { const m = new Map(picked); for (const c of free) { if (allOn) m.delete(c.email); else m.set(c.email, c.ref); } setPicked(m); }} />Select all {free.length} shown</label>
       <div style={{ maxHeight: '42vh', overflow: 'auto', border: '1px solid var(--line)', borderRadius: 10 }}>
-        {rows.map((c) => { const why = !c.email ? 'No email' : inIt.has(c.email) ? 'Already in this workflow' : ''; return (
+        {rows.map((c) => { const why = !c.email ? 'No email' : inIt.has(c.email) ? 'Already in this workflow' : c.why || ''; return (
           <label key={c.ref} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid var(--line)', cursor: why ? 'default' : 'pointer', opacity: why ? .55 : 1 }}>
             <input type="checkbox" disabled={!!why} checked={!why && picked.has(c.email)} onChange={() => toggle(c)} />
             <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}><b>{c.business || c.name || c.email}</b> <span className="mute" style={{ fontSize: 13 }}>{[c.code, c.name, c.email].filter(Boolean).join(' · ')}</span></span>
