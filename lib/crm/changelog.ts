@@ -12,7 +12,7 @@ export const CHANGES: Change[] = [
     'Activate now shows how many real people will be emailed and says new people join automatically. 25 emails per 15-minute run.',
     'Old per-person email buttons (Generate, Approve, Stop) are removed. 225 unsent drafts stay in the database, never sent.',
     'Each stage folder card now shows that folder\'s own numbers, not all 5 combined.',
-  ], before: 'Merchants were listed at the bottom of each folder page with Generate emails, Make Gmail drafts, Stop and per-merchant Approve buttons. No way to pause one person. Everyone had to be added by hand.', commits: ['HASH'] },
+  ], before: 'Merchants were listed at the bottom of each folder page with Generate emails, Make Gmail drafts, Stop and per-merchant Approve buttons. No way to pause one person. Everyone had to be added by hand.', commits: ['4cca557'] },
   { date: '2026-12-23', title: 'Nurture: the workflow builder is inside each folder', what: [
     'The main page shows deals that cannot be enrolled (no email), then the folders. "My workflows" is gone.',
     'Each folder opens with its own email workflow: build, save, activate, pause, delete and add people there. The merchant list with Approve stays below it.',
