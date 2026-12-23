@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useCrm } from '@/lib/crm/store';
 import { Loading, PageHead, dealHref } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
+import { SequenceCampaigns } from '@/components/crm/SequenceCampaigns';
 import { SOURCES } from '@/components/pages/ReportsPage';
 import { SocialMedia } from '@/components/social/SocialMedia';
 
@@ -58,6 +59,8 @@ export function MarketingPage() {
   } else if (tab === 'campaigns') {
     body = (
       <>
+        {ses?.role === 'owner' ? <SequenceCampaigns aud={aud} stages={S.stages} /> : null}
+        <h2 style={{ margin: '0 0 10px' }}>Other campaigns</h2>
         <div className="tw"><table className="stack">
           <thead><tr><th>Campaign</th><th>Channel</th><th>Audience</th><th>Status</th><th className="num">Sent</th><th className="num">Replies</th><th className="num">Applications</th><th>Created</th><th></th></tr></thead>
           <tbody>{S.campaigns.map((c: any) => (
@@ -73,7 +76,7 @@ export function MarketingPage() {
             </tr>
           ))}</tbody>
         </table></div>
-        <p className="note">Launching queues the audience and counts it as sent. Real delivery needs an SMS or email provider wired up to this CRM.</p>
+        <p className="note">These campaigns only count: launching queues the audience and counts it as sent. Real delivery needs an SMS or email provider wired up to this CRM.</p>
       </>
     );
   } else if (tab === 'social') {

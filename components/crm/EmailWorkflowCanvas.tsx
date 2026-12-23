@@ -12,7 +12,7 @@ const hide = { opacity: 0 };
 
 function StepNode({ data }: any) {
   const s: WfStep = data.step, [icon, color] = LOOK[s.kind];
-  const title = s.kind === 'email' ? s.subject || 'Email (write a subject)' : s.kind === 'wait' ? waitText(s.wait_minutes) : 'Remove from Workflow';
+  const title = s.kind === 'email' ? s.subject || 'Email (write a subject)' : s.kind === 'wait' ? waitText(s.wait_minutes, s.workdays) : 'Remove from Workflow';
   const todo = (s.kind === 'email' && (!s.subject.trim() || !s.body.trim())) || (s.kind === 'wait' && !s.wait_minutes);
   return (
     <div role="button" tabIndex={0} aria-label={`Step ${data.n}: ${title}`} onKeyDown={(e) => { if (e.key === 'Enter') data.open(); }}

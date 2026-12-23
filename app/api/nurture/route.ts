@@ -6,6 +6,8 @@ import { NURTURE_SHEET } from '@/lib/nurture/sheet';
 import { importStatements, SEGMENTS } from '@/lib/nurture/statements';
 import { canDraft } from '@/lib/google/drafts';
 import { enrollRenewals } from '@/lib/crm/renewalSequence';
+import { SHARED } from '@/lib/nurture/templates';
+import { savedFill } from '@/lib/workflows/personal';
 import { enrollStages, STAGE_SEQS } from '@/lib/nurture/stages';
 import { enrollNewLenders, LENDER_OUTREACH_KEY, LENDER_OUTREACH_STEPS } from '@/lib/nurture/lenderOutreach';
 
@@ -100,6 +102,19 @@ export async function POST(req: Request) {
         if (body.send_enabled === true) {
           const { row } = await accessToken(ctx);
           if (!canDraft(row.scopes)) throw new HttpError(403, 'Google needs permission to send Gmail emails. Open Google Sheets & Gmail and press Connect Google again.');
+        }
+        if (body.fill && typeof body.fill === 'object') { // the shared [brackets] of the templates; '' clears one
+          const fill: Record<string, string> = { ...(await savedFill(sb, ws)) };
+          for (const { key, label } of SHARED) {
+            if (typeof body.fill[key] !== 'string') continue;
+            const v = body.fill[key].trim().slice(0, 300), un = key === 'Unsubscribe link';
+            if (v && /link$/.test(key) && !(un ? /^(https:\/\/|mailto:)\S+$/ : /^https:\/\/\S+$/).test(v)) throw new HttpError(400, `${label} must start with https://${un ? ' or mailto:' : ''}`);
+            if (/[[\]{}\n]/.test(v)) throw new HttpError(400, `${label} cannot have brackets in it.`);
+            fill[key] = v;
+          }
+          const { error } = await sb.from('nurture_settings').upsert({ workspace_id: ws, fill });
+          if (error) throw new HttpError(/fill/.test(error.message) ? 409 : 500, /fill/.test(error.message) ? 'The database is not ready for this yet. Run supabase/migrations/20261224000050_workflow_workdays.sql in the Supabase SQL Editor.' : error.message);
+          return Response.json({ ok: true });
         }
         if (typeof body.application_url === 'string') {
           const u = body.application_url.trim();

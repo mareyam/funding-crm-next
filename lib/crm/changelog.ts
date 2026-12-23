@@ -11,6 +11,19 @@ export const CHANGES: Change[] = [
     'Posts made on the networks themselves are read in too. If a network gives no clear answer, the post is marked "Check it" and never sent twice.',
     'Everyone can look. Global Admin, Admin and Manager can post; Global Admin and Admin can connect accounts.',
   ], before: 'There was no social media in the CRM.', commits: [] },
+  { date: '2026-12-24', title: 'Marketing: the 9 nurture sequences as campaigns', what: [
+    'Marketing > Campaigns shows the 9 sequences. Each is set up in 3 steps: choose the audience, preview the emails as a chosen person will get them, and approve. Nothing is sent before Approve.',
+    'The audience can be the marketing audiences, deal stages, leads, contacts or single people. Opted out, Do Not Call and people who already get the sequence cannot be chosen.',
+    'The emails and the shared details (name, phone, links) are the same as in Nurture. An email can be changed for one campaign only.',
+    'Emails stop when someone replies, opts out or their deal moves to another stage. Nobody starts the same sequence twice within 30 days, from Nurture and a campaign together.',
+  ], before: 'Campaigns only counted people as sent. No emails went out from Marketing.', commits: [] },
+  { date: '2026-12-23', title: 'Nurture: new emails for all 9 sequences, 7 each over 14 workdays', what: [
+    'Each folder without a workflow opens with its 7 template emails, word for word, on workdays 1, 3, 5, 7, 9, 11 and 14 (Monday to Friday, New York time). "Load templates" puts them in a folder that already has a workflow.',
+    'The button that starts a folder is now called Approve. Nothing is sent before it, and it refuses while an email still has a [bracket] to fill in.',
+    '"Details for the emails" on each folder: name, phone, address, unsubscribe link, upload link and so on are typed once. Missing months and outstanding items come from the deal.',
+    'Waits can count in workdays. Such a workflow sends nothing on Saturday and Sunday.',
+    'Offer follow-up now also stops when the deal moves to any other stage.',
+  ], before: 'Folders started with an empty workflow, and waits counted calendar days only.', commits: [] },
   { date: '2026-12-24', title: 'Nurture: Eligible Merchants window and pause/resume', what: [
     'The merchant list at the bottom of each folder is removed. Instead, clicking "Eligible Merchants" opens a window with that folder\'s people: search, group chips when there are segments, select several and Pause or Resume them.',
     'Everyone in the folder joins its workflow automatically when it is first saved. New merchants that arrive later join by themselves. Opted-out and Do Not Call people are never added.',
