@@ -13,7 +13,7 @@ export const CHANGES: Change[] = [
     'Slack #funding-doctors only gets missing documents. Files that could not be read or saved, and every error in the CRM, go to Maryam in a private Slack message with the reason and the deal link.',
     'Errors covered: Gmail reading, lender sheet, Funding Book, backup, automations, nurture, document requests, Process with AI, Jotform Process now, emails with files but no business name, and the missing-documents email. The same error is sent at most once a day.',
     'Settings has a second Slack box, "Error alerts (Maryam)". Nothing is sent there until its link is saved.',
-  ], before: 'The form and its email were both read, and the second could wipe the verdict. Only PDFs and some photos were read. One unreadable file stopped the verdict. Slack only listed missing documents.', commits: ['42238c2'] },
+  ], before: 'The form and its email were both read, and the second could wipe the verdict. Only PDFs and some photos were read. One unreadable file stopped the verdict. Slack only listed missing documents.', commits: ['42238c2', '75b8046'] },
   { date: '2026-12-23', title: 'PSF on every funding, read from the PSF emails', what: [
     'New emails titled "PSF | BUSINESS NAME" from the team: the signed amount is saved on that lender\'s funding, then in the PSF column of "2026 Team Funding".',
     'If the email comes before the deal is marked funded, the amount waits and is added at that moment.',
