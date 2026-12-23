@@ -7,7 +7,7 @@ export const maxDuration = 120;
 // Edit a funding by hand (owners only). Runs edit_funding() in the database as the logged-in user: the database
 // checks the owner role, saves only the fields sent, works out the renewal date again, marks the funding as a
 // manual entry (so the Funding Book sync never overwrites it) and writes what changed to the deal history.
-const FIELDS = ['lender', 'amount', 'points', 'date', 'term_count', 'term_unit', 'freq', 'type', 'paid', 'rep'];
+const FIELDS = ['lender', 'amount', 'points', 'psf', 'date', 'term_count', 'term_unit', 'freq', 'type', 'paid', 'rep'];
 export async function POST(req: Request) {
   try {
     const sb = await createClient();

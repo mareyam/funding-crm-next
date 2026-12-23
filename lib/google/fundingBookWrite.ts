@@ -55,7 +55,7 @@ export async function writeFundingBook(sb: any, ws: string, o: { dryRun?: boolea
     const funds: any[] = await must(sb.from('fundings').select('id, amount, points, psf, funded_at, rep_name, funding_type, extra, lenders(name), deals!inner(id, code, business, contact_name, contact_email, contact_phone, source)')
       .eq('workspace_id', ws).gte('funded_at', `${FROM}T00:00:00-05:00`).limit(2000));
     const crm: Item[] = funds.filter((f) => !/^test(ing)?\b/i.test(f.deals.business)).map((f) => ({ key: 'f:' + f.id, dealId: f.deals.id, deal: f.deals.code, business: f.deals.business, lender: f.lenders?.name || f.extra?.lender || '', amount: +f.amount,
-      points: +f.points || null, psf: f.psf == null ? null : +f.psf, day: nyDay(f.funded_at), rep: f.rep_name || '', type: f.funding_type || '', contact: f.deals.contact_name || '', email: f.deals.contact_email || '', phone: f.deals.contact_phone || '', source: f.deals.source || '' }));
+      points: +f.points || null, psf: f.psf == null ? null : +f.psf, crmPsf: f.psf == null ? null : +f.psf, day: nyDay(f.funded_at), rep: f.rep_name || '', type: f.funding_type || '', contact: f.deals.contact_name || '', email: f.deals.contact_email || '', phone: f.deals.contact_phone || '', source: f.deals.source || '' }));
 
     // the submission tab of this month and last month (December 2026 onward)
     const notes: string[] = [], sheet: Item[] = [];
@@ -88,7 +88,7 @@ export async function writeFundingBook(sb: any, ws: string, o: { dryRun?: boolea
           }
           (plan.action === 'add' ? added : updated).push(line);
         }
-        done[sk] = { day: it.day, amount: it.amount, points: it.points, lender: it.lender };
+        done[sk] = { day: it.day, amount: it.amount, points: it.points, lender: it.lender, psf: it.crmPsf ?? null };
         // saved after every row, so a run that stops half-way never repeats one
         if (!dry && plan.action !== 'same') {
           await must(sb.from('integrations').upsert({ workspace_id: ws, key: KEY, connected: true, config: { ...st, done, alerted } }, { onConflict: 'workspace_id,key' }));

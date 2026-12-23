@@ -6,8 +6,8 @@ const lend = (s: string) => String(s || '').toLowerCase().replace(/\b(capital|fu
 const sameBiz = (a: string, b: string) => { const x = biz(a), y = biz(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 8 && (x.startsWith(y) || y.startsWith(x)))); };
 const sameLender = (a: string, b: string) => { const x = lend(a), y = lend(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 3 && (x.startsWith(y) || y.startsWith(x)))); };
 
-export type Item = { key: string; dealId?: string; deal?: string; business: string; lender: string; amount: number; points: number | null; psf: number | null; day: string; rep: string; type: string; contact: string; email: string; phone: string; source: string; note?: string };
-export type Stamp = { day: string; amount: number; points: number | null; lender: string };
+export type Item = { key: string; dealId?: string; deal?: string; business: string; lender: string; amount: number; points: number | null; psf: number | null; day: string; rep: string; type: string; contact: string; email: string; phone: string; source: string; note?: string; crmPsf?: number | null };
+export type Stamp = { day: string; amount: number; points: number | null; lender: string; psf?: number | null };
 export type Plan = { action: 'same' | 'add' | 'update' | 'review'; row?: number; requests?: any[]; values?: any[]; why?: string };
 
 const toSerial = (day: string) => Date.parse(day + 'T00:00:00Z') / 864e5 + 25569;
@@ -64,7 +64,26 @@ const insertRow = (sheetId: number, row: number) => ({ insertDimension: { range:
 const changed = (it: Item, s: Stamp) => it.day !== s.day || Math.abs(it.amount - s.amount) > 0.009 || (it.points ?? 0) !== (s.points ?? 0) || !sameLender(it.lender, s.lender);
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+/** The row for a funding, plus its PSF cell: filled when empty, corrected when the CRM wrote it; an amount someone typed is never replaced. */
 export function planTeam(grid: any[][], sheetId: number, it: Item, stamp?: Stamp): Plan {
+  const p = planTeamRow(grid, sheetId, it, stamp), want = it.crmPsf ?? null, was = stamp?.psf ?? null;
+  if ((p.action !== 'same' && p.action !== 'update') || (want === null && was === null)) return p;
+  let row = p.row;
+  if (!row) {
+    const total = grid.findIndex((r) => /^monthly total/i.test(String(r?.[2] || '').trim()));
+    const hits = grid.slice(1, total).map((r, i) => ({ r, row: i + 2 })).filter(({ r }) => parseDay(r?.[0]) && sameBiz(String(r[2] || ''), it.business) && Math.abs(num(r[6]) - it.amount) < 0.01 && near(parseDay(r[0]), it.day));
+    const exact = hits.filter(({ r }) => !r[10] || sameLender(String(r[10]), it.lender)), use = exact.length ? exact : hits;
+    if (use.length !== 1) return want === was ? p : { action: 'review', why: 'Could not find the one Funding Book row for this PSF' };
+    row = use[0].row;
+  }
+  const raw = String(grid[row - 1]?.[9] ?? '').trim(), has = num(raw), empty = !has;
+  if (want !== null && Math.abs(has - want) < 0.01) return p;
+  if (want === null) return { action: 'review', why: `PSF was removed in the CRM, the Funding Book still says $${has.toLocaleString('en-US')}: change it by hand` };
+  if (!empty && !(was !== null && Math.abs(has - was) < 0.01)) return { action: 'review', why: `The Funding Book says PSF $${has.toLocaleString('en-US')}, the CRM says $${want.toLocaleString('en-US')}: not changed` };
+  return { action: 'update', row, requests: [...(p.requests || []), setCells(sheetId, row, 9, [want])] };
+}
+
+function planTeamRow(grid: any[][], sheetId: number, it: Item, stamp?: Stamp): Plan {
   const want = ['DATE', 'REPS NAME', 'COMPANY', "MERCHANT'S NAME", 'EMAIL', 'CELL', 'FUNDED $$', 'PTS', 'TOTAL COMM', 'PSF', 'LENDER'];
   if (want.some((h, i) => String(grid[0]?.[i] ?? '').trim().toUpperCase() !== h)) return { action: 'review', why: 'The Team Funding columns were moved or renamed' };
   const total = grid.findIndex((r) => /^monthly total/i.test(String(r?.[2] || '').trim()));

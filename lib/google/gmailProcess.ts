@@ -7,6 +7,7 @@ import { askJson } from '@/lib/claude/server';
 import { fileBytes, getMails, listIds, type JotMail } from './jotform';
 import { checkAndAlert } from '@/lib/alerts/docCheck';
 import { nameKeys, processJotform } from './jotformProcess';
+import { psfEmail, settleWaiting } from './psf';
 import { isAutoReply, isRegression } from './mapping';
 
 // Gmail → Deals, automatically. Every new email (sent and received) is read once, oldest first:
@@ -123,6 +124,8 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
         let deal = deals.find((d) => d.code === c.deal) || null;
         const pdfs = m.files.filter((f) => /pdf|image/i.test(f.mime) || /\.(pdf|png|jpe?g)$/i.test(f.name));
         if (!deal && c.new_business) { const k = nameKeys(c.new_business, c.new_dba); deal = deals.find((d) => nameKeys(d.business, d.dba).some((x) => k.includes(x))) || null; }
+        // a "PSF | BUSINESS NAME" email from the team: the signed amount goes on that lender's funding (needs no AI; read once)
+        try { const p = await psfEmail(sb, ws, m, deals, deal); if (p) ch.did.push(p); } catch (e) { out.errors.push(`PSF ${m.subject}: ${(e as Error).message}`); }
         const papers = kind === 'application' || kind === 'documents', auto = c.automatic === true || isAutoReply(m.from, m.subject, m.text);
         // a new merchant's application or documents start a deal; nothing to or from a lender ever does
         const starts = !deal && papers && !c.lender && !c.lender_new && !withLender(m, lenders)
@@ -233,6 +236,8 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
       } catch (e) { out.errors.push(`${m.subject}: ${(e as Error).message}`); await ctx.bad(it, (e as Error).message); }
     }
   });
+  // PSF emails that came before the deal was marked funded
+  try { await settleWaiting(sb, ws); } catch (e) { out.errors.push(`PSF: ${(e as Error).message}`); }
   out.remaining = await waiting(q, ws, 'gmail');
   return out;
 }
