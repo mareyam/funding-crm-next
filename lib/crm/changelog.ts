@@ -4,6 +4,10 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-23', title: 'Lenders: tick lists for products, paper grades and industries', what: [
+    'Products, Paper grades funded and Restricted industries in the lender form are tick lists now, like the states. Each click adds or removes one, and the picked ones show at the top.',
+    'Values already saved on a lender stay as they were. No paper grade picked still means any grade.',
+  ], before: 'Picking more than one needed Cmd or Ctrl held down. A normal click cleared the others.', commits: ['7e2cad0'] },
   { date: '2026-12-23', title: 'Lenders: pick several restricted states', what: [
     '"States not funded" in the lender form is now a tick list. Each click adds or removes one state, and the picked states show at the top.',
     'States already saved on a lender stay as they were.',
