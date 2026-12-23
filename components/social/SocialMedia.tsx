@@ -3,20 +3,20 @@ import './social.css';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { WfModal } from '@/components/crm/WfModal';
-import { NETWORKS, textFor, type Media, type NetworkId } from '@/lib/social/networks';
-import { Avatar, Preview } from './bits';
+import { NETWORK_IDS, NETWORKS, textFor, type Media, type NetworkId } from '@/lib/social/networks';
+import { Avatar, Logo, Preview } from './bits';
 import { localInput, people, day, socGet, socPost, time, type Board, type Draft, type Row } from './client';
 import { Composer } from './Composer';
 import { canEdit, Planner, StatusTag, type Act } from './Planner';
 import { Accounts, Comments, Content, Intelligence, Statistics } from './Tabs';
 
-const TABS = [['planner', 'Planner'], ['content', 'Content'], ['comments', 'Comments'], ['statistics', 'Statistics'], ['intelligence', 'Social Intelligence'], ['settings', 'Settings']] as const;
+const TABS = [['sheet', 'Sheet Posts'], ['planner', 'Planner'], ['content', 'Content'], ['comments', 'Comments'], ['statistics', 'Statistics'], ['intelligence', 'Social Intelligence'], ['settings', 'Settings']] as const;
 type Tab = (typeof TABS)[number][0];
 const EMPTY: Draft = { caption: '', captions: {}, options: {}, media: [], accounts: [], at: '' };
 
 /** The whole social media page. inside = shown as a section of Marketing. */
 export function SocialMedia({ inside }: { inside?: boolean }) {
-  const [b, setB] = useState<Board | null>(null), [tab, setTab] = useState<Tab>('planner'), [err, setErr] = useState(''), [note, setNote] = useState(''), [draft, setDraft] = useState<Draft | null>(null), [seen, setSeen] = useState<string | null>(null), [busy, setBusy] = useState(false), [gone, setGone] = useState<string[] | null>(null);
+  const [b, setB] = useState<Board | null>(null), [tab, setTab] = useState<Tab>('sheet'), [err, setErr] = useState(''), [note, setNote] = useState(''), [draft, setDraft] = useState<Draft | null>(null), [seen, setSeen] = useState<string | null>(null), [busy, setBusy] = useState(false), [gone, setGone] = useState<string[] | null>(null);
   const load = useCallback(async () => setB(await socGet()), []);
   const say = useCallback((n: string, e = '') => { setNote(n); setErr(e); }, []);
   useEffect(() => { load().catch((e) => setErr(e.message)); }, [load]);
@@ -44,8 +44,9 @@ export function SocialMedia({ inside }: { inside?: boolean }) {
     {b?.setup ? <div className="alert warn"><span>{b.setup}</span></div> : null}
     {err ? <div className="alert warn" role="alert"><span>{err}</span><button className="btn sm ghost" aria-label="Close" onClick={() => setErr('')}>✕</button></div> : null}{note ? <div className="alert good" role="status"><span>{note}</span><button className="btn sm ghost" aria-label="Close" onClick={() => setNote('')}>✕</button></div> : null}
     {b ? b.accounts.filter((a) => a.status === 'expired').map((a) => tab !== 'settings' ? <div key={a.id} className="alert warn"><span>{NETWORKS[a.network].name} needs you to connect {a.name} again.</span><button className="btn sm" onClick={() => go('settings')}>Open settings</button></div> : null) : null}
+    {b ? <NetworkBar accounts={b.accounts} go={() => go('settings')} /> : null}
     {!b ? err ? <button className="btn" onClick={() => { setErr(''); load().catch((e) => setErr(e.message)); }}>Try again</button> : <div className="mute"><span className="spinner" />Loading…</div>
-      : tab === 'planner' ? <Planner b={b} act={act} /> : tab === 'content' ? <Content b={b} use={(m: Media) => setDraft({ ...EMPTY, media: [m] })} /> : tab === 'comments' ? <Comments b={b} connect={() => go('settings')} />
+      : tab === 'sheet' ? <SheetPosts say={say} accounts={b.accounts} /> : tab === 'planner' ? <Planner b={b} act={act} /> : tab === 'content' ? <Content b={b} use={(m: Media) => setDraft({ ...EMPTY, media: [m] })} /> : tab === 'comments' ? <Comments b={b} connect={() => go('settings')} />
         : tab === 'statistics' ? <Statistics b={b} open={act.open} /> : tab === 'intelligence' ? <Intelligence b={b} /> : <Accounts b={b} reload={load} say={say} />}
 
     {row && b ? <Details r={row} b={b} act={act} close={() => setSeen(null)} resolve={(posted) => run(async () => { await socPost('resolve', { target: row.target, posted }); })} /> : null}
@@ -53,6 +54,94 @@ export function SocialMedia({ inside }: { inside?: boolean }) {
     {gone ? <WfModal title={`Delete ${people(gone.length, 'post')}?`} onClose={() => setGone(null)}><p style={{ margin: 0 }}>{gone.length === 1 ? 'It goes' : 'They go'} away on every account {gone.length === 1 ? 'it was' : 'they were'} planned for, and will not go out.</p><div className="mact"><button className="btn" onClick={() => setGone(null)}>Cancel</button><button className="btn" style={{ color: 'var(--bad)' }} onClick={() => { const posts = gone; setGone(null); run(async () => `${people((await socPost('delete', { posts })).n, 'post')} deleted.`); }}>Delete</button></div></WfModal> : null}
   </>;
   return inside ? <section>{page}</section> : <main className="view" style={{ maxWidth: 'none' }}>{page}</main>;
+}
+
+type SheetPost = { row: number; date: string; title: string; content: string; image: string; status: string; image2: string; image3: string; image4: string };
+
+function NetworkBar({ accounts, go }: { accounts: Board['accounts']; go: () => void }) {
+  return <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+    {NETWORK_IDS.map((n) => {
+      const connected = accounts.filter((a) => a.network === n && a.status === 'connected');
+      const expired = accounts.filter((a) => a.network === n && a.status === 'expired');
+      const ok = connected.length > 0;
+      return <button key={n} className="card" onClick={go} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', cursor: 'pointer', border: ok ? '1px solid var(--good)' : '1px solid var(--border)', opacity: ok ? 1 : 0.6 }}>
+        <Logo n={n} size={22} />
+        <span style={{ fontWeight: 600, fontSize: 13 }}>{NETWORKS[n].name}</span>
+        {ok ? <span style={{ color: 'var(--good)', fontSize: 12, fontWeight: 700 }}>● Connected</span>
+          : expired.length ? <span style={{ color: 'var(--bad)', fontSize: 12, fontWeight: 700 }}>● Expired</span>
+          : <span style={{ color: 'var(--mute)', fontSize: 12 }}>Not connected</span>}
+      </button>;
+    })}
+  </div>;
+}
+
+function SheetPosts({ say, accounts }: { say: (n: string, e?: string) => void; accounts: Board['accounts'] }) {
+  const [posts, setPosts] = useState<SheetPost[]>([]), [loading, setLoading] = useState(true), [err, setErr] = useState(''), [approving, setApproving] = useState<number | null>(null), [expanded, setExpanded] = useState<number | null>(null);
+  const load = useCallback(async () => { setLoading(true); setErr(''); try { const r = await (await fetch('/api/social/sheet')).json(); if (r.error) throw new Error(r.error); setPosts(r.posts || []); } catch (e) { setErr((e as Error).message); } setLoading(false); }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const approve = async (p: SheetPost) => {
+    setApproving(p.row);
+    try {
+      const r = await fetch('/api/social/sheet', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ row: p.row }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'Failed');
+      say('Post approved — ready to publish to your connected accounts.');
+      await load();
+    } catch (e) { say('', (e as Error).message); }
+    setApproving(null);
+  };
+
+  const driveThumb = (url: string) => {
+    const m = url.match(/\/d\/([A-Za-z0-9_-]+)/);
+    return m ? `https://drive.google.com/thumbnail?id=${m[1]}&sz=w300` : '';
+  };
+
+  const connected = accounts.filter((a) => a.status === 'connected');
+
+  if (loading) return <div className="mute"><span className="spinner" />Loading sheet posts…</div>;
+  if (err) return <div className="alert warn"><span>{err}</span><button className="btn sm" onClick={load}>Try again</button></div>;
+  if (!posts.length) return <div className="empty">No posts in the Google Sheet.</div>;
+
+  return <>
+    <div style={{ marginBottom: 12, display: 'flex', gap: 8, alignItems: 'center' }}>
+      <span style={{ fontWeight: 600 }}>{posts.length} posts from Google Sheet</span>
+      <span className="mute">·</span>
+      <span className="mute">{posts.filter((p) => p.status === 'Approved').length} approved, {posts.filter((p) => p.status === 'Pending').length} pending</span>
+      <span style={{ marginLeft: 'auto' }}><button className="btn sm" onClick={load}>↻ Refresh</button></span>
+    </div>
+
+    {!connected.length ? <div className="alert warn" style={{ marginBottom: 16 }}><span>No social accounts connected. Connect your accounts in Settings to post.</span></div> : null}
+
+    <div className="tw"><table className="stack soc-t">
+      <thead><tr>
+        <th style={{ width: 90 }}>Date</th>
+        <th>Title</th>
+        <th>Content</th>
+        <th style={{ width: 80 }}>Image</th>
+        <th style={{ width: 90 }}>Status</th>
+        <th style={{ width: 80 }}>Images 2-4</th>
+        <th style={{ width: 100 }}>Action</th>
+      </tr></thead>
+      <tbody>{posts.map((p) => {
+        const isExpanded = expanded === p.row;
+        const imgs = [p.image2, p.image3, p.image4].filter(Boolean);
+        return <tr key={p.row} style={p.status === 'Approved' ? { opacity: 0.7 } : undefined}>
+          <td>{p.date}</td>
+          <td style={{ fontWeight: 600, fontSize: 13 }}>{p.title}</td>
+          <td>
+            <button className="cap" onClick={() => setExpanded(isExpanded ? null : p.row)} style={{ textAlign: 'left', maxWidth: 350 }}>
+              {isExpanded ? p.content : p.content.replace(/\s+/g, ' ').slice(0, 120) + (p.content.length > 120 ? '…' : '')}
+            </button>
+          </td>
+          <td>{p.image ? <a href={p.image} target="_blank" rel="noreferrer"><img src={driveThumb(p.image)} alt="" style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 6 }} /></a> : <span className="mute">—</span>}</td>
+          <td><span className={'soc-st ' + (p.status === 'Approved' ? 'good' : p.status === 'Posted' ? 'acc' : '')}>{p.status || 'Pending'}</span></td>
+          <td><div style={{ display: 'flex', gap: 4 }}>{imgs.map((url, i) => <a key={i} href={url} target="_blank" rel="noreferrer"><img src={driveThumb(url)} alt="" style={{ width: 32, height: 32, objectFit: 'cover', borderRadius: 4 }} /></a>)}{!imgs.length && <span className="mute">—</span>}</div></td>
+          <td>{p.status !== 'Approved' && p.status !== 'Posted' ? <button className="btn sm pri" disabled={approving === p.row} onClick={() => approve(p)}>{approving === p.row ? '…' : '💵 Approve'}</button> : <span style={{ color: 'var(--good)', fontWeight: 600, fontSize: 12 }}>✓ Approved</span>}</td>
+        </tr>;
+      })}</tbody>
+    </table></div>
+  </>;
 }
 
 function Details({ r, b, act, close, resolve }: { r: Row; b: Board; act: Act; close: () => void; resolve: (posted: boolean) => void }) {

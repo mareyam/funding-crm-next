@@ -4,6 +4,12 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-24', title: 'Sheet Posts: Google Sheet integration on social media page', what: [
+    'New "Sheet Posts" tab on the social media page pulls posts from the Google Sheet (title, content, images, status).',
+    'All 8 columns shown: Date, Post Title, Content, Generated Image, Status, Recreated Image 1-3.',
+    'Click "Approve" to mark a post as approved in the sheet — ready to publish to connected accounts.',
+    'Network connection bar at the top shows all 6 social networks (Facebook, Instagram, TikTok, LinkedIn, Threads, X) with connected/expired/not connected status.',
+  ], before: 'Sheet posts were only visible in Google Sheets, not in the CRM.', commits: [] },
   { date: '2026-12-24', title: 'Social media: plan and publish posts', what: [
     'New page /social-media, also in the sidebar and as a "Social media" section on Marketing: list and calendar, filters, post details with a preview, statistics, comments, and what works best.',
     'Connect Facebook, Instagram, TikTok, LinkedIn, Threads and X under Settings. Each network needs its app id and secret on the server first; the steps are on the card.',
