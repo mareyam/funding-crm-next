@@ -4,6 +4,13 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-24', title: 'Social media: plan and publish posts', what: [
+    'New page /social-media, also in the sidebar and as a "Social media" section on Marketing: list and calendar, filters, post details with a preview, statistics, comments, and what works best.',
+    'Connect Facebook, Instagram, TikTok, LinkedIn, Threads and X under Settings. Each network needs its app id and secret on the server first; the steps are on the card.',
+    'One post can go to several accounts, with its own text per network. Save it as a draft, schedule it, or post it now after a confirmation.',
+    'Posts made on the networks themselves are read in too. If a network gives no clear answer, the post is marked "Check it" and never sent twice.',
+    'Everyone can look. Global Admin, Admin and Manager can post; Global Admin and Admin can connect accounts.',
+  ], before: 'There was no social media in the CRM.', commits: [] },
   { date: '2026-12-24', title: 'Marketing: the 9 nurture sequences as campaigns', what: [
     'Marketing > Campaigns shows the 9 sequences. Each is set up in 3 steps: choose the audience, preview the emails as a chosen person will get them, and approve. Nothing is sent before Approve.',
     'The audience can be the marketing audiences, deal stages, leads, contacts or single people. Opted out, Do Not Call and people who already get the sequence cannot be chosen.',

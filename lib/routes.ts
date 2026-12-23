@@ -16,6 +16,7 @@ export const CRM_ROUTES: CrmRoute[] = [
   { slug: 'tasks', label: 'Tasks', group: 'Work' },
   { slug: 'dialer', label: 'Dialer', group: 'Work' },
   { slug: 'marketing', label: 'Marketing', group: 'Work' },
+  { slug: 'social-media', label: 'Social media', group: 'Work' },
   { slug: 'contacts', label: 'Contacts', group: 'Work' },
   { slug: 'calendar', label: 'Calendar', group: 'Work' },
   { slug: 'commissions', label: 'Commissions', group: 'Work' },

@@ -87,6 +87,14 @@ Owner only, at **Workspace → Google Sheets & Gmail** (`/google`).
 
 **Tests:** `npm test` (mapping, matching, encryption). `tests/integration/*.mts` run against the database as a signed-in owner with Google faked (see the comments at the top of each file).
 
+## Social media (`/social-media`)
+
+Plans and publishes posts to Facebook Pages, Instagram, TikTok, LinkedIn, Threads and X. Also a section on Marketing.
+
+- Run `supabase/migrations/20261224000051_social_media.sql` first. It also starts a timer that calls `/api/cron/social` every 5 minutes.
+- Each network needs an app of your own: see `.env.example` for the names and **Settings** on the page for the steps and return addresses. Tokens are encrypted with `GOOGLE_TOKEN_KEY` and never reach the browser.
+- `lib/social/api.ts` talks to the networks, `lib/social/engine.ts` keeps the state. "Sending" is saved right before the request that makes a post public, so a run that stops half way never posts twice.
+
 ## Going live on Vercel (not done yet)
 
 Nothing is published. When you decide to go live:
