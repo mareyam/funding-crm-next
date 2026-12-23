@@ -4,6 +4,11 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-23', title: 'Nurture: the workflow builder is inside each folder', what: [
+    'The main page shows deals that cannot be enrolled (no email), then the folders. "My workflows" is gone.',
+    'Each folder opens with its own email workflow: build, save, activate, pause, delete and add people there. The merchant list with Approve stays below it.',
+    'Clicking a stage folder (for example Offer Not Accepted) now opens that folder instead of "All".',
+  ], before: 'Workflows were in a separate "My workflows" list, and each folder had an older Builder / Settings / Enrollment History / Execution Logs box.', commits: ['b00a0ae'] },
   { date: '2026-12-23', title: 'Slack: approvals, documents, merchant replies and stop requests', what: [
     '#funding-doctors gets a short bullet message when an email brings an approval or offer, documents, a merchant reply, or a merchant asking us to stop.',
     'New emails only. An offer is posted once per lender and terms, the others once per email. Slack only, no factor rate.',
