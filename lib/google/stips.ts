@@ -1,3 +1,4 @@
+import { watched } from '@/lib/alerts/errors';
 import 'server-only';
 import { OUT_HEADERS, directOn, draftMime, sendMime } from './outbox';
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -58,10 +59,13 @@ function mime(to: string, subject: string, body: string, inReplyTo: string | nul
 }
 
 /** Every few minutes / hourly: remind after 2 hours, and turn uploads into a reply draft + closed task. */
-export async function stipFollowup(sb: Sb, ws: string, token: string | null) {
-  const out = { reminded: 0, drafted: 0, closedByHand: 0, errors: [] as string[], recovered: null as unknown };
+// Requests from before error alerts existed (35 old ones that keep failing, left alone by the user on 12/23) are not reported.
+const TELL_FROM = Date.parse('2026-12-23T15:00:00Z');
+export const stipFollowup = (sb: Sb, ws: string, token: string | null) => watched(sb, ws, 'Lender document requests', () => followup(sb, ws, token), (r) => r.tell);
+async function followup(sb: Sb, ws: string, token: string | null) {
+  const out = { reminded: 0, drafted: 0, closedByHand: 0, errors: [] as string[], tell: [] as string[], recovered: null as unknown };
   // a run that stopped while writing a reply draft: the lender's thread decides (never two drafts)
-  if (token) { try { out.recovered = await recoverDrafting(sb, ws, gmailFinders(token).findDraft); } catch (e) { out.errors.push('recover: ' + (e as Error).message); } }
+  if (token) { try { out.recovered = await recoverDrafting(sb, ws, gmailFinders(token).findDraft); } catch (e) { out.errors.push('recover: ' + (e as Error).message); out.tell.push((e as Error).message); } }
   const open = must(await sb.from('stip_requests').select('*').eq('workspace_id', ws).eq('status', 'open').limit(200), 'stips') as any[];
   for (const s of open) {
     try {
@@ -108,7 +112,7 @@ export async function stipFollowup(sb: Sb, ws: string, token: string | null) {
         await sb.from('stip_requests').update({ reminded_at: new Date().toISOString() }).eq('id', s.id);
         out.reminded++;
       }
-    } catch (e) { out.errors.push(`${s.subject}: ${(e as Error).message}`); }
+    } catch (e) { const why = `${s.subject}: ${(e as Error).message}`; out.errors.push(why); if (Date.parse(s.asked_at) >= TELL_FROM) out.tell.push(why); }
   }
   return out;
 }

@@ -2,6 +2,7 @@ import 'server-only';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createClient } from '@supabase/supabase-js';
 import { workspaceToken } from '@/lib/google/server';
+import { tellErrors } from '@/lib/alerts/errors';
 import { tick } from './engine';
 
 // Background runner for the Nurture Sequence: sends due emails (when switched on) and reads replies every
@@ -25,7 +26,7 @@ export function startNurtureWorker() {
           const { token, row } = await workspaceToken(sb, ws);
           const r = await tick(sb, ws, token, row.google_email);
           if (r.send?.sent || r.replies?.replies || r.error) console.log('[nurture]', ws, JSON.stringify({ sent: r.send?.sent, replies: r.replies?.replies, error: r.error }));
-        } catch (e) { console.error('[nurture]', ws, (e as Error).message); }
+        } catch (e) { console.error('[nurture]', ws, (e as Error).message); await tellErrors(sb, ws, 'Nurture', [(e as Error).message]); }
       }
     } finally { g.__nurtureBusy = false; }
   };

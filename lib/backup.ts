@@ -1,4 +1,5 @@
 import 'server-only';
+import { watched } from '@/lib/alerts/errors';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Automatic daily backup: a full copy of the workspace's records as one JSON file in the private
 // Supabase Storage bucket "backups" (<workspace>/<YYYY-MM-DD>.json). Keeps the last 30 days.
@@ -20,7 +21,8 @@ async function all(sb: any, table: string, ws: string) {
 }
 
 /** Makes today's backup if there is none yet (safe to call every hour). */
-export async function dailyBackup(sb: any, ws: string, force = false) {
+export const dailyBackup = (sb: any, ws: string, force = false) => watched(sb, ws, 'Daily backup', () => makeBackup(sb, ws, force));
+async function makeBackup(sb: any, ws: string, force: boolean) {
   const day = nyDay(), path = `${ws}/${day}.json`;
   const { data: list } = await sb.storage.from('backups').list(ws, { limit: 1000, sortBy: { column: 'name', order: 'desc' } });
   const files = ((list || []) as any[]).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f.name));

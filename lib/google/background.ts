@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import 'server-only';
+import { errorsOf, tellErrors, watched } from '@/lib/alerts/errors';
 import { stipFollowup } from './stips';
 import { createClient } from '@supabase/supabase-js';
 import { fundingBookJob } from '@/lib/google/fundingBook';
@@ -36,7 +37,8 @@ async function owner(sb: any, ws: string, userId?: string) {
 
 /** Read new Gmail for one workspace and update deals (update-only rules apply). Each email is applied once.
  *  Resumable: emails go on the job list; a run stopped part-way leaves the rest for the next run. */
-export async function gmailJob(sb: any, ws: string, stopAt = deadline(240_000)) {
+export const gmailJob = (sb: any, ws: string, stopAt = deadline(240_000)) => watched(sb, ws, 'Gmail reading', () => readGmail(sb, ws, stopAt), (r: any) => [r.error, r.sheetOut?.error && `"Temp sheets for claude": ${r.sheetOut.error}`]); // one email that fails is retried, then reported by alertFailedMails
+async function readGmail(sb: any, ws: string, stopAt: number) {
   if (!claudeConfigured()) return { error: 'Claude is not set up on the server.' };
   const { token, row } = await workspaceToken(sb, ws);
   const me = await owner(sb, ws, row.user_id);
@@ -59,7 +61,8 @@ export async function gmailJob(sb: any, ws: string, stopAt = deadline(240_000)) 
 }
 
 /** Re-import the saved submission sheets for one workspace (unchanged rows are skipped). */
-export async function sheetsJob(sb: any, ws: string, stopAt = deadline(240_000)) {
+export const sheetsJob = (sb: any, ws: string, stopAt = deadline(240_000)) => watched(sb, ws, 'Lender sheet sync', () => syncSheets(sb, ws, stopAt), (r) => r.map((x: any) => (x.error ? `${x.sheet}: ${x.error}` : null)));
+async function syncSheets(sb: any, ws: string, stopAt: number) {
   const { token, row } = await workspaceToken(sb, ws);
   const me = await owner(sb, ws, row.user_id);
   // Only the lender criteria sheet is read (lenders matched by name, never deleted). Submission sheets
@@ -74,11 +77,12 @@ export async function sheetsJob(sb: any, ws: string, stopAt = deadline(240_000))
       const v = await google(token, `https://sheets.googleapis.com/v4/spreadsheets/${src.spreadsheet_id}/values/${encodeURIComponent(`'${src.sheet_name.replace(/'/g, "''")}'`)}?valueRenderOption=FORMATTED_VALUE`);
       const r = await runImport(sb, ws, me?.id as string, src as Source, v.values || []);
       await sb.from('sheet_sources').update({ last_import_at: r.at, last_result: { ...r, errors: r.errors.slice(0, 200), errorCount: r.errors.length } }).eq('id', src.id);
+      await tellErrors(sb, ws, `Lender sheet sync (${src.sheet_name})`, errorsOf(r));
       out.push({ sheet: src.sheet_name, created: r.created, updated: r.updated, errors: r.errors.length });
     } catch (e) { out.push({ sheet: src.sheet_name, error: (e as Error).message }); }
   }
   // Funding Book (read only): one CRM funding per row, matched by business + lender + date; unclear rows go to review
-  if (stopAt - Date.now() > 30_000) { try { const fb: any = await fundingBookJob(sb, ws); if (!fb.skipped) out.push({ fundingBook: { added: fb.added, updated: fb.updated, same: fb.same, review: fb.review?.length } }); } catch (e) { out.push({ fundingBook: { error: (e as Error).message } }); } }
+  if (stopAt - Date.now() > 30_000) { try { const fb: any = await fundingBookJob(sb, ws); if (!fb.skipped) out.push({ fundingBook: { added: fb.added, updated: fb.updated, same: fb.same, review: fb.review?.length } }); } catch (e) { out.push({ fundingBook: { error: (e as Error).message } }); await tellErrors(sb, ws, 'Funding Book sync', [(e as Error).message]); } }
   return out;
 }
 
@@ -93,7 +97,8 @@ export async function jotformJob(sb: any, ws: string, stopAt = deadline(240_000)
 }
 
 /** Ask Gmail to notify our Pub/Sub topic about new inbox mail. Lasts 7 days; the daily timer renews it. */
-export async function watchJob(sb: any, ws: string) {
+export const watchJob = (sb: any, ws: string) => watched(sb, ws, 'Gmail new-mail alerts', () => renewWatch(sb, ws));
+async function renewWatch(sb: any, ws: string) {
   const topic = process.env.GMAIL_PUBSUB_TOPIC;
   if (!topic) return { skipped: 'GMAIL_PUBSUB_TOPIC is not set' };
   const { token } = await workspaceToken(sb, ws);
@@ -109,7 +114,8 @@ export async function watchJob(sb: any, ws: string) {
 
 /** Ask Google Drive to call us whenever a synced submission sheet changes, so the CRM updates right away.
  *  Drive alerts last at most a day: the hourly timer renews any that end within 3 hours. */
-export async function sheetWatchJob(sb: any, ws: string, base = process.env.APP_URL || 'https://funding-crm-next.vercel.app') {
+export const sheetWatchJob = (sb: any, ws: string, base = process.env.APP_URL || 'https://funding-crm-next.vercel.app') => watched(sb, ws, 'Lender sheet change alerts', () => renewSheetWatch(sb, ws, base));
+async function renewSheetWatch(sb: any, ws: string, base: string) {
   const { token } = await workspaceToken(sb, ws);
   const { data: srcs } = await sb.from('sheet_sources').select('spreadsheet_id').eq('workspace_id', ws).eq('kind', 'lenders'); // submission sheets: not watched (Gmail only)
   const ids = [...new Set((srcs || []).map((x: any) => x.spreadsheet_id))] as string[];

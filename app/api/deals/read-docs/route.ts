@@ -2,6 +2,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { adminClient } from '@/lib/google/background';
 import { canEditAll, canWrite } from '@/lib/crm/access';
+import { tellErrors } from '@/lib/alerts/errors';
 import { readDealDocs } from '@/lib/google/readDocs';
 import { claudeConfigured } from '@/lib/claude/server';
 
@@ -19,10 +20,12 @@ export async function POST(req: Request) {
     if (!me) return Response.json({ error: 'This account is not part of a workspace.' }, { status: 403 });
     if (!claudeConfigured()) return Response.json({ error: 'Claude is not set up on the server.' }, { status: 503 });
     const b = await req.json().catch(() => ({}));
-    const { data: deal } = await sb.from('deals').select('id, owner_id').eq('workspace_id', me.workspace_id).eq('code', String(b.deal || '')).maybeSingle();
+    const { data: deal } = await sb.from('deals').select('id, owner_id, code, business').eq('workspace_id', me.workspace_id).eq('code', String(b.deal || '')).maybeSingle();
     if (!deal) return Response.json({ error: `Deal ${b.deal} not found.` }, { status: 404 });
     if (!canWrite(me) || (!canEditAll(me) && deal.owner_id !== me.id)) return Response.json({ error: 'Your role cannot change this deal.' }, { status: 403 });
-    const res = await readDealDocs(adminClient(), me.workspace_id, me.id, deal.id, !!b.keep);
+    let res;
+    try { res = await readDealDocs(adminClient(), me.workspace_id, me.id, deal.id, !!b.keep); }
+    catch (e) { await tellErrors(sb, me.workspace_id, 'Process with AI', [(e as Error).message], deal); throw e; }
     return Response.json({ ok: true, result: res });
   } catch (e) { return Response.json({ error: (e as Error).message }, { status: 500 }); }
 }

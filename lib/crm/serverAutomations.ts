@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { watched } from '@/lib/alerts/errors';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { enrollRenewals } from './renewalSequence';
@@ -14,7 +15,8 @@ const first = (n: string | null | undefined) => String(n || '').trim().split(/\s
  * sheet never fired them. Each task has a fixed code (wf:offer:<offer>, wf:renew:<deal>), so a
  * task is made once and never copied, however often this runs.
  */
-export async function runAutomations(sb: Sb, ws: string, now = Date.now()) {
+export const runAutomations = (sb: Sb, ws: string, now = Date.now()) => watched(sb, ws, 'Automations', () => automations(sb, ws, now), (r) => [typeof r.renewalSequence === 'string' ? r.renewalSequence : null]);
+async function automations(sb: Sb, ws: string, now: number) {
   const out: Record<string, any> = { offerTasks: 0, renewalTasks: 0, renewalAlerts: 0 };
   const { data: wfs } = await sb.from('workflows').select('key, active, run_count').eq('workspace_id', ws).in('key', ['offer', 'renew']);
   const wf = (k: string) => (wfs || []).find((w: any) => w.key === k);

@@ -5,6 +5,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { askJson } from '@/lib/claude/server';
 import { fileBytes, getMails, listIds, type JotMail } from './jotform';
+import { tellErrors } from '@/lib/alerts/errors';
 import { alertFailedMails, checkAndAlert } from '@/lib/alerts/docCheck';
 import { nameKeys, processJotform } from './jotformProcess';
 import { psfEmail, settleWaiting } from './psf';
@@ -126,7 +127,7 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
         const pdfs = m.files.filter((f) => !NOT_A_DOC.test(f.name)); // every kind of file; the ones that cannot be read are reported
         if (!deal && c.new_business) { const k = nameKeys(c.new_business, c.new_dba); deal = deals.find((d) => nameKeys(d.business, d.dba).some((x) => k.includes(x))) || null; }
         // a "PSF | BUSINESS NAME" email from the team: the signed amount goes on that lender's funding (needs no AI; read once)
-        try { const p = await psfEmail(sb, ws, m, deals, deal); if (p) ch.did.push(p); } catch (e) { out.errors.push(`PSF ${m.subject}: ${(e as Error).message}`); }
+        try { const p = await psfEmail(sb, ws, m, deals, deal); if (p) ch.did.push(p); } catch (e) { out.errors.push(`PSF ${m.subject}: ${(e as Error).message}`); await tellErrors(sb, ws, 'PSF email', [`${m.subject}: ${(e as Error).message}`], deal); }
         const papers = kind === 'application' || kind === 'documents', auto = c.automatic === true || isAutoReply(m.from, m.subject, m.text);
         // a new merchant's application or documents start a deal; nothing to or from a lender ever does
         const starts = !deal && papers && !c.lender && !c.lender_new && !withLender(m, lenders)
@@ -144,7 +145,8 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
           if (r.status === 'created' || r.status === 'updated') {
             ch.did.push(r.status === 'created' ? `new deal ${r.deal}` : `files read and filed (${r.files ?? 0})`);
             if (!deal) { const nd = must(await sb.from('deals').select('id, code, business, contact_email, stage, updated_at, dba:extra->>dba').eq('workspace_id', ws).eq('code', r.deal!).single(), 'deal') as any; deals.unshift(nd); deal = nd; }
-          } else if (r.status === 'failed') out.errors.push(`${m.subject}: ${r.note || 'files not read'}`);
+          } else if (r.status === 'skipped' && !deal && pdfs.length) await tellErrors(sb, ws, 'Email with files, but no business name found', [`"${m.subject}" from ${m.from} (${pdfs.length} file${pdfs.length === 1 ? '' : 's'}). No deal was created.`]);
+          else if (r.status === 'failed') out.errors.push(`${m.subject}: ${r.note || 'files not read'}`);
           if (r.note?.includes('missing:')) ch.did.push(r.note.slice(r.note.indexOf('missing:')));
         } else if (kind === 'application' && deal && !pdfs.length && !auto) {
           // an application email with no files at all: everything still missing is flagged (Slack alert)
@@ -242,7 +244,7 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
   // emails that failed for good are reported in Slack
   try { await alertFailedMails(sb, q, ws, async (id) => (await getMails(token, [id]))[0] || null); } catch (e) { out.errors.push(`Slack: ${(e as Error).message}`); }
   // PSF emails that came before the deal was marked funded
-  try { await settleWaiting(sb, ws); } catch (e) { out.errors.push(`PSF: ${(e as Error).message}`); }
+  try { await settleWaiting(sb, ws); } catch (e) { out.errors.push(`PSF: ${(e as Error).message}`); await tellErrors(sb, ws, 'PSF email', [(e as Error).message]); }
   out.remaining = await waiting(q, ws, 'gmail');
   return out;
 }

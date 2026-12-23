@@ -1,3 +1,4 @@
+import { watched } from '@/lib/alerts/errors';
 import 'server-only';
 import { OUT_HEADERS } from '@/lib/google/outbox';
 import { merchantEmail, mimeBody } from '@/lib/email/template';
@@ -405,7 +406,9 @@ export async function housekeeping(sb: Sb, ws: string) {
 }
 
 /** One background pass: daily sheet import, read replies, send approved emails that are due, tidy up. Safe to run any number of times. */
-export async function tick(sb: Sb, ws: string, token: string, from: string, stopAt?: number) {
+export const tick = (sb: Sb, ws: string, token: string, from: string, stopAt?: number): Promise<any> => watched(sb, ws, 'Nurture', () => pass(sb, ws, token, from, stopAt),
+  (r: any) => [r.error, r.importError, r.statementsError, r.stagesError, ...(r.send?.errors || []), ...(r.replies?.errors || [])]);
+async function pass(sb: Sb, ws: string, token: string, from: string, stopAt?: number) {
   const { data: st } = await sb.from('nurture_settings').select('*').eq('workspace_id', ws).maybeSingle();
   const out: any = { at: new Date().toISOString(), sendEnabled: !!(st as any)?.send_enabled };
   try {

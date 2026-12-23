@@ -5,6 +5,7 @@ import 'server-only';
 // (extra.docCheck) and, while anything is missing, a Slack alert goes out for that email (once per email).
 // When everything has arrived the check is marked complete and no more alerts are sent.
 import { sendSlack } from './slack';
+import { dealLink, esc, tellErrors } from './errors';
 import { MAIL_FROM, sendMime } from '@/lib/google/outbox';
 import { workspaceToken } from '@/lib/google/server';
 import { changeExtra } from '@/lib/google/stamp';
@@ -28,7 +29,7 @@ export function neededMonths(created: string | number | Date) {
 export const NEED_STATEMENTS = 3;
 const APP_URL = process.env.APP_URL || 'https://funding-crm-next.vercel.app';
 
-export type DocCheck = { at: string; statements: number; signedApp: boolean; appUnsigned: boolean; missing: string[]; complete: boolean; lastEmail?: { id: string; subject: string; from: string }; alerted?: string[]; alertedAt?: string };
+export type DocCheck = { at: string; statements: number; signedApp: boolean; appUnsigned: boolean; missing: string[]; complete: boolean; lastEmail?: { id: string; subject: string; from: string }; alerted?: string[]; alertedAt?: string; filesTold?: string[] };
 
 export async function docStatus(sb: any, dealId: string) {
   const [{ data }, { data: dl }] = await Promise.all([
@@ -69,23 +70,19 @@ export async function docStatus(sb: any, dealId: string) {
   return { months: need, missingMonths: missing.filter((m) => m.startsWith('bank')).map((m) => m.replace(/bank statement for /, '').replace(/ \(Account.*/, '')), statements, signedApp, appUnsigned: !!app && !signedApp, missing, complete: missing.length === 0 };
 }
 
-// names and subjects come from outside: they must not be able to tag people or make links in Slack
-const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const dealLink = (code: string) => `${APP_URL}/deals/${encodeURIComponent(code)}`;
 export type FileReport = { total: number; read: number; problems: Problem[] };
 
-/** Slack message for files that were not processed: every problem file, what is still missing, and the deal link. */
-export function filesText(deal: { business: string; code: string }, subject: string, f: FileReport, missing: string[]) {
+/** Private Slack message for files that were not processed: every problem file and the deal link. */
+export function filesText(deal: { business: string; code: string }, subject: string, f: FileReport) {
   const by = new Map<string, string[]>();
   for (const p of f.problems) by.set(p.why, [...(by.get(p.why) || []), p.file]);
   const lines = [...by].map(([why, files]) => `${files.map((x) => `\`${esc(x).replace(/`/g, "'").slice(0, 120)}\``).join(', ')}: ${esc(why)}`);
   return [`:warning: *Files not processed: ${esc(deal.business)}* (${deal.code})`,
     lines.length === 1 ? `*Problem:* ${lines[0]}` : `*Problems:*\n${lines.map((l) => `• ${l}`).join('\n')}`,
-    ...(missing.length ? [`*Missing:* ${esc(missing.join('; '))}`] : []),
     `*Read:* ${f.read} of ${f.total} files`, `*From the email:* "${esc(subject)}"`, `*Open the deal:* ${dealLink(deal.code)}`].join('\n');
 }
 
-/** Emails that failed all 5 tries: one Slack message each. Marked first, so two runs at the same moment never send it twice. */
+/** Emails that failed all 5 tries: one private Slack message each. Marked first, so two runs at the same moment never send it twice. */
 const TOLD = 'Slack told: ';
 export async function alertFailedMails(sb: any, q: any, ws: string, open: (id: string) => Promise<{ subject: string; from: string } | null>) {
   const { data } = await q.from('job_items').select('id, item_id, last_error').eq('workspace_id', ws).eq('source', 'gmail').eq('status', 'failed')
@@ -108,12 +105,12 @@ export async function alertFailedMails(sb: any, q: any, ws: string, open: (id: s
     }
     const sent = await sendSlack(sb, ws, [`:warning: *Email not processed* (tried 5 times)`, `*Problem:* ${esc(err)}`,
       `*Email:* ${m ? `"${esc(m.subject)}" from ${esc(m.from)}` : 'it could not be opened in Gmail'}`,
-      deal ? `*Open the deal:* ${dealLink(deal.code)} (${esc(deal.business)})` : '*Deal:* none found for this email'].join('\n'));
+      deal ? `*Open the deal:* ${dealLink(deal.code)} (${esc(deal.business)})` : '*Deal:* none found for this email'].join('\n'), 'slack_errors');
     if (!sent) await q.from('job_items').update({ last_error: err }).eq('id', it.id).eq('status', 'failed'); // tried again on the next run
   }
 }
 
-/** Check the deal after an application email; alert on Slack if anything is missing or a file could not be read (one message per email). */
+/** Check the deal after an application email; one message per email in #funding-doctors while documents are missing, and one to Maryam for files that could not be read. */
 export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: { id: string; subject: string; from: string }, files?: FileReport) {
   const { data: deal } = await sb.from('deals').select('id, code, business, extra').eq('id', dealId).single();
   if (!deal) return null;
@@ -122,9 +119,11 @@ export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: {
   const alerted = [...(prev?.alerted || [])];
   const check: DocCheck = { at: new Date().toISOString(), ...st, lastEmail: { id: mail.id, subject: String(mail.subject).slice(0, 200), from: String(mail.from).slice(0, 200) }, alerted, alertedAt: prev?.alertedAt };
   let sent = false;
-  const badFiles = !!files?.problems.length;
-  if ((!st.complete || badFiles) && !alerted.includes(mail.id)) {
-    sent = await sendSlack(sb, ws, badFiles ? filesText(deal, check.lastEmail!.subject, files!, st.missing) : `:page_facing_up: *Missing documents: ${deal.business}* (${deal.code})\nMissing: ${st.missing.join('; ')}\nFrom the email "${check.lastEmail!.subject}" (${check.lastEmail!.from})\n${APP_URL}/deals/${encodeURIComponent(deal.code)}`);
+  const told = [...(prev?.filesTold || [])];
+  if (files?.problems.length && !told.includes(mail.id) && await sendSlack(sb, ws, filesText(deal, check.lastEmail!.subject, files), 'slack_errors')) told.push(mail.id);
+  check.filesTold = told;
+  if (!st.complete && !alerted.includes(mail.id)) {
+    sent = await sendSlack(sb, ws, `:page_facing_up: *Missing documents: ${deal.business}* (${deal.code})\nMissing: ${st.missing.join('; ')}\nFrom the email "${check.lastEmail!.subject}" (${check.lastEmail!.from})\n${APP_URL}/deals/${encodeURIComponent(deal.code)}`);
     if (sent) { check.alerted = [...alerted, mail.id].slice(-30); check.alertedAt = check.at; }
   }
   // email the team list (ALERT_TO, BCC Maryam): once per deal for each different missing list (a new email only when the list changes)
@@ -142,9 +141,9 @@ export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: {
       const raw = `From: Allstate Fund Pros <${MAIL_FROM}>\r\nTo: ${to.join(', ')}\r\nBcc: ${ALERT_BCC}\r\nSubject: =?UTF-8?B?${b64(`❌ Missing documents: ${deal.business} (${deal.code})`)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body)}`;
       await sendMime(token, raw);
       (check as any).emailedKey = key; (check as any).emailedAt = check.at;
-    } catch (e) { console.error('[missing docs email]', (e as Error).message); (check as any).emailedKey = (prev as any)?.emailedKey; }
+    } catch (e) { console.error('[missing docs email]', (e as Error).message); await tellErrors(sb, ws, 'Missing-documents email was not sent', [(e as Error).message], deal); (check as any).emailedKey = (prev as any)?.emailedKey; }
   } else (check as any).emailedKey = st.complete ? undefined : (prev as any)?.emailedKey;
   // fresh read so nothing written to extra in the meantime is lost
-  await changeExtra(sb, dealId, (extra) => ({ ...extra, docCheck: { ...check, alerted: [...new Set([...(extra.docCheck?.alerted || []), ...(check.alerted || [])])].slice(-30) } }));
+  await changeExtra(sb, dealId, (extra) => ({ ...extra, docCheck: { ...check, alerted: [...new Set([...(extra.docCheck?.alerted || []), ...(check.alerted || [])])].slice(-30), filesTold: [...new Set([...(extra.docCheck?.filesTold || []), ...told])].slice(-30) } }));
   return { ...check, sent };
 }

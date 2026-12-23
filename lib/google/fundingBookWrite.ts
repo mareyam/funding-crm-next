@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import 'server-only';
 import { google, workspaceToken } from '@/lib/google/server';
+import { tellErrors, watched } from '@/lib/alerts/errors';
 import { mergeItems, parseMonthTab, planSource, planTeam, type Item, type Stamp } from '@/lib/google/fundingBookPlan';
 
 // CRM + monthly submission tab → Funding Book ("2026 Team Funding" and "Funded By Source 2026").
@@ -41,7 +42,9 @@ async function lock(sb: any, ws: string) {
 }
 const unlock = (sb: any, ws: string, at: string) => sb.from('integrations').update({ config: { at: '0' } }).eq('workspace_id', ws).eq('key', LOCK).eq('config->>at', at);
 
-export async function writeFundingBook(sb: any, ws: string, o: { dryRun?: boolean; minGapMs?: number } = {}) {
+type WriteOpts = { dryRun?: boolean; minGapMs?: number };
+export const writeFundingBook = (sb: any, ws: string, o: WriteOpts = {}) => (o.dryRun ? writeBook(sb, ws, o) : watched(sb, ws, 'Funding Book', () => writeBook(sb, ws, o), (r) => ('notes' in r ? r.notes || [] : [])));
+async function writeBook(sb: any, ws: string, o: WriteOpts) {
   const dry = !!o.dryRun;
   const { data: st0 } = await sb.from('integrations').select('config').eq('workspace_id', ws).eq('key', KEY).maybeSingle();
   if (o.minGapMs && Date.now() - Date.parse(st0?.config?.at || '') < o.minGapMs) return { skipped: 'checked recently' };
@@ -100,6 +103,7 @@ export async function writeFundingBook(sb: any, ws: string, o: { dryRun?: boolea
     if (!dry) {
       const fresh = review.filter((r) => alerted[r.key] !== r.why);
       if (fresh.length) {
+        await tellErrors(sb, ws, 'Funding Book: not written, needs a check', fresh.map((r) => `${r.business}${r.deal ? ` (${r.deal})` : ''}, ${r.lender}: ${r.why}`));
         const { data: who } = await sb.from('members').select('user_id').eq('workspace_id', ws).eq('active', true).eq('can_fund', true).not('user_id', 'is', null);
         const n = await sb.from('notifications').insert((who || []).flatMap((w: any) => fresh.map((r) => ({ workspace_id: ws, user_id: w.user_id, title: `Funding Book needs a check: ${r.business}`, body: `${r.lender} $${r.amount.toLocaleString('en-US')} on ${r.date}: ${r.why}`.slice(0, 300), link: r.deal ? `/deals/${r.deal}` : '/offers' }))));
         if (!n.error) fresh.forEach((r) => { alerted[r.key] = r.why; });

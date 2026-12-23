@@ -5,6 +5,7 @@ import { writeFundingBook } from '@/lib/google/fundingBookWrite';
 import { tick } from '@/lib/nurture/engine';
 import { dailyBackup } from '@/lib/backup';
 import { stipFollowup } from '@/lib/google/stips';
+import { tellErrors } from '@/lib/alerts/errors';
 import { runAutomations } from '@/lib/crm/serverAutomations';
 
 export const maxDuration = 300;
@@ -34,7 +35,7 @@ export async function GET(req: Request) {
     // every CRM funding and every FUNDED entry in the monthly submission tab has a row in the Funding Book
     r.fundingBook = await job(() => writeFundingBook(sb, ws));
     // lender document requests: 2-hour reminders; uploads → reply draft in the lender's thread + task closed
-    if (Date.now() - t0 < 250_000) { try { const { token } = await workspaceToken(sb, ws); r.stips = await stipFollowup(sb, ws, token); } catch (e) { r.stips = { error: (e as Error).message }; } }
+    if (Date.now() - t0 < 250_000) { try { const { token } = await workspaceToken(sb, ws); r.stips = await stipFollowup(sb, ws, token); } catch (e) { r.stips = { error: (e as Error).message }; await tellErrors(sb, ws, 'Lender document requests', [(e as Error).message]); } }
     else r.stips = { waiting: 'next run (out of time)' };
     // files Claude has not read yet / deals with no underwriting verdict (2 per run)
     // OFF (user, 12/19): the AI only runs when someone presses Process with AI
@@ -47,7 +48,7 @@ export async function GET(req: Request) {
     try {
       const { data: ns } = await sb.from('nurture_settings').select('workspace_id').eq('workspace_id', ws).maybeSingle();
       if (ns) { const { token, row } = await workspaceToken(sb, ws); const t: any = await tick(sb, ws, token, row.google_email, t0 + 280_000); r.nurture = { sent: t.send?.sent, replies: t.replies?.replies, statements: t.statements, error: t.error || t.statementsError }; }
-    } catch (e) { r.nurture = { error: (e as Error).message }; }
+    } catch (e) { r.nurture = { error: (e as Error).message }; await tellErrors(sb, ws, 'Nurture', [(e as Error).message]); }
     out.push(r);
   }
   return Response.json({ ok: true, at: new Date().toISOString(), ran: out });
