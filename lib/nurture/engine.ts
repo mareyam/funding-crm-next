@@ -61,7 +61,7 @@ export async function importMerchants(sb: Sb, ws: string, token: string) {
   const byEmail = new Map<string, SheetMerchant[]>();
   for (const r of rows) if (r.email) byEmail.set(r.email, [...(byEmail.get(r.email) || []), r]);
   const deals = must(await sb.from('deals').select('id, code, business, contact_email, stage').eq('workspace_id', ws).limit(5000), 'deals') as any[];
-  const existing = new Map<string, any>((must(await sb.from('nurture_merchants').select('id, source_key, status, deal_id, sequence').eq('workspace_id', ws), 'nurture') as any[]).map((m) => [m.source_key, m]));
+  const existing = new Map<string, any>((must(await sb.from('nurture_merchants').select('id, source_key, status, deal_id, sequence, extra').eq('workspace_id', ws), 'nurture') as any[]).map((m) => [m.source_key, m]));
   let added = 0, updated = 0, linked = 0;
   const fresh: any[] = [];
   for (const [email, list] of byEmail) {
@@ -81,7 +81,7 @@ export async function importMerchants(sb: Sb, ws: string, token: string) {
     if (old && old.sequence === 'statements') continue; // this person is in the bank-statements sequence
     if (!old) { fresh.push({ ...row, status: excluded ? 'excluded' : 'not_started' }); added++; continue; }
     // sheet fields refresh; the sequence's own state is kept. A new opt-out/funded note stops it.
-    const upd: any = { ...row };
+    const upd: any = { ...row, extra: { ...(old.extra || {}), ...row.extra } }; // extra also holds the sequence's own marks (stageAtStart)
     if (excluded && !['excluded', 'opted_out', 'stopped', 'completed'].includes(old.status)) {
       upd.status = /opted out/i.test(excluded) ? 'opted_out' : 'excluded';
       await sb.from('nurture_emails').update({ status: 'skipped', error: `Stopped: ${excluded}` }).eq('merchant_id', old.id).in('status', ['draft', 'approved']);

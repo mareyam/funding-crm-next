@@ -23,6 +23,9 @@ async function whyLeave(sb: any, ws: string, m: any): Promise<string | null> {
     return d && d.stage !== (m.extra?.stageAtStart ?? d.stage) ? `Deal moved to ${d.stage}: a person handles it now` : null;
   }
   if (m.sequence !== 'offer' || !d) return null;
+  // the stage they were in when their first email was due; any other stage later means the deal moved on
+  if (!m.extra?.stageAtStart) must(await sb.from('nurture_merchants').update({ extra: { ...(m.extra || {}), stageAtStart: d.stage } }).eq('id', m.id), 'stage at start');
+  else if (d.stage !== m.extra.stageAtStart) return `Deal moved to ${d.stage}: a person handles it now`;
   const st = must(await sb.from('pipeline_stages').select('kind').eq('workspace_id', ws).eq('key', d.stage).maybeSingle(), 'stage') as any;
   return ['FND', 'ACC'].includes(d.stage) || st?.kind === 'won' ? `Deal is ${d.stage}: no more nurture emails` : null;
 }
