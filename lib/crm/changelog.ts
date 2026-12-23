@@ -4,6 +4,15 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-24', title: 'Nurture: Eligible Merchants window and pause/resume', what: [
+    'The merchant list at the bottom of each folder is removed. Instead, clicking "Eligible Merchants" opens a window with that folder\'s people: search, group chips when there are segments, select several and Pause or Resume them.',
+    'Everyone in the folder joins its workflow automatically when it is first saved. New merchants that arrive later join by themselves. Opted-out and Do Not Call people are never added.',
+    'Pausing a person stops their emails; resuming continues where they left off. Paused people stay in the workflow and can be seen in the list.',
+    'When a deal leaves a stage (funded, moved, statements received, renewed), that person leaves the workflow. Hand-added people stay.',
+    'Activate now shows how many real people will be emailed and says new people join automatically. 25 emails per 15-minute run.',
+    'Old per-person email buttons (Generate, Approve, Stop) are removed. 225 unsent drafts stay in the database, never sent.',
+    'Each stage folder card now shows that folder\'s own numbers, not all 5 combined.',
+  ], before: 'Merchants were listed at the bottom of each folder page with Generate emails, Make Gmail drafts, Stop and per-merchant Approve buttons. No way to pause one person. Everyone had to be added by hand.', commits: ['HASH'] },
   { date: '2026-12-23', title: 'Nurture: the workflow builder is inside each folder', what: [
     'The main page shows deals that cannot be enrolled (no email), then the folders. "My workflows" is gone.',
     'Each folder opens with its own email workflow: build, save, activate, pause, delete and add people there. The merchant list with Approve stays below it.',

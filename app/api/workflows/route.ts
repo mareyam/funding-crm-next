@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { fail, globalContext, HttpError, ownerContext } from '@/lib/google/server';
 import { adminClient } from '@/lib/google/background';
-import { allRows, noTables } from '@/lib/workflows/engine';
+import { allRows, noTables, syncFolders } from '@/lib/workflows/engine';
 import { FOLDERS } from '@/lib/workflows/folders';
 
 export const maxDuration = 60;
@@ -10,7 +10,8 @@ export const maxDuration = 60;
 // GET            the list with its numbers
 // GET ?folder=   the workflow of a Nurture folder: { id } or { id: null } when it has none yet
 // GET ?id=       one workflow: steps and people      GET ?person= one person's history      GET ?contacts=1 who can be added
-// POST {action}: create | save | status | add | remove
+// GET ?eligible= everyone in a Nurture folder, with their place in its workflow
+// POST {action}: create | save | status | add | remove | sync (add who is new in the folder) | pause / resume (people of a folder)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emailOf = (x: unknown) => (String(x || '').match(/[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+/) || [''])[0].toLowerCase();
 const SETUP = 'The workflow tables are not in the database yet. Run supabase/migrations/20261224000047_email_workflows.sql in the Supabase SQL Editor.';
@@ -23,6 +24,33 @@ const must = <T,>(r: { data: T; error: any }): NonNullable<T> => {
 const id = (x: unknown) => { if (!UUID.test(String(x))) throw new HttpError(400, 'That does not exist.'); return String(x); };
 
 const folder = (x: unknown) => { if (!Object.hasOwn(FOLDERS, String(x))) throw new HttpError(400, 'That folder does not exist.'); return String(x); };
+
+const FOLDER_PEOPLE = 'Pausing one person is not in the database yet. Run supabase/migrations/20261224000049_workflow_everyone_in.sql in the Supabase SQL Editor.';
+const flowOf = async (db: any, ws: string, f: string) => ((must(await db.from('email_workflows').select('id').eq('workspace_id', ws).eq('folder', f).neq('status', 'deleted').limit(1)) as any[])[0]?.id || null) as string | null;
+const tail = (p: unknown) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+
+/** The folder's list (everyone except "excluded", the number on the Eligible card). state: a person status, or 'opted_out' / 'dnc' / 'left'. */
+async function eligible(db: any, ws: string, f: string) {
+  const wf = await flowOf(db, ws, f);
+  const [ms, people, steps, out, dnc, deals] = await Promise.all([
+    allRows(() => db.from('nurture_merchants').select('id, business, contact_name, email, phone, lender, segment, status, excluded_reason, next_action, deal_id').eq('workspace_id', ws).eq('sequence', f).neq('status', 'excluded').order('id'), 'merchants'),
+    wf ? allRows(() => db.from('email_workflow_people').select('id, email, status, note, step_id').eq('workflow_id', wf).order('id'), 'people') : [],
+    wf ? db.from('email_workflow_steps').select('id, position, kind, subject').eq('workflow_id', wf).is('removed_at', null).then(must) as Promise<any[]> : [],
+    allRows(() => db.from('email_workflow_people').select('id, email').eq('workspace_id', ws).eq('status', 'opted_out').order('id'), 'opted out'),
+    db.from('do_not_call').select('phone').eq('workspace_id', ws).limit(10000).then(must) as Promise<any[]>,
+    allRows(() => db.from('deals').select('id, code').eq('workspace_id', ws).order('id'), 'deals')]);
+  const by = new Map(people.map((p: any) => [p.email, p])), step = new Map(steps.map((s: any) => [s.id, s])), code = new Map(deals.map((d) => [d.id, d.code]));
+  const opted = new Set(out.map((p) => p.email)), noCall = new Set(dnc.map((x: any) => tail(x.phone)).filter(Boolean));
+  const rows = ms.map((m) => {
+    const email = String(m.email).trim().toLowerCase(), p: any = by.get(email), s: any = p && step.get(p.step_id);
+    const gone = m.excluded_reason || ['completed', 'stopped'].includes(m.status);
+    const state = m.status === 'opted_out' || opted.has(email) ? 'opted_out' : p && !['active', 'paused'].includes(p.status) ? p.status : noCall.has(tail(m.phone)) ? 'dnc' : gone ? 'left'
+      : p ? p.status : ['not_started', 'drafts_ready', 'active', 'no_response'].includes(m.status) ? 'active' : 'left';
+    return { id: m.id, business: m.business, name: m.contact_name, email, lender: m.lender, segment: m.segment || '', deal_code: code.get(m.deal_id) || null, state,
+      note: state === 'left' ? m.excluded_reason || m.next_action || '' : p?.note || '', step: s && ['active', 'paused'].includes(state) ? `${s.position}. ${s.kind === 'email' ? s.subject || 'Email' : s.kind === 'wait' ? 'Wait' : 'Remove'}` : '' };
+  });
+  return { workflow: wf, rows: rows.sort((a, b) => (a.business || a.email).localeCompare(b.business || b.email, 'en', { numeric: true })) };
+}
 
 async function context() {
   const c = await ownerContext(), db = adminClient();
@@ -52,6 +80,7 @@ export async function GET(req: Request) {
       const f = must(await db.from('email_workflows').select('id').eq('workspace_id', ws).eq('folder', folder(q.get('folder'))).neq('status', 'deleted').limit(1)) as any[];
       return Response.json({ id: f[0]?.id || null });
     }
+    if (q.get('eligible')) return Response.json(await eligible(db, ws, folder(q.get('eligible'))));
     if (q.get('person')) {
       const h = must(await db.from('email_workflow_history').select('id, step_id, kind, status, subject, body, detail, at').eq('workspace_id', ws).eq('person_id', id(q.get('person'))).order('at').limit(1000)) as any[];
       return Response.json({ history: h });
@@ -104,11 +133,26 @@ export async function POST(req: Request) {
         });
         const r = await db.rpc('email_workflow_save', { p_ws: ws, p_workflow: id(b.id), p_version: Math.round(+b.version || 0), p_name: name, p_steps: steps, p_preview: !!b.preview });
         if (b.preview && r.error?.code === 'WFPRV') return Response.json({ preview: JSON.parse(r.error.message) }); // nothing was saved
-        return Response.json(must(r));
+        const saved = must(r);
+        await syncFolders(db, ws, id(b.id)); // everyone in the folder is in it by default
+        return Response.json(saved);
       }
       case 'status':
         must({ data: true, error: (await db.rpc('email_workflow_status', { p_ws: ws, p_workflow: id(b.id), p_status: String(b.status), p_actor: memberId })).error });
         return Response.json({ ok: true });
+      case 'sync': return Response.json({ added: await syncFolders(db, ws, id(b.id)) });
+      case 'pause': case 'resume': {
+        const f = folder(b.folder), wf = await flowOf(db, ws, f), ids = (Array.isArray(b.merchants) ? b.merchants : []).slice(0, 2000).map(id);
+        if (!wf) throw new HttpError(400, 'Save the workflow of this folder first.');
+        await syncFolders(db, ws, wf); // someone who is new in the folder can be paused right away
+        const emails = new Set<string>(), people: string[] = [];
+        for (let i = 0; i < ids.length; i += 100) for (const m of must(await db.from('nurture_merchants').select('email').eq('workspace_id', ws).eq('sequence', f).in('id', ids.slice(i, i + 100))) as any[]) emails.add(String(m.email).trim().toLowerCase());
+        for (const p of await allRows(() => db.from('email_workflow_people').select('id, email').eq('workflow_id', wf).order('id'), 'people')) if (emails.has(p.email)) people.push(p.id);
+        if (!people.length) throw new HttpError(400, 'Nobody to change.');
+        const r = await db.rpc('email_workflow_pause', { p_ws: ws, p_people: people, p_pause: b.action === 'pause', p_actor: memberId });
+        if (['PGRST202', '42883'].includes(r.error?.code)) throw new HttpError(409, FOLDER_PEOPLE);
+        return Response.json(must(r));
+      }
       case 'add': {
         const refs = new Set((Array.isArray(b.refs) ? b.refs : []).map(String));
         // names and addresses come from the CRM, not from the browser

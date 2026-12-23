@@ -16,4 +16,4 @@ export const UNITS = [['minutes', 1], ['hours', 60], ['days', 1440]] as const;
 export const splitWait = (m: number): [number, number] => (m && m % 1440 === 0 ? [m / 1440, 1440] : m && m % 60 === 0 ? [m / 60, 60] : m ? [m, 1] : [0, 1440]);
 export const waitText = (m: number) => { const [n, u] = splitWait(m), name = UNITS.find((x) => x[1] === u)![0]; return m ? `Wait ${n} ${n === 1 ? name.slice(0, -1) : name}` : 'Wait (choose how long)'; };
 export const STATUS: Record<string, [string, string]> = { draft: ['Draft', ''], active: ['Active', 'b-good'], paused: ['Paused', 'b-warn'] };
-export const PERSON: Record<string, [string, string]> = { active: ['In workflow', 'b-good'], finished: ['Finished', ''], removed: ['Removed', ''], replied: ['Replied', 'b-warn'], opted_out: ['Opted out', 'b-bad'], stopped: ['Stopped', ''], failed: ['On hold', 'b-bad'] };
+export const PERSON: Record<string, [string, string]> = { active: ['In workflow', 'b-good'], paused: ['Paused', 'b-warn'], finished: ['Finished', ''], removed: ['Removed', ''], replied: ['Replied', 'b-warn'], opted_out: ['Opted out', 'b-bad'], stopped: ['Stopped', ''], failed: ['On hold', 'b-bad'] };

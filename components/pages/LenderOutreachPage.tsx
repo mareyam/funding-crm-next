@@ -1,19 +1,12 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { usePager, pager } from '@/components/crm/Pager';
+import { EligiblePeople } from '@/components/crm/EligiblePeople';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHead } from '@/components/crm/ui';
 import { EmailWorkflowPage } from './EmailWorkflowPage';
 
-const LABEL: Record<string, [string, string]> = {
-  not_started: ['Not started', ''], drafts_ready: ['Drafts ready', 'b-acc'], active: ['Active', 'b-good'], replied: ['Replied', 'b-warn'],
-  interested: ['Interested', 'b-good'], negotiating: ['Negotiating', 'b-warn'], ready: ['Ready', 'b-good'], follow_up: ['Follow up', ''],
-  paused: ['Paused', ''], no_response: ['No response', ''], completed: ['Completed', ''], stopped: ['Stopped', 'b-bad'], opted_out: ['Opted out', 'b-bad'], excluded: ['Excluded', ''],
-};
-const when = (t: any) => (t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—');
-const Badge = ({ s }: { s: string }) => { const [l, c] = LABEL[s] || [s, '']; return <span className={'badge ' + c}>{l}</span>; };
-
+const Spin = () => <span className="spinner" />;
 async function call(action: string, extra: any = {}) {
   const r = await fetch('/api/nurture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
   const j = await r.json().catch(() => ({}));
@@ -21,17 +14,13 @@ async function call(action: string, extra: any = {}) {
   return j;
 }
 
-const DAY_COLORS = ['var(--acc)', 'var(--good)', '#6366f1', '#f59e0b', '#ec4899'];
-
 export function LenderOutreachPage() {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState('');
-  const [q, setQ] = useState('');
-  const pg = usePager();
-  const [sel, setSel] = useState<Set<string>>(new Set());
-  const [open, setOpen] = useState('');
+  const [open, setOpen] = useState(false);
+  const [stamp, setStamp] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
   const [addQ, setAddQ] = useState('');
   const [lenders, setLenders] = useState<any[]>([]);
@@ -52,15 +41,6 @@ export function LenderOutreachPage() {
     try { const m = await fn(); if (m) setMsg(m); await load(); } catch (e) { setMsg((e as Error).message); } finally { setBusy(''); }
   };
 
-  const list = useMemo(() => {
-    const ms: any[] = (data?.merchants || []).filter(inSeq);
-    const t = q.trim().toLowerCase();
-    const out = ms.filter((m) => m.status !== 'excluded').filter((m) => !t || [m.business, m.contact_name, m.email, m.lender].some((v) => String(v || '').toLowerCase().includes(t)));
-    return out;
-  }, [data, q, inSeq]);
-
-  const ids = [...sel];
-  const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const s = data?.stats?.lender_outreach;
 
   const loadLenders = useCallback(async () => {
@@ -74,13 +54,11 @@ export function LenderOutreachPage() {
     return new Set(ms.map((m) => m.extra?.lender_id).filter(Boolean));
   }, [data, inSeq]);
 
-  const B = (label: string, onClick: () => void) => <button className="btn sm" disabled={!!busy || !sel.size} onClick={onClick}>{label}</button>;
-
   return (
     <main className="view" style={{ maxWidth: 'none' }}>
       <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / New Lender Outreach</>}
         title="New Lender Outreach (21 days)"
-        sub="5 emails over 21 days to lenders you have never submitted a deal to. Introduce Allstate Fund Pros and build the relationship. NOTHING is sent until you press Approve."
+        sub="Lenders you have never submitted a deal to. Emails go out only while the workflow below is active."
         actions={<div className="row" style={{ gap: 6 }}>
           <button className="btn sm" onClick={() => { setAddOpen(true); loadLenders(); }}>+ Add lender</button>
           <button className="btn sm pri" disabled={!!busy} onClick={() => run('Finding eligible lenders…', async () => {
@@ -97,64 +75,21 @@ export function LenderOutreachPage() {
         {/* Stats cards */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,minmax(0,1fr))', gap: 10, marginBottom: 20 }}>
           {[['Eligible Lenders', s?.eligible ?? 0, ''], ['Emails Sent', s?.sent ?? 0, ''], ['Replies Received', s?.replies ?? 0, ''], ['Positive Replies', s?.positive ?? 0, 'var(--good)'], ['Negative Replies', s?.negative ?? 0, 'var(--bad)']]
-            .map(([a, b, c]) => <div key={a as string} className="card" style={{ padding: '12px 16px', margin: 0 }}><div className="mute" style={{ fontSize: 12, letterSpacing: '.03em' }}>{a}</div><b style={{ fontSize: 26, color: (c as string) || undefined }}>{b}</b></div>)}
+            .map(([a, b, c]) => { const x = <><div className="mute" style={{ fontSize: 12, letterSpacing: '.03em' }}>{a}</div><b style={{ fontSize: 26, color: (c as string) || undefined }}>{b}</b></>;
+              return a === 'Eligible Lenders' ? <button key={a} className="card" style={{ padding: '12px 16px', margin: 0, textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit' }} onClick={() => setOpen(true)}>{x}<div style={{ fontSize: 12, color: 'var(--acc)' }}>Open the list</div></button>
+                : <div key={a as string} className="card" style={{ padding: '12px 16px', margin: 0 }}>{x}</div>; })}
         </div>
 
         {msg || busy ? <div className="alert acc" role="status" style={{ marginBottom: 12 }}><span>{busy ? <><Spin />{busy.length > 12 ? busy : 'Working…'}</> : msg}</span></div> : null}
 
-        <EmailWorkflowPage folder="lender_outreach" />
+        <EmailWorkflowPage folder="lender_outreach" stamp={stamp} />
 
-        {/* Lenders heading + action bar */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Enrolled Lenders</h3>
-          <span className="mute" style={{ fontSize: 13 }}>{list.length} lender{list.length === 1 ? '' : 's'}</span>
-        </div>
-        <div className="row" style={{ gap: 8, marginBottom: 10, alignItems: 'center' }}>
-          <div className="srch" style={{ flex: 1, maxWidth: 'none', position: 'relative' }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-            <input placeholder="Search by lender name, contact or email" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search lenders" />
-          </div>
-          <span className="mute" style={{ whiteSpace: 'nowrap', fontSize: 13 }}>{sel.size ? `${sel.size} selected` : ''}</span>
-          {B('Gmail drafts', () => run('Making Gmail drafts…', async () => { const r = await call('drafts', { ids }); const ok = r.results.filter((x: any) => x.ok).length; return `Gmail drafts made for ${ok} lender${ok === 1 ? '' : 's'}.`; }))}
-          {B('Pause', () => run('Pausing…', async () => { await call('pause', { ids }); return 'Paused.'; }))}
-          {B('Resume', () => run('Resuming…', async () => { await call('resume', { ids }); return 'Resumed.'; }))}
-          {B('Stop', () => { if (confirm(`Stop the sequence for ${sel.size} lender${sel.size === 1 ? '' : 's'}?`)) run('Stopping…', async () => { await call('stop', { ids }); return 'Stopped.'; }); })}
-          {sel.size ? <button className="btn sm ghost" onClick={() => setSel(new Set())}>Clear</button> : null}
-        </div>
-
-        {/* Lender table */}
-        <div className="tw">
-          <table className="stack" style={{ width: '100%' }}>
-            <thead><tr>
-              <th style={{ width: 32 }}><input type="checkbox" aria-label="Select all" checked={!!list.length && list.every((m) => sel.has(m.id))} onChange={(e) => setSel(e.target.checked ? new Set(list.map((m) => m.id)) : new Set())} /></th>
-              <th>Lender Name</th><th>Contact / Email</th><th>Phone</th><th>Step</th><th>Status</th><th>Next action</th>
-            </tr></thead>
-            <tbody>
-              {pager(pg, list).items.map((m) => (
-                <tr key={m.id} style={{ cursor: 'pointer', background: open === m.id ? 'var(--accsoft)' : undefined }} onClick={() => setOpen(m.id)}>
-                  <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${m.business}`} checked={sel.has(m.id)} onChange={() => toggle(m.id)} /></td>
-                  <td className="t1">{m.business}</td>
-                  <td><div>{m.contact_name || '—'}</div><div className="t2">{m.email}</div></td>
-                  <td className="t2">{m.phone || '—'}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>{m.current_step ? <span className="mute" style={{ fontSize: 12 }}>{m.sent} of 5</span> : <span className="mute" style={{ fontSize: 12 }}>—</span>}</td>
-                  <td><Badge s={m.status} /></td>
-                  <td style={{ maxWidth: 360 }}><span className="t2">{m.next_action || (m.status === 'not_started' ? 'Generate the emails' : '')}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {pager(pg, list).bar}
-          {!list.length ? <div style={{ textAlign: 'center', padding: '32px 16px' }}>
-            <div className="mute" style={{ fontSize: 14, marginBottom: 8 }}>No lenders enrolled yet</div>
-            <div className="mute" style={{ fontSize: 13 }}>Press <b>Find eligible lenders</b> to auto-add lenders you have never submitted to, or <b>+ Add lender</b> to add one manually.</div>
-          </div> : null}
-        </div>
       </> : !err ? <div aria-busy="true">
         <div className="loadbox"><span className="spinner lg" /><b>Loading lenders…</b><span className="mute">Reading the list, emails and replies</span></div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,minmax(0,1fr))', gap: 10, marginBottom: 12 }}>{[0, 1, 2, 3, 4].map((i) => <div key={i} className="skel" style={{ height: 62 }} />)}</div>
       </div> : null}
 
-      {open ? <Detail id={open} onClose={() => setOpen('')} onChange={load} /> : null}
+      {open ? <EligiblePeople folder="lender_outreach" noun="lender" title="Eligible Lenders · New Lender Outreach" onClose={() => setOpen(false)} onChange={() => { setStamp((x) => x + 1); load(); }} /> : null}
 
       {/* Add lender modal */}
       {addOpen ? <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgb(0 0 0/.4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setAddOpen(false)}>
@@ -191,116 +126,4 @@ export function LenderOutreachPage() {
       </div> : null}
     </main>
   );
-}
-
-function Detail({ id, onClose, onChange }: { id: string; onClose: () => void; onChange: () => void }) {
-  const [d, setD] = useState<any>(null);
-  const [edit, setEdit] = useState<any>(null);
-  const [note, setNote] = useState('');
-  const [w, setW] = useState('');
-  const load = useCallback(async () => {
-    const r = await fetch(`/api/nurture/merchant?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
-    const j = await r.json(); setD(r.ok ? j : { error: j?.error });
-  }, [id]);
-  useEffect(() => { setD(null); setEdit(null); setNote(''); load(); }, [load]);
-  const act = async (fn: () => Promise<any>, done: string, k = 'x') => { setW(k); setNote(''); try { await fn(); setNote(done); await load(); onChange(); } catch (e) { setNote('Error: ' + (e as Error).message); } finally { setW(''); } };
-  const m = d?.merchant;
-  const sent = (d?.emails || []).filter((e: any) => e.status === 'sent');
-  const nextE = (d?.emails || []).find((e: any) => e.status === 'approved');
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgb(0 0 0/.4)', display: 'flex', justifyContent: 'flex-end' }} onClick={onClose}>
-      <aside onClick={(e) => e.stopPropagation()} style={{ width: 'min(720px,100%)', height: '100%', overflow: 'auto', background: 'var(--bg)', borderLeft: '1px solid var(--line)', padding: '20px 24px' }}>
-        {!d ? <div className="loadbox"><span className="spinner lg" /><b>Loading lender…</b></div> : d.error ? <p>{d.error}</p> : <>
-          <div className="row" style={{ alignItems: 'flex-start', marginBottom: 16 }}>
-            <div style={{ flex: 1 }}>
-              <h2 style={{ margin: 0, fontSize: 20 }}>{m.business}</h2>
-              <div className="mute" style={{ marginTop: 2 }}>{m.contact_name || 'No contact'} · {m.email}{m.phone ? ' · ' + m.phone : ''}</div>
-            </div>
-            <button className="btn sm" onClick={onClose}>Close</button>
-          </div>
-          {note ? <div className="alert acc" role="status" style={{ marginBottom: 12 }}><span>{note}</span></div> : null}
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
-            <div className="card" style={{ margin: 0, padding: '12px 14px' }}>
-              <div className="mute" style={{ fontSize: 11, letterSpacing: '.04em', marginBottom: 4 }}>STATUS</div>
-              <Badge s={m.status} />
-              {m.reply_category ? <span className="badge" style={{ marginLeft: 4 }}>{m.reply_category}</span> : null}
-            </div>
-            <div className="card" style={{ margin: 0, padding: '12px 14px' }}>
-              <div className="mute" style={{ fontSize: 11, letterSpacing: '.04em', marginBottom: 4 }}>PROGRESS</div>
-              <div style={{ fontSize: 14 }}>{sent.length} of 5 sent{nextE ? ` · next ${when(nextE.scheduled_for)}` : ''}</div>
-            </div>
-          </div>
-
-          <div className="card" style={{ margin: '0 0 14px', padding: '14px 16px' }}>
-            <div className="hd" style={{ marginBottom: 8 }}>
-              <h3 style={{ margin: 0, fontSize: 14 }}>Email sequence</h3>
-              <span className="row" style={{ gap: 6 }}>
-                {(d.emails || []).some((e: any) => e.status === 'draft') ? <Btn k="approve" w={w} doing="Sending…" className="btn sm pri" onClick={() => { if (confirm(`Approve and SEND to ${m?.email}? Day 1 goes now, the rest on their days.`)) act(async () => { const r = await call('approve', { ids: [id] }); if (r.errors?.length) throw new Error(r.errors[0]); }, 'Approved and sent.', 'approve'); }}>Approve</Btn> : null}
-                <Btn k="drafts" w={w} doing="Drafting…" className="btn sm" onClick={() => act(() => call('drafts', { ids: [id] }).then((r) => { if (!r.results[0]?.ok) throw new Error(r.results[0]?.error || 'failed'); }), 'Gmail drafts made.', 'drafts')}>Gmail draft</Btn>
-              </span>
-            </div>
-            {(d.emails || []).map((e: any, i: number) => (
-              <div key={e.id} style={{ borderTop: '1px solid var(--line)', padding: '10px 0' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 6, background: DAY_COLORS[i] || 'var(--panel)', color: '#fff', fontWeight: 700, fontSize: 11, flexShrink: 0 }}>D{e.day}</span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 500, fontSize: 13 }}>{e.subject}</div>
-                  </div>
-                  <span className={'badge ' + (e.status === 'sent' ? 'b-good' : e.status === 'approved' ? 'b-acc' : e.status === 'failed' ? 'b-bad' : '')} style={{ fontSize: 11 }}>{e.status}{e.status === 'sent' ? ` ${when(e.sent_at)}` : ''}</span>
-                </div>
-                {edit?.id === e.id ? (
-                  <div style={{ marginTop: 8 }}>
-                    <input className="srch" style={{ width: '100%', marginBottom: 6 }} value={edit.subject} onChange={(x) => setEdit({ ...edit, subject: x.target.value })} />
-                    <textarea style={{ width: '100%', minHeight: 140, padding: 10, borderRadius: 8, border: '1px solid var(--line)', background: 'var(--panel)', color: 'var(--ink)', font: 'inherit', fontSize: 13, lineHeight: 1.5, resize: 'vertical' }} value={edit.body} onChange={(x) => setEdit({ ...edit, body: x.target.value })} />
-                    <div className="row" style={{ gap: 6, marginTop: 6 }}>
-                      <Btn k="save" w={w} doing="Saving…" className="btn sm pri" onClick={() => act(async () => { const r = await fetch('/api/nurture/merchant', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ emailId: e.id, subject: edit.subject, body: edit.body }) }); if (!r.ok) throw new Error((await r.json()).error); setEdit(null); }, 'Saved.', 'save')}>Save</Btn>
-                      <button className="btn sm" onClick={() => setEdit(null)}>Cancel</button>
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ marginTop: 4 }}>
-                    <div className="t2" style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{e.body}</div>
-                    {e.error ? <div className="t2" style={{ color: 'var(--bad)', marginTop: 4 }}>{e.error}</div> : null}
-                    {['draft', 'approved', 'failed'].includes(e.status) ? <div style={{ marginTop: 6 }}>
-                      <button className="btn sm" onClick={() => setEdit({ id: e.id, subject: e.subject, body: e.body })}>Edit</button>
-                      {e.status === 'draft' ? <Btn k={'ap' + e.id} w={w} doing="Approving…" className="btn sm" onClick={() => act(() => call('approve', { ids: [id], emailIds: [e.id] }), `Day ${e.day} approved.`, 'ap' + e.id)}>Approve this</Btn> : null}
-                    </div> : null}
-                  </div>
-                )}
-              </div>
-            ))}
-            {!(d.emails || []).length ? <div className="mute" style={{ padding: '12px 0', textAlign: 'center' }}>Emails are ready. Open to review.</div> : null}
-          </div>
-
-          <div className="card" style={{ margin: '0 0 14px', padding: '14px 16px' }}>
-            <h3 style={{ margin: '0 0 8px', fontSize: 14 }}>Conversation</h3>
-            {(d.events || []).length ? <div className="thread" style={{ maxHeight: 'none' }}>
-              {d.events.map((x: any) => (
-                <div key={x.id} className={'msg' + (x.direction === 'out' ? ' out' : '')}>
-                  <b style={{ fontSize: 13 }}>{x.subject}</b>
-                  <div style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{String(x.body).slice(0, 1500)}</div>
-                  <small>{x.direction === 'out' ? 'Sent' : 'Received'} {when(x.occurred_at)}</small>
-                </div>
-              ))}
-            </div> : <div className="mute" style={{ fontSize: 13 }}>No emails sent or received yet.</div>}
-          </div>
-
-          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <Btn k="pause" w={w} doing="Pausing…" className="btn sm" onClick={() => act(() => call('pause', { ids: [id] }), 'Paused.', 'pause')}>Pause</Btn>
-            <Btn k="resume" w={w} doing="Resuming…" className="btn sm" onClick={() => act(() => call('resume', { ids: [id] }), 'Resumed.', 'resume')}>Resume</Btn>
-            <Btn k="stop" w={w} doing="Stopping…" className="btn sm" onClick={() => { if (confirm('Stop this sequence?')) act(() => call('stop', { ids: [id] }), 'Stopped.', 'stop'); }}>Stop</Btn>
-          </div>
-        </>}
-      </aside>
-    </div>
-  );
-}
-
-function Spin() {
-  return <span aria-hidden style={{ display: 'inline-block', width: 12, height: 12, marginRight: 6, verticalAlign: -2, border: '2px solid currentColor', borderRightColor: 'transparent', borderRadius: '50%', animation: 'nspin .7s linear infinite' }}><style>{'@keyframes nspin{to{transform:rotate(360deg)}}'}</style></span>;
-}
-function Btn({ k, w, doing, children, ...p }: any) {
-  return <button {...p} disabled={p.disabled || !!w} aria-busy={w === k}>{w === k ? <><Spin />{doing}</> : children}</button>;
 }

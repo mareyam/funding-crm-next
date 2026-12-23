@@ -16,7 +16,7 @@ const when = (t: string) => new Date(t).toLocaleString('en-US', { month: 'short'
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 const clean = (s: any): WfStep => ({ id: s.id, kind: s.kind, subject: s.subject, body: s.body, wait_minutes: s.wait_minutes });
 
-export function EmailWorkflowPage({ id: given = '', folder, onDirty }: { id?: string; folder?: string; onDirty?: (d: boolean) => void }) {
+export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }: { id?: string; folder?: string; onDirty?: (d: boolean) => void; stamp?: number }) {
   const [id, setId] = useState(given);
   const router = useRouter();
   const [d, setD] = useState<any>(null);
@@ -45,6 +45,10 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty }: { id?: st
     await first.current(false, own);
   })().catch((e) => setErr(e.message)); }, [folder, given]);
   useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
+  // someone was paused or resumed in the Eligible list: new numbers, edits on the canvas stay
+  const again = useRef(load); useEffect(() => { again.current = load; }, [load]);
+  const seen = useRef(stamp);
+  useEffect(() => { if (stamp !== seen.current) { seen.current = stamp; again.current(true).catch((e) => setErr(e.message)); } }, [stamp]);
   useEffect(() => { if (!dirty) return; const w = (e: BeforeUnloadEvent) => e.preventDefault(); addEventListener('beforeunload', w); return () => removeEventListener('beforeunload', w); }, [dirty]);
 
   const act = async (what: string, f: () => Promise<string | void>) => {
@@ -75,8 +79,16 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty }: { id?: st
     setAsk({ title: 'Save these changes?', text: <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.6 }}>{lines.map((l) => <li key={l}>{l}</li>)}</ul>, yes: 'Save', go: doSave });
   }) : doSave());
   const status = (s: string, done: string) => act(s, async () => { await wfPost('status', { id, status: s }); if (s === 'deleted') { if (!folder) { router.push('/nurture'); return; } setId(''); setSel(null); setTab('builder'); await load(false, ''); return 'Deleted. This folder starts with an empty workflow again.'; } await load(true); return done; });
-  const activate = () => setAsk({ title: 'Activate this workflow?', yes: 'Activate', go: () => status('active', 'Active. Emails go out by themselves from now on.'),
-    text: <p style={{ margin: 0 }}>{inside ? `${people(inside)} will start getting its emails within about 15 minutes (when their step is due).` : 'Nobody is in it yet. Anyone you add starts within about 15 minutes.'} Emails go out from info@ without asking again.</p> });
+  const activate = () => act('check', async () => {
+    if (folder) await wfPost('sync', { id }); // so the number below includes who joined the folder since
+    const n = (await load(true)).people.filter((p: any) => p.status === 'active').length;
+    setAsk({ title: n ? `Start emailing ${people(n)}?` : 'Activate this workflow?', yes: n ? `Activate for ${people(n)}` : 'Activate', go: () => status('active', 'Active. Emails go out by themselves from now on.'),
+      text: <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.6 }}>
+        <li>{n ? <><b>{people(n)}</b> will get its emails, each when their step is due.</> : 'Nobody is in it yet. Anyone you add starts within about 15 minutes.'}</li>
+        <li>Emails go out from info@ without asking again, up to 25 every 15 minutes.</li>
+        {folder ? <li>New people in this folder join by themselves and get the emails too. To leave someone out, pause them in the Eligible list first.</li> : null}
+      </ul> });
+  });
   const remove = () => setAsk({ title: 'Delete this workflow?', yes: 'Delete', go: () => status('deleted', ''), text: <p style={{ margin: 0 }}>{inside ? `${people(inside)} will stop and get no more emails from it. ` : ''}The email history is kept in the database, but the workflow cannot be opened again.</p> });
 
   const info = <span className="row" style={{ gap: 8 }}><span className={'badge ' + STATUS[wf.status][1]}>{STATUS[wf.status][0]}</span><span>{inside} in workflow{dirty ? ' · Changes not saved yet' : ''}</span></span>;
@@ -128,7 +140,7 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty }: { id?: st
       ) : <People d={d} busy={!!busy || !id} onAdd={() => setAdding(true)} onRemove={(ids) => setAsk({ title: `Remove ${people(ids.length)}?`, yes: 'Remove', text: <p style={{ margin: 0 }}>They get no more emails from this workflow. Their history stays here.</p>,
         go: () => act('remove', async () => { const r = await wfPost('remove', { people: ids }); await load(true); return `${people(r.removed)} removed.`; }) })} />}
 
-      {adding ? <AddPeople inIt={new Set(d.people.filter((p: any) => ['active', 'finished'].includes(p.status)).map((p: any) => p.email))} active={wf.status === 'active'} onClose={() => setAdding(false)}
+      {adding ? <AddPeople inIt={new Set(d.people.filter((p: any) => ['active', 'paused', 'finished'].includes(p.status)).map((p: any) => p.email))} active={wf.status === 'active'} onClose={() => setAdding(false)}
         onAdd={(refs) => { setAdding(false); act('add', async () => {
           const r = await wfPost('add', { id, refs }); await load(true);
           return [`${people(r.added)} added`, r.back ? `${r.back} added back (they go on where they stopped)` : '', r.alreadyIn ? `${r.alreadyIn} already in it` : '', r.finished ? `${r.finished} already finished it` : '',
@@ -207,7 +219,7 @@ function People({ d, busy, onAdd, onRemove }: { d: any; busy: boolean; onAdd: ()
   );
 }
 
-const WHAT: Record<string, string> = { added: 'Added to the workflow', waited: 'Wait finished', moved: 'Moved', finished: 'Finished the workflow', removed: 'Removed from the workflow', replied: 'Replied: stopped', opted_out: 'Opted out: stopped', stopped: 'Stopped', failed: 'On hold' };
+const WHAT: Record<string, string> = { added: 'Added to the workflow', waited: 'Wait finished', moved: 'Moved', finished: 'Finished the workflow', paused: 'Paused by hand', resumed: 'Resumed', removed: 'Removed from the workflow', replied: 'Replied: stopped', opted_out: 'Opted out: stopped', stopped: 'Stopped', failed: 'On hold' };
 const MAIL: Record<string, string> = { sent: 'Email sent', sending: 'Email on its way', retry: 'Email not sent yet, will be tried again', failed: 'Email could not be sent' };
 function History({ id, stamp }: { id: string; stamp: string }) {
   const [h, setH] = useState<any[] | null>(null);

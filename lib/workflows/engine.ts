@@ -7,6 +7,7 @@ import { watched } from '@/lib/alerts/errors';
 import { mimeBody, type EmailSpec } from '@/lib/email/template';
 import { OUT_HEADERS, sendMime } from '@/lib/google/outbox';
 import { gmailFinders, STUCK_MS } from '@/lib/jobs/recover';
+import { leaveFolders } from './leave';
 
 export const PER_RUN = 25;
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -92,18 +93,27 @@ async function recover(sb: any, ws: string, token: string) {
   return errors;
 }
 
+/** Everyone in a Nurture folder is in its workflow by default: adds who is new. wf = only that workflow. Sends nothing. */
+export async function syncFolders(sb: any, ws: string, wf: string | null = null): Promise<number> {
+  const r = await sb.rpc('email_workflow_sync', { p_ws: ws, p_workflow: wf });
+  if (r.error && ['PGRST202', '42883'].includes(r.error.code)) return 0; // 20261224000049 was not run yet
+  return must(r, 'folder people') as number;
+}
+
 /** One pass for a workspace. Safe to run any number of times, also twice at once. */
 export const runWorkflows = (sb: any, ws: string, getToken: () => Promise<string>, stopAt = Date.now() + 120_000): Promise<any> =>
   watched(sb, ws, 'Email workflows', () => pass(sb, ws, getToken, stopAt));
 async function pass(sb: any, ws: string, getToken: () => Promise<string>, stopAt: number) {
   const on = await sb.from('email_workflows').select('id').eq('workspace_id', ws).eq('status', 'active').limit(1);
   if (noTables(on.error)) return { skipped: 'tables not there yet' };
+  const joined = await syncFolders(sb, ws);
   const stuck = await sb.from('email_workflow_history').select('id').eq('workspace_id', ws).eq('status', 'sending').limit(1);
   if (!(must(on, 'workflows') as any[]).length && !(must(stuck, 'history') as any[]).length) return { skipped: 'no active workflow' };
   const token = await getToken();
   const errors = await recover(sb, ws, token);
   // replies first: if they cannot be read, nothing is sent this time
   const replies = await checkReplies(sb, ws, token);
+  const left = await leaveFolders(sb, ws);
   let sent = 0, tried = 0;
   while (tried < PER_RUN && stopAt - Date.now() > 30_000) {
     // a few at a time, so a run that is cut off leaves little behind
@@ -126,5 +136,5 @@ async function pass(sb: any, ws: string, getToken: () => Promise<string>, stopAt
       sent++;
     }
   }
-  return { sent, ...replies, errors };
+  return { sent, joined, left, ...replies, errors };
 }
