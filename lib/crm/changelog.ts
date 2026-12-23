@@ -4,10 +4,17 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-23', title: 'PSF on every funding, read from the PSF emails', what: [
+    'New emails titled "PSF | BUSINESS NAME" from the team: the signed amount is saved on that lender\'s funding, then in the PSF column of "2026 Team Funding".',
+    'If the email comes before the deal is marked funded, the amount waits and is added at that moment.',
+    'If more than one funding could match, or the form was canceled, nothing is saved and info@ and christine@ get a notification.',
+    'New "PSF ($)" box in Mark Funded and Edit funding, and a PSF column in the Funding table on the deal. Only Global Admin and Accounting see saved PSF.',
+    'An amount someone typed is never replaced, in the CRM or in the Funding Book. 8 December amounts were copied from the Funding Book.',
+  ], before: 'PSF was only in the Funding Book. The CRM had no PSF field and did not read the PSF emails.', commits: ['51fb11b'] },
   { date: '2026-12-23', title: 'Pages load faster after the roles update', what: [
     'The database works out which deals you may see once per load, not once for every row. A full load went from about 16 to 6 seconds.',
     'Everyone sees exactly the same deals and records as before.',
-  ], before: 'The new roles checked every activity, submission, offer and document one by one.', commits: ['4ffcf56'] },
+  ], before: 'The new roles checked every activity, submission, offer and document one by one.', commits: ['17c7294'] },
   { date: '2026-12-23', title: 'Permissions: 6 roles, and PSF is the sum of the PSF column', what: [
     'New Permissions page in the sidebar, shown only to info@ and christine@: give each person a role, see what each role can do, and see who did what and when.',
     'Roles: Global Admin, Admin, Sales Manager, Sales Rep, Processor, Accounting, Read-only. Sales Reps see only their own leads and deals.',
