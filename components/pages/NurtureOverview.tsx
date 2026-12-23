@@ -6,15 +6,15 @@ import { useEffect, useState } from 'react';
 import { PageHead } from '@/components/crm/ui';
 
 const ITEMS = [
-  { href: '/nurture/offer', seq: 'offer', title: 'Offer follow-up (14 days)', sub: 'Merchants who had an offer but did not fund · 6 emails' },
-  { href: '/nurture/statements', seq: 'statements', title: 'Get bank statements (4 weeks)', sub: '7 groups · 8 emails, max 2 a week, weekdays' },
-  { href: '/nurture/stages?grp=stage_docs', seq: 'stage_docs', title: 'Missing Bank Statements (7 days)', sub: '7 emails · 1 per weekday · added by themselves · nothing sent before Activate' },
-  { href: '/nurture/stages?grp=stage_ona', seq: 'stage_ona', title: 'Offer Not Accepted (7 days)', sub: '7 emails · 1 per weekday · added by themselves · nothing sent before Activate' },
-  { href: '/nurture/stages?grp=stage_review', seq: 'stage_review', title: 'In Underwriting (1 email)', sub: 'Deals submitted or under review · asks for driver\'s license if missing' },
-  { href: '/nurture/stages?grp=stage_accepted', seq: 'stage_accepted', title: 'Offer Accepted (1 email)', sub: 'Congratulations + get ready for the agreement' },
-  { href: '/nurture/stages?grp=stage_funded', seq: 'stage_funded', title: 'Funded (90 days)', sub: '5 emails · days 1, 7, 30, 60, 90 · added by themselves · nothing sent before Activate' },
-  { href: '/nurture/renewal', seq: 'renewal', title: 'Renewal follow-up (14 days)', sub: 'Funded merchants at their renewal date (50% of the term) · 5 emails · added by themselves' },
-  { href: '/nurture/lender-outreach', seq: 'lender_outreach', title: 'New Lender Outreach (21 days)', sub: 'Lenders you have never submitted to · 5 emails · days 1, 3, 7, 14, 21 · nothing sent before Activate' },
+  { href: '/nurture/offer', seq: 'offer', title: 'Offer follow-up', sub: 'Merchants who had an offer but did not fund' },
+  { href: '/nurture/statements', seq: 'statements', title: 'Get bank statements', sub: '7 groups of merchants without recent statements' },
+  { href: '/nurture/stages?grp=stage_docs', seq: 'stage_docs', title: 'Missing Bank Statements', sub: 'Deals waiting for documents · added by themselves' },
+  { href: '/nurture/stages?grp=stage_ona', seq: 'stage_ona', title: 'Offer Not Accepted', sub: 'Added by themselves' },
+  { href: '/nurture/stages?grp=stage_review', seq: 'stage_review', title: 'In Underwriting', sub: 'Deals submitted or under review · added by themselves' },
+  { href: '/nurture/stages?grp=stage_accepted', seq: 'stage_accepted', title: 'Offer Accepted', sub: 'Until the deal is funded · added by themselves' },
+  { href: '/nurture/stages?grp=stage_funded', seq: 'stage_funded', title: 'Funded', sub: 'Added by themselves' },
+  { href: '/nurture/renewal', seq: 'renewal', title: 'Renewal follow-up', sub: 'Funded merchants at their renewal date (50% of the term) · added by themselves' },
+  { href: '/nurture/lender-outreach', seq: 'lender_outreach', title: 'New Lender Outreach', sub: 'Lenders you have never submitted to' },
 ];
 
 export function NurtureOverview() {
@@ -26,7 +26,7 @@ export function NurtureOverview() {
   }, []);
   return (
     <main className="view">
-      <PageHead crumb="Nurture Sequence" title="Nurture Sequence" sub="Open a folder to build its email workflow" />
+      <PageHead crumb="Nurture Sequence" title="Nurture Sequence" sub="Every sequence: 7 emails on workdays 1, 3, 5, 7, 9, 11 and 14. Nothing is sent before Approve." />
       {err ? <div className="alert warn" role="alert"><span>{err}</span></div> : null}
       {data?.missingEmail?.length > 0 && (
         <div className="alert warn" style={{ maxWidth: 900, flexDirection: 'column', alignItems: 'stretch' }}>

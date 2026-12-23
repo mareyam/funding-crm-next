@@ -8,6 +8,7 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { PageHead } from '@/components/crm/ui';
 import { EmailWorkflowPage } from './EmailWorkflowPage';
+import { NurtureFill } from '@/components/crm/NurtureFill';
 
 const Spin = () => <span className="spinner" />;
 async function call(action: string, extra: any = {}) {
@@ -52,11 +53,11 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
 
   return (
     <main className="view" style={{ maxWidth: 'none' }}>
-      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / {SG ? (stageName || 'Stage emails') : ST ? 'Get bank statements' : RN ? 'Renewal follow-up' : 'Offer follow-up'}</>} title={SG ? (stageName || 'Stage emails (5 automations)') : ST ? 'Get bank statements (4 weeks)' : RN ? 'Renewal follow-up (14 days)' : 'Offer follow-up (14 days)'}
-        sub={SG ? 'Deals join by themselves when they reach a stage and leave when they move on. Emails go out only while the workflow below is active.'
-          : ST ? 'Merchants we need bank statements from. They leave when statements arrive or the deal moves on. Emails go out only while the workflow below is active.'
-          : RN ? 'Funded merchants who reached their renewal date (50% of the term) join by themselves and leave when they renew. Emails go out only while the workflow below is active.'
-          : 'Merchants who had an offer but did not fund. They leave when they fund. Emails go out only while the workflow below is active.'}
+      <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / {SG ? (stageName || 'Stage emails') : ST ? 'Get bank statements' : RN ? 'Renewal follow-up' : 'Offer follow-up'}</>} title={SG ? (stageName || 'Stage emails (5 automations)') : ST ? 'Get bank statements' : RN ? 'Renewal follow-up' : 'Offer follow-up'}
+        sub={SG ? 'Deals join by themselves when they reach a stage and leave when they move on. 7 emails on workdays 1, 3, 5, 7, 9, 11 and 14. Nothing is sent before you press Approve.'
+          : ST ? 'Merchants we need bank statements from. They leave when statements arrive or the deal moves on. 7 emails on workdays 1, 3, 5, 7, 9, 11 and 14. Nothing is sent before you press Approve.'
+          : RN ? 'Funded merchants who reached their renewal date (50% of the term) join by themselves and leave when they renew. 7 emails on workdays 1, 3, 5, 7, 9, 11 and 14. Nothing is sent before you press Approve.'
+          : 'Merchants who had an offer but did not fund. They leave when the deal moves to another stage. 7 emails on workdays 1, 3, 5, 7, 9, 11 and 14. Nothing is sent before you press Approve.'}
         actions={SG ? <button className="btn sm" disabled={!!busy} onClick={() => run('Checking stages…', async () => {
           const r = await call('import', { sequence: 'stages' });
           return `Checked: ${r.added} added${r.stopped ? `, ${r.stopped} stopped (deal moved on)` : ''}, ${r.skipped.length} skipped${r.skipped.length ? ': ' + r.skipped.slice(0, 5).map((x: any) => `${x.code} (${x.why})`).join('; ') : ''}. Nothing was sent.`;
@@ -85,6 +86,7 @@ export function NurturePage({ seq }: { seq: 'offer' | 'statements' | 'renewal' |
         </div>
 
 
+        {folder ? <NurtureFill key={'fill-' + folder} seq={folder} fill={data.settings?.fill || {}} save={async (fill) => { await call('settings', { fill }); await load(); }} /> : null}
         {folder ? <EmailWorkflowPage key={folder} folder={folder} onDirty={setDirty} stamp={stamp} /> : null}
 
         {SG ? <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>

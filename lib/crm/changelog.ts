@@ -4,6 +4,13 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-23', title: 'Nurture: new emails for all 9 sequences, 7 each over 14 workdays', what: [
+    'Each folder without a workflow opens with its 7 template emails, word for word, on workdays 1, 3, 5, 7, 9, 11 and 14 (Monday to Friday, New York time). "Load templates" puts them in a folder that already has a workflow.',
+    'The button that starts a folder is now called Approve. Nothing is sent before it, and it refuses while an email still has a [bracket] to fill in.',
+    '"Details for the emails" on each folder: name, phone, address, unsubscribe link, upload link and so on are typed once. Missing months and outstanding items come from the deal.',
+    'Waits can count in workdays. Such a workflow sends nothing on Saturday and Sunday.',
+    'Offer follow-up now also stops when the deal moves to any other stage.',
+  ], before: 'Folders started with an empty workflow, and waits counted calendar days only.', commits: [] },
   { date: '2026-12-24', title: 'Nurture: Eligible Merchants window and pause/resume', what: [
     'The merchant list at the bottom of each folder is removed. Instead, clicking "Eligible Merchants" opens a window with that folder\'s people: search, group chips when there are segments, select several and Pause or Resume them.',
     'Everyone in the folder joins its workflow automatically when it is first saved. New merchants that arrive later join by themselves. Opted-out and Do Not Call people are never added.',

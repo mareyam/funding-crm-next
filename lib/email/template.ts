@@ -21,6 +21,7 @@ export type EmailSpec = {
   steps?: string[];
   closing?: string; // "Just reply here with the PDFs."
   footer?: string;
+  exact?: string; // the whole email word for word (greeting, text and footer): nothing is added but the company name on top
 };
 
 const esc = (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -32,7 +33,24 @@ const F = "font-family:Arial,Helvetica,sans-serif;color:#1f2328";
 const rowsHtml = (rows: Row[], pad = '6px 0') => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${rows.map((r) =>
   `<tr><td style="${F};font-size:14px;padding:${pad}">${r.icon ? esc(r.icon) + ' ' : ''}${esc(r.label)}</td><td align="right" style="${F};font-size:14px;font-weight:bold;padding:${pad}">${esc(r.value)}</td></tr>`).join('')}</table>`;
 
+/** Exact text as HTML: blank line = new paragraph, "* " and "1. " lines = a list, links can be clicked. */
+function exactHtml(text: string) {
+  const link = (s: string) => esc(s).replace(/(https?:\/\/|mailto:)[^\s<]*[^\s<.,;:!?)]/g, (u) => `<a href="${u}" style="color:#1a56db">${u}</a>`);
+  const body = text.split(/\n\s*\n/).filter((p) => p.trim()).map((p) => {
+    const lines = p.trim().split('\n'), bullets = lines.every((l) => /^\* /.test(l));
+    if (!bullets && !lines.every((l) => /^\d+\. /.test(l))) return `<p style="${F};font-size:14px;line-height:1.6;margin:0 0 12px">${lines.map(link).join('<br>')}</p>`;
+    const tag = bullets ? 'ul' : 'ol';
+    return `<${tag} style="${F};font-size:14px;line-height:1.6;margin:0 0 12px;padding-left:22px">${lines.map((l) => `<li>${link(l.replace(/^(\*|\d+\.) /, ''))}</li>`).join('')}</${tag}>`;
+  }).join('');
+  return `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#ffffff">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%"><tr><td>
+<div style="${F};font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#444;margin-bottom:10px">${esc(COMPANY)}</div>
+<div style="border:1px solid #e3e6ea;border-radius:10px;padding:24px 24px 12px">${body}</div></td></tr></table></td></tr></table></body></html>`;
+}
+
 export function renderHtml(e: EmailSpec) {
+  if (e.exact) return exactHtml(e.exact);
   const box = e.box && e.box.rows.length ? `<div style="border:1px solid #d9e2dc;border-left:4px solid #4a9d84;border-radius:8px;padding:14px 18px;margin:18px 0">
 <div style="${F};font-size:16px;font-weight:bold;color:#4a9d84;margin-bottom:6px">${esc(e.box.title)}</div>${rowsHtml(e.box.rows)}</div>` : '';
   const sections = (e.sections || []).filter((s) => (s.bullets && s.bullets.length) || (s.rows && s.rows.length)).map((s) =>
@@ -58,6 +76,7 @@ ${e.footer ? `<p style="${F};font-size:11px;color:#6b7280;margin:18px 0 0">${esc
 }
 
 export function renderText(e: EmailSpec) {
+  if (e.exact) return e.exact;
   const out: string[] = [e.title, ...(e.subtitle ? [e.subtitle] : []), '', e.greeting, '', ...e.paragraphs.flatMap((p) => [p, ''])];
   if (e.box && e.box.rows.length) out.push(e.box.title, ...e.box.rows.map((r) => `- ${r.label}: ${r.value}`), '');
   for (const s of e.sections || []) {
@@ -156,7 +175,10 @@ const KICKER: Record<string, string> = { statements: 'Your funding file', renewa
 const HEAD: Record<string, string> = { statements: "Let's get your file moving", renewal: 'You may qualify for more', followup: "Let's take another look",
   stage_docs: "Let's finish your file", stage_ona: "Let's find a better fit", stage_review: 'Your file is in review', stage_accepted: 'Congratulations', stage_funded: 'Congratulations' };
 
-/** Merchant follow-up (nurture): the Claude-written text inside the card, with the "What I need" box. */
+/** A template email, exactly as it was approved. */
+export const exactEmail = (subject: string, body: string): EmailSpec => ({ kicker: '', title: subject, greeting: '', paragraphs: [], exact: body });
+
+/** Merchant follow-up written before the 12/23 templates (nurture): the Claude-written text inside the card, with the "What I need" box. */
 export function merchantEmail(sequence: string, contactName: string, subject: string, body: string, now = new Date(), need?: string[]): EmailSpec {
   const first = String(contactName || '').trim().split(/\s+/)[0];
   const stage = /^stage_/.test(sequence);

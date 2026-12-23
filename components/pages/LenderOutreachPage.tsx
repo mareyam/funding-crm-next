@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHead } from '@/components/crm/ui';
 import { EmailWorkflowPage } from './EmailWorkflowPage';
+import { NurtureFill } from '@/components/crm/NurtureFill';
 
 const Spin = () => <span className="spinner" />;
 async function call(action: string, extra: any = {}) {
@@ -57,8 +58,8 @@ export function LenderOutreachPage() {
   return (
     <main className="view" style={{ maxWidth: 'none' }}>
       <PageHead crumb={<><Link href="/nurture">Nurture Sequence</Link> / New Lender Outreach</>}
-        title="New Lender Outreach (21 days)"
-        sub="Lenders you have never submitted a deal to. Emails go out only while the workflow below is active."
+        title="New Lender Outreach"
+        sub="Lenders you have never submitted a deal to. 7 emails on workdays 1, 3, 5, 7, 9, 11 and 14. Nothing is sent before you press Approve."
         actions={<div className="row" style={{ gap: 6 }}>
           <button className="btn sm" onClick={() => { setAddOpen(true); loadLenders(); }}>+ Add lender</button>
           <button className="btn sm pri" disabled={!!busy} onClick={() => run('Finding eligible lenders…', async () => {
@@ -82,6 +83,7 @@ export function LenderOutreachPage() {
 
         {msg || busy ? <div className="alert acc" role="status" style={{ marginBottom: 12 }}><span>{busy ? <><Spin />{busy.length > 12 ? busy : 'Working…'}</> : msg}</span></div> : null}
 
+        <NurtureFill seq="lender_outreach" fill={data.settings?.fill || {}} save={async (fill) => { await call('settings', { fill }); await load(); }} />
         <EmailWorkflowPage folder="lender_outreach" stamp={stamp} />
 
       </> : !err ? <div aria-busy="true">

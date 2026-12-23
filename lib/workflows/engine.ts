@@ -4,10 +4,12 @@ import 'server-only';
 // runs with the CRM closed. Who is due, who moves on and "never twice" are decided in the database
 // (supabase/migrations/20261224000047_email_workflows.sql); this file only talks to Gmail.
 import { watched } from '@/lib/alerts/errors';
-import { mimeBody, type EmailSpec } from '@/lib/email/template';
+import { exactEmail, mimeBody, type EmailSpec } from '@/lib/email/template';
 import { OUT_HEADERS, sendMime } from '@/lib/google/outbox';
 import { gmailFinders, STUCK_MS } from '@/lib/jobs/recover';
+import { isExact } from '@/lib/nurture/templates';
 import { leaveFolders } from './leave';
+import { savedFill, textFor } from './personal';
 
 export const PER_RUN = 25;
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -34,8 +36,8 @@ export function workflowEmail(name: string, subject: string, body: string): Emai
   while (lines.length > 1 && /^(thanks,?|thank you,?|best,?|patrick( stuart)?|allstatefundpros|allstate fund pros|)$/i.test(lines[lines.length - 1].trim())) lines.pop();
   return { kicker: 'Follow-up', title: subject, greeting: `Hi ${first || 'there'},`, paragraphs: lines.join('\n').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean) };
 }
-const mail = (to: string, name: string, subject: string, body: string) =>
-  `${OUT_HEADERS}To: ${to}\r\nSubject: =?UTF-8?B?${Buffer.from(subject.replace(/\s+/g, ' ').trim()).toString('base64')}?=\r\n` + mimeBody(workflowEmail(name, subject, body));
+const mail = (to: string, name: string, subject: string, body: string, exact: boolean) =>
+  `${OUT_HEADERS}To: ${to}\r\nSubject: =?UTF-8?B?${Buffer.from(subject.replace(/\s+/g, ' ').trim()).toString('base64')}?=\r\n` + mimeBody(exact ? exactEmail(subject, body) : workflowEmail(name, subject, body));
 
 const addrOf = (h: string) => (String(h || '').match(/[\w.+'-]+@[\w-]+(\.[\w-]+)+/) || [''])[0].toLowerCase();
 const STOP_WORDS = /^\W*(stop|unsubscribe)\b|\bunsubscribe\b|\bopt(ing)?[ -]?out\b|\b(take|remove) (me|us) (off|from)\b|\bremove me\b|\b(do not|don'?t|stop) (contact|email|e-mail|message|messag|call)\w*\b/i;
@@ -114,6 +116,7 @@ async function pass(sb: any, ws: string, getToken: () => Promise<string>, stopAt
   // replies first: if they cannot be read, nothing is sent this time
   const replies = await checkReplies(sb, ws, token);
   const left = await leaveFolders(sb, ws);
+  const fill = await savedFill(sb, ws);
   let sent = 0, tried = 0;
   while (tried < PER_RUN && stopAt - Date.now() > 30_000) {
     // a few at a time, so a run that is cut off leaves little behind
@@ -122,7 +125,15 @@ async function pass(sb: any, ws: string, getToken: () => Promise<string>, stopAt
     for (const j of jobs) {
       tried++;
       let r: { id: string; threadId: string };
-      try { r = await sendMime(token, mail(j.email, j.name, j.subject, j.body)); }
+      const t = await textFor(sb, ws, j, fill).catch((e) => ({ subject: j.subject, body: j.body, open: [(e as Error).message] }));
+      if (t.open.length) { // never sent with a gap in it: tried again next run, on hold after 3
+        const why = `Not sent. Missing: ${t.open.join(', ')}`;
+        if (must(await sb.rpc('email_workflow_result', { p_history: j.history_id, p_result: 'retry', p_message: null, p_thread: null, p_error: why }), 'result') === 'failed') errors.push(`${j.email}: "${j.subject}": ${why}. This person is on hold.`);
+        continue;
+      }
+      // the history shows what this person got, and a run that dies is looked up in Gmail by this subject
+      if (t.subject !== j.subject || t.body !== j.body) must(await sb.from('email_workflow_history').update({ subject: t.subject, body: t.body }).eq('id', j.history_id), 'history');
+      try { r = await sendMime(token, mail(j.email, j.name, t.subject, t.body, isExact(j.body))); }
       catch (e: any) {
         // Gmail answered no: not sent, tried again next run (held after 3). No answer: it may have gone out, so it stays
         // "sending" and Gmail Sent is checked 10 minutes later.

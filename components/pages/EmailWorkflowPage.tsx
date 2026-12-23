@@ -10,11 +10,14 @@ import { PageHead } from '@/components/crm/ui';
 import { EmailWorkflowCanvas } from '@/components/crm/EmailWorkflowCanvas';
 import { WfModal } from '@/components/crm/WfModal';
 import { FOLDERS } from '@/lib/workflows/folders';
+import { isExact, templateSteps } from '@/lib/nurture/templates';
 import { PERSON, splitWait, STATUS, UNITS, waitText, wfGet, wfPost, type WfStep } from '@/lib/workflows/client';
 
 const when = (t: string) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
-const clean = (s: any): WfStep => ({ id: s.id, kind: s.kind, subject: s.subject, body: s.body, wait_minutes: s.wait_minutes });
+const clean = (s: any): WfStep => ({ id: s.id, kind: s.kind, subject: s.subject, body: s.body, wait_minutes: s.wait_minutes, workdays: !!s.workdays });
+/** The 7 emails of a folder and the workdays between them, as new steps (nothing is saved yet). */
+const fromTemplates = (folder: string): WfStep[] => templateSteps(folder).map((s) => ({ ...s, id: crypto.randomUUID() }));
 
 export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }: { id?: string; folder?: string; onDirty?: (d: boolean) => void; stamp?: number }) {
   const [id, setId] = useState(given);
@@ -33,7 +36,7 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }
   const setSteps = useCallback((s: WfStep[]) => { setStepsRaw(s); setDirty(true); }, []);
 
   const load = useCallback(async (keepEdits = false, open = id) => {
-    const j = open ? await wfGet('?id=' + encodeURIComponent(open)) : { workflow: { name: FOLDERS[folder!], status: 'draft', version: 1 }, steps: [], people: [], sentByStep: {}, canDelete: false };
+    const j = open ? await wfGet('?id=' + encodeURIComponent(open)) : { workflow: { name: FOLDERS[folder!], status: 'draft', version: 1 }, steps: fromTemplates(folder!), people: [], sentByStep: {}, canDelete: false };
     setD(j);
     if (!keepEdits) { setStepsRaw(j.steps.map(clean)); setNameRaw(j.workflow.name); setDirty(false); }
     return j;
@@ -78,11 +81,11 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }
       p.finished ? `${people(p.finished)}: no steps are left for them, so they finish.` : ''].filter(Boolean);
     setAsk({ title: 'Save these changes?', text: <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.6 }}>{lines.map((l) => <li key={l}>{l}</li>)}</ul>, yes: 'Save', go: doSave });
   }) : doSave());
-  const status = (s: string, done: string) => act(s, async () => { await wfPost('status', { id, status: s }); if (s === 'deleted') { if (!folder) { router.push('/nurture'); return; } setId(''); setSel(null); setTab('builder'); await load(false, ''); return 'Deleted. This folder starts with an empty workflow again.'; } await load(true); return done; });
+  const status = (s: string, done: string) => act(s, async () => { await wfPost('status', { id, status: s }); if (s === 'deleted') { if (!folder) { router.push('/nurture'); return; } setId(''); setSel(null); setTab('builder'); await load(false, ''); return 'Deleted. This folder starts again with the 7 template emails.'; } await load(true); return done; });
   const activate = () => act('check', async () => {
     if (folder) await wfPost('sync', { id }); // so the number below includes who joined the folder since
     const n = (await load(true)).people.filter((p: any) => p.status === 'active').length;
-    setAsk({ title: n ? `Start emailing ${people(n)}?` : 'Activate this workflow?', yes: n ? `Activate for ${people(n)}` : 'Activate', go: () => status('active', 'Active. Emails go out by themselves from now on.'),
+    setAsk({ title: n ? `Start emailing ${people(n)}?` : folder ? 'Approve this sequence?' : 'Activate this workflow?', yes: `${folder ? 'Approve' : 'Activate'}${n ? ` for ${people(n)}` : ''}`, go: () => status('active', 'Active. Emails go out by themselves from now on.'),
       text: <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.6 }}>
         <li>{n ? <><b>{people(n)}</b> will get its emails, each when their step is due.</> : 'Nobody is in it yet. Anyone you add starts within about 15 minutes.'}</li>
         <li>Emails go out from info@ without asking again, up to 25 every 15 minutes.</li>
@@ -93,9 +96,10 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }
 
   const info = <span className="row" style={{ gap: 8 }}><span className={'badge ' + STATUS[wf.status][1]}>{STATUS[wf.status][0]}</span><span>{inside} in workflow{dirty ? ' · Changes not saved yet' : ''}</span></span>;
   const buttons = <>
-          <button className="btn" disabled={!dirty || !!busy} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
+          <button className="btn" disabled={(!dirty && !!id) || !!busy} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
           {wf.status === 'active' ? <button className="btn" disabled={!!busy} onClick={() => status('paused', 'Paused. Nothing is sent until you activate it again.')}>Pause</button>
-            : <button className="btn pri" disabled={!id || dirty || !!busy} title={!id || dirty ? 'Save your changes first' : undefined} onClick={activate}>Activate</button>}
+            : <button className="btn pri" disabled={!id || dirty || !!busy} title={!id || dirty ? 'Save your changes first' : undefined} onClick={activate}>{folder ? 'Approve' : 'Activate'}</button>}
+          {folder ? <button className="btn" disabled={!!busy} onClick={() => setAsk({ title: 'Load the 7 template emails?', yes: 'Load', text: <p style={{ margin: 0 }}>The steps on this page are replaced by the approved templates, on workdays 1, 3, 5, 7, 9, 11 and 14. Nothing changes for anyone until you press Save.</p>, go: () => { setAsk(null); setSel(null); setSteps(fromTemplates(folder)); } })}>Load templates</button> : null}
           {d.canDelete ? <button className="btn" style={{ color: 'var(--bad)' }} disabled={!!busy} onClick={remove}>Delete</button> : null}
   </>;
   const inner = (
@@ -125,8 +129,8 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }
                 {step.kind === 'email' ? <>
                   <label>Subject<input value={step.subject} maxLength={200} onChange={(e) => edit({ subject: e.target.value })} /></label>
                   <label>Text<textarea value={step.body} maxLength={10000} style={{ height: 240 }} onChange={(e) => edit({ body: e.target.value })} /></label>
-                  <p className="mute" style={{ margin: 0, fontSize: 13 }}>“Hi (first name),” and the Allstate signature are added by themselves.</p>
-                </> : step.kind === 'wait' ? <WaitEdit minutes={step.wait_minutes} set={(m) => edit({ wait_minutes: m })} />
+                  <p className="mute" style={{ margin: 0, fontSize: 13 }}>{isExact(step.body) ? 'Goes out word for word. {FIRST-NAME}, {BUSINESS}, {LENDER} and the [brackets] are filled in for each person.' : '“Hi (first name),” and the Allstate signature are added by themselves.'}</p>
+                </> : step.kind === 'wait' ? <WaitEdit minutes={step.wait_minutes} workdays={!!step.workdays} set={(m, w) => edit({ wait_minutes: m, workdays: w })} />
                   : <p style={{ margin: 0 }}>Anyone who reaches this step leaves the workflow. Steps after it are not run.</p>}
                 <div className="row">
                   <button className="btn sm" disabled={at <= 0} onClick={() => move(-1)}>↑ Move up</button>
@@ -166,14 +170,15 @@ export function EmailWorkflowPage({ id: given = '', folder, onDirty, stamp = 0 }
   );
 }
 
-function WaitEdit({ minutes, set }: { minutes: number; set: (m: number) => void }) {
-  const [unit, setUnit] = useState(splitWait(minutes)[1]);
-  const [n, setN] = useState(String(minutes / unit || ''));
-  const put = (v: string, u: number) => { setN(v); setUnit(u); set(Math.min(525600, Math.max(0, Math.round((+v || 0) * u)))); };
+const WORKDAY = -1; // the unit "workdays": days, Monday to Friday
+function WaitEdit({ minutes, workdays, set }: { minutes: number; workdays: boolean; set: (m: number, workdays: boolean) => void }) {
+  const [unit, setUnit] = useState(workdays ? WORKDAY : splitWait(minutes)[1]);
+  const [n, setN] = useState(String(minutes / (workdays ? 1440 : unit) || ''));
+  const put = (v: string, u: number) => { setN(v); setUnit(u); set(Math.min(525600, Math.max(0, u === WORKDAY ? Math.round(+v || 0) * 1440 : Math.round((+v || 0) * u))), u === WORKDAY); };
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
       <label>Wait for<input type="number" min={1} value={n} onChange={(e) => put(e.target.value, unit)} /></label>
-      <label>Unit<select value={unit} onChange={(e) => put(n, +e.target.value)}>{UNITS.map(([t, m]) => <option key={t} value={m}>{t}</option>)}</select></label>
+      <label>Unit<select value={unit} onChange={(e) => put(n, +e.target.value)}>{UNITS.map(([t, m]) => <option key={t} value={m}>{t}</option>)}<option value={WORKDAY}>workdays</option></select></label>
     </div>
   );
 }
@@ -186,7 +191,7 @@ function People({ d, busy, onAdd, onRemove }: { d: any; busy: boolean; onAdd: ()
   const n = new Map<string, number>(d.steps.map((s: any, i: number) => [s.id, i + 1])), byId = new Map<string, any>(d.steps.map((s: any) => [s.id, s]));
   const rows = d.people.filter((p: any) => (p.name + ' ' + p.business + ' ' + p.email + ' ' + (p.deal_code || '')).toLowerCase().includes(q.toLowerCase()));
   const canGo = (p: any) => ['active', 'failed'].includes(p.status), sel = d.people.filter((p: any) => picked.has(p.id) && canGo(p)).map((p: any) => p.id);
-  const stepText = (p: any) => { const s = byId.get(p.step_id); return !s ? '—' : `${n.get(s.id)}. ${s.kind === 'email' ? s.subject || 'Email' : s.kind === 'wait' ? waitText(s.wait_minutes) : 'Remove from Workflow'}`; };
+  const stepText = (p: any) => { const s = byId.get(p.step_id); return !s ? '—' : `${n.get(s.id)}. ${s.kind === 'email' ? s.subject || 'Email' : s.kind === 'wait' ? waitText(s.wait_minutes, s.workdays) : 'Remove from Workflow'}`; };
   // what they get next and when: the end of a wait, or the next run
   const next = (p: any) => (p.status !== 'active' || !p.step_id ? p.note || '—' : d.workflow.status !== 'active' ? 'Not running' : Date.parse(p.due_at) > Date.now() ? when(p.due_at) : 'Next run (within 15 min)');
   return (

@@ -3,6 +3,8 @@ import { fail, globalContext, HttpError, ownerContext } from '@/lib/google/serve
 import { adminClient } from '@/lib/google/background';
 import { allRows, noTables, syncFolders } from '@/lib/workflows/engine';
 import { FOLDERS } from '@/lib/workflows/folders';
+import { savedFill } from '@/lib/workflows/personal';
+import { openBrackets } from '@/lib/nurture/templates';
 
 export const maxDuration = 60;
 
@@ -22,6 +24,13 @@ const must = <T,>(r: { data: T; error: any }): NonNullable<T> => {
   return r.data as NonNullable<T>;
 };
 const id = (x: unknown) => { if (!UUID.test(String(x))) throw new HttpError(400, 'That does not exist.'); return String(x); };
+
+const WORKDAYS = 'Waits in workdays are not in the database yet. Run supabase/migrations/20261224000050_workflow_workdays.sql in the Supabase SQL Editor.';
+/** An active workflow never has an email with a [bracket] nobody filled in. */
+async function checkBrackets(db: any, ws: string, steps: any[]) {
+  const open = openBrackets(steps, await savedFill(db, ws));
+  if (open.length) throw new HttpError(400, `Fill these in first: ${open.map((x) => `step ${x.step}: ${x.open.join(', ')}`).join('; ')}.`);
+}
 
 const folder = (x: unknown) => { if (!Object.hasOwn(FOLDERS, String(x))) throw new HttpError(400, 'That folder does not exist.'); return String(x); };
 
@@ -90,7 +99,7 @@ export async function GET(req: Request) {
       const w = must(await db.from('email_workflows').select('*').eq('workspace_id', ws).eq('id', wf).neq('status', 'deleted').limit(1)) as any[];
       if (!w.length) throw new HttpError(404, 'This workflow does not exist any more.');
       const [steps, people, sent, deals] = await Promise.all([
-        db.from('email_workflow_steps').select('id, position, kind, subject, body, wait_minutes').eq('workflow_id', wf).is('removed_at', null).order('position').then(must),
+        db.from('email_workflow_steps').select('*').eq('workflow_id', wf).is('removed_at', null).order('position').then(must),
         allRows(() => db.from('email_workflow_people').select('*').eq('workflow_id', wf).order('created_at').order('id'), 'people'),
         allRows(() => db.from('email_workflow_history').select('person_id, step_id, status').eq('workflow_id', wf).eq('kind', 'email').order('id'), 'emails'),
         allRows(() => db.from('deals').select('id, code').eq('workspace_id', ws).order('id'), 'deals'),
@@ -129,8 +138,10 @@ export async function POST(req: Request) {
         const steps = (Array.isArray(b.steps) ? b.steps : []).map((s: any) => {
           if (!['email', 'wait', 'remove'].includes(s?.kind)) throw new HttpError(400, 'Unknown step.');
           return { id: id(s.id), kind: s.kind, subject: s.kind === 'email' ? String(s.subject || '').slice(0, 200) : '', body: s.kind === 'email' ? String(s.body || '').slice(0, 10000) : '',
-            wait_minutes: s.kind === 'wait' ? Math.max(0, Math.min(525600, Math.round(+s.wait_minutes || 0))) : 0 };
+            wait_minutes: s.kind === 'wait' ? Math.max(0, Math.min(525600, Math.round(+s.wait_minutes || 0))) : 0, workdays: s.kind === 'wait' && !!s.workdays };
         });
+        if (steps.some((s: any) => s.workdays) && (await db.from('email_workflow_steps').select('workdays').limit(1)).error) throw new HttpError(409, WORKDAYS);
+        if ((must(await db.from('email_workflows').select('status').eq('workspace_id', ws).eq('id', id(b.id)).limit(1)) as any[])[0]?.status === 'active') await checkBrackets(db, ws, steps);
         const r = await db.rpc('email_workflow_save', { p_ws: ws, p_workflow: id(b.id), p_version: Math.round(+b.version || 0), p_name: name, p_steps: steps, p_preview: !!b.preview });
         if (b.preview && r.error?.code === 'WFPRV') return Response.json({ preview: JSON.parse(r.error.message) }); // nothing was saved
         const saved = must(r);
@@ -138,6 +149,7 @@ export async function POST(req: Request) {
         return Response.json(saved);
       }
       case 'status':
+        if (b.status === 'active') await checkBrackets(db, ws, must(await db.from('email_workflow_steps').select('kind, subject, body').eq('workspace_id', ws).eq('workflow_id', id(b.id)).is('removed_at', null).order('position')) as any[]);
         must({ data: true, error: (await db.rpc('email_workflow_status', { p_ws: ws, p_workflow: id(b.id), p_status: String(b.status), p_actor: memberId })).error });
         return Response.json({ ok: true });
       case 'sync': return Response.json({ added: await syncFolders(db, ws, id(b.id)) });
