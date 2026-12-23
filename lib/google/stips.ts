@@ -4,13 +4,14 @@ import { OUT_HEADERS, directOn, draftMime, sendMime } from './outbox';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { gmailFinders, recoverDrafting } from '@/lib/jobs/recover';
+import { withLender } from './gmailProcess';
 
 // Lender document requests ("stips"). When a lender's reply on a submitted deal asks for documents or answers:
 //   1. a task "Send <lender>: <items>" due today for the deal's agent
 //   2. in-app alerts (bell) to the agent and the owners, and a note on the deal
 //   3. after 2 hours with nothing uploaded: a reminder to the agent and Patrick
-//   4. once documents are uploaded to the deal after the request: a reply DRAFT in the lender's Gmail thread,
-//      with the new files attached, and the task closes. The draft is never sent automatically.
+//   4. once documents are uploaded to the deal after the request: a reply in the lender's Gmail thread,
+//      with the new files attached, and the task closes. Sent when 'mail_direct' is on, else a draft.
 type Sb = SupabaseClient<any>;
 export const STIP_ITEMS = ['bank statements', 'MTD statement', 'payoff letter', 'ID', 'voided check', 'tax returns', 'deposit question', 'NSF question', 'position question', 'other document'] as const;
 const DOC_FOR: Record<string, string[]> = { 'bank statements': ['bs1', 'bs2', 'bs3'], 'MTD statement': ['bs1', 'bs2', 'bs3'], 'ID': ['dl'], 'voided check': ['vc'], 'tax returns': ['tax'] };
@@ -47,7 +48,6 @@ export async function recordStip(sb: Sb, ws: string, deal: any, lender: any, ite
 
 // ---------- follow-up: reminders, uploads → reply draft + close ----------
 const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64');
-const b64url = (s: string) => b64(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const addr = (h: string) => (String(h || '').match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || [''])[0];
 function mime(to: string, subject: string, body: string, inReplyTo: string | null, files: { name: string; mime: string; data: Buffer }[]) {
   const bnd = 'crm' + Math.random().toString(36).slice(2);
@@ -61,6 +61,8 @@ function mime(to: string, subject: string, body: string, inReplyTo: string | nul
 /** Every few minutes / hourly: remind after 2 hours, and turn uploads into a reply draft + closed task. */
 // Requests from before error alerts existed (35 old ones that keep failing, left alone by the user on 12/23) are not reported.
 const TELL_FROM = Date.parse('2026-12-23T15:00:00Z');
+// Only requests from after the reply fix went live are answered automatically. The 89 older ones are held (user, 12/23): the team sends those by hand.
+export const REPLY_FROM = Date.parse('2026-12-23T18:00:00Z');
 export const stipFollowup = (sb: Sb, ws: string, token: string | null) => watched(sb, ws, 'Lender document requests', () => followup(sb, ws, token), (r) => r.tell);
 async function followup(sb: Sb, ws: string, token: string | null) {
   const out = { reminded: 0, drafted: 0, closedByHand: 0, errors: [] as string[], tell: [] as string[], recovered: null as unknown };
@@ -71,14 +73,17 @@ async function followup(sb: Sb, ws: string, token: string | null) {
     try {
       const { data: d } = await sb.from('deals').select('id, code, business, owner_id').eq('id', s.deal_id).single();
       const { data: t } = s.task_id ? await sb.from('tasks').select('done').eq('id', s.task_id).maybeSingle() : { data: null };
-      const { data: l } = s.lender_id ? await sb.from('lenders').select('name').eq('id', s.lender_id).maybeSingle() : { data: null };
+      const { data: l } = s.lender_id ? await sb.from('lenders').select('name, email').eq('id', s.lender_id).maybeSingle() : { data: null };
       const lname = (l as any)?.name || 'the lender';
       // documents uploaded to the deal after the request
       const docs = must(await sb.from('documents').select('doc_key, file_name, storage_path, mime_type, updated_at').eq('deal_id', s.deal_id).eq('received', true).gt('updated_at', s.asked_at), 'docs') as any[];
       const wantsBs = (s.items as string[]).some((i) => i.toLowerCase().includes('bank') || i.toLowerCase().includes('statement'));
       const wanted = new Set((s.items as string[]).flatMap((i) => DOC_FOR[i] || []));
       const fresh = wanted.size || wantsBs ? docs.filter((x) => wanted.has(x.doc_key) || (wantsBs && /^bs\d+$/.test(x.doc_key))) : docs;
-      if (fresh.length && token) {
+      const ready = !!fresh.length && !!token, held = Date.parse(s.asked_at) < REPLY_FROM;
+      // customer documents only go to an address (or company domain) on that lender's card
+      const to = addr(s.from_addr), known = !!l && !!to && withLender({ from: to }, [l as any]);
+      if (ready && !held && known) {
         // claim it: only one run writes this reply
         const { data: mine } = await sb.from('stip_requests').update({ status: 'drafting', drafting_at: new Date().toISOString() }).eq('id', s.id).eq('status', 'open').select('id').maybeSingle();
         if (!mine) continue;
@@ -89,7 +94,7 @@ async function followup(sb: Sb, ws: string, token: string | null) {
           if (blob) files.push({ name: f.file_name || f.doc_key, mime: f.mime_type || 'application/pdf', data: Buffer.from(await blob.arrayBuffer()) });
         }
         const body = `Hi,\n\nPlease find attached the ${s.items.join(', ')} for ${(d as any).business}.\n\nLet me know if you need anything else.\n\nThanks,\nAllStateFundPros`;
-        const raw = b64url(mime(addr(s.from_addr), s.subject, body, s.message_id_header, files));
+        const raw = mime(to, s.subject, body, s.message_id_header, files); // sendMime / draftMime encode it
         // in the lender's thread, from info@ with Maryam in BCC: sent when the 'mail_direct' switch is on, else a draft
         const direct = await directOn(sb, ws);
         let j: { id: string };
@@ -107,6 +112,8 @@ async function followup(sb: Sb, ws: string, token: string | null) {
         out.drafted++; continue;
       }
       if ((t as any)?.done) { await sb.from('stip_requests').update({ status: 'closed', closed_at: new Date().toISOString() }).eq('id', s.id); out.closedByHand++; continue; }
+      if (ready && held) continue;
+      if (ready && !known) throw new Error(`the documents are ready but were NOT sent: ${to || 'the sender'} is not on ${lname}'s card. Add the address to the lender or send them by hand (${(d as any).code})`);
       if (!s.reminded_at && Date.now() - Date.parse(s.asked_at) > 2 * 3600e3) {
         await alert(sb, ws, await people(sb, ws, (d as any).owner_id, true), `⏰ Still waiting: ${lname} asked for documents for ${(d as any).business} 2+ hours ago`, `Asked for: ${s.items.join(', ')}. Nothing uploaded yet.`, `/deals/${(d as any).code}`);
         await sb.from('stip_requests').update({ reminded_at: new Date().toISOString() }).eq('id', s.id);
