@@ -66,7 +66,7 @@ export function LendersPage() {
                 return (
                   <tr key={l.id} className="lk" data-act="edit-lender" data-id={l.id} title={'Open ' + l.name} style={l.active === false ? { opacity: 0.6 } : undefined}>
                     <td><div className="t1">{l.name}</div><div className="t2">{[l.contact, l.email || (l.portal ? 'Portal' : '')].filter(Boolean).join(' · ')}{l.inactiveWhy && l.active === false ? ' · ' + l.inactiveWhy : ''}</div></td>
-                    <td>{l.b2 ? <span className="badge" style={{ margin: 1 }} title={l.b2Name && l.b2Name !== l.name ? 'In B2 as ' + l.b2Name : 'In the B2 system'}>B2</span> : <span className="mute">—</span>}</td>
+                    <td onClick={(e) => e.stopPropagation()}><button className={'check' + (l.b2 ? ' on' : '')} data-act="lender-b2" data-id={l.id} aria-label="B2 System" title={l.b2 ? 'B2 Selected — click to unselect' : 'Not in B2 — click to select'}>{l.b2 ? '✓' : ''}</button></td>
                     <td>{l.stage ? <span className="badge">Stage {l.stage}</span> : <span className="mute">None</span>}</td>
                     <td>{l.products.length ? l.products.map((p: string) => <span key={p} className="badge" style={{ margin: 1 }}>{p}</span>) : <span className="mute">None</span>}</td>
                     <td className="num">{l.minRev ? C.short(l.minRev) : 'none'}</td>

@@ -6,7 +6,7 @@ import { canAssign, canMoney, canSettings, canWrite, isGlobal } from '@/lib/crm/
 
 const GLOBAL = ['del-task', 'del-lender', 'del-member', 'ct-del', 'rule-del', 'wh-del', 'prod-del', 'lf-del', 'cl-del', 'vm-del', 'num-del', 'dnc-del', 'new-member', 'edit-member', 'edit-fund',
   'export-csv', 'ct-export', 'export-comm', 'export-json', 'import-json', 'exp', 'calls-export'];
-const SETTINGS = ['new-lender', 'lender-active', 'lender-points', 'rule-add', 'rule-on', 'rule', 'wf-on', 'wf-ex', 'wf-run', 'wh-add', 'wh-on', 'wh-test', 'int', 'prob', 'prod-doc', 'prod-pts', 'setup-flag',
+const SETTINGS = ['new-lender', 'lender-active', 'lender-b2', 'lender-points', 'rule-add', 'rule-on', 'rule', 'wf-on', 'wf-ex', 'wf-run', 'wh-add', 'wh-on', 'wh-test', 'int', 'prob', 'prod-doc', 'prod-pts', 'setup-flag',
   'mk-new', 'mk-edit', 'mk-launch', 'mk-pause', 'mk-ai', 'ad-add', 'ad-on', 'ad-spend', 'num-add', 'num-def', 'num-asg', 'dlq-retry', 'dlq-dismiss', 'lf-import'];
 // what a read-only role may still click: moving around, filters, opening files
 const LOOK = new Set(['tab', 'set-tab', 'mk-tab', 'theme', 'hist-f', 'run-f', 'mode', 'board', 'quick', 'df', 'scope', 'leadf', 'taskf', 'subf', 'ct-f', 'ct-q', 'audit-q', 'len-q', 'len-stage', 'cmp-prod', 'cal-day', 'cal-nav',

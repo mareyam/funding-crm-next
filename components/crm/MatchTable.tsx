@@ -13,9 +13,10 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
   const miss = C.missing(S, d);
   const groups = C.LENDER_GROUPS.map((g) => ({ ...g, m: C.groupMatches(S, d, g.key) })).filter((g) => g.m.length);
 
-  const m = filter === 'all' ? allM
-    : filter === 'b2' ? allM.filter((x) => x.l.b2)
-    : allM;
+  const sorted = [...allM].sort((a, b) => (+(b.l.b2 || false) - +(a.l.b2 || false)) || b.f.score - a.f.score || a.l.name.localeCompare(b.l.name));
+  const m = filter === 'all' ? sorted
+    : filter === 'b2' ? sorted.filter((x) => x.l.b2)
+    : sorted;
 
   const filteredGroups = filter === 'all' ? groups
     : filter === 'b2' ? groups.filter((g) => g.key === 'b2')

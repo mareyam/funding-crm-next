@@ -1253,6 +1253,7 @@ function act(a,e){const k=a.dataset.act,id=a.dataset.id,d=id&&deal(id);
   'del-lender':()=>{S.lenders=S.lenders.filter(l=>l.id!==id);closeModal();rerender();toast('Lender removed')},
   'del-member':()=>{S.team=S.team.filter(u=>u.id!==id);if(S.settings.user===id)S.settings.user=S.team[0].id;closeModal();rerender()},
   'lender-active':()=>{const l=S.lenders.find(x=>x.id===id);l.active=l.active===false;rerender()},
+  'lender-b2':()=>{const l=S.lenders.find(x=>x.id===id);l.b2=!l.b2;rerender()},
   paid:()=>{const F=fundOf(d,a);F.paid=!F.paid;rerender()},
   'fit-open':()=>{fitDeal=id;render();scrollTo(0,0)},'fit-back':()=>{fitDeal='';render()},
   'export-csv':()=>download('funding-crm-deals.csv',csv([['ID','Business','Stage','Product','Amount','Industry','City','State','Contact','Phone','Email','Source','Owner','Created','Missing docs','Est. commission'],...S.deals.map(d=>[d.id,d.business,stage(d.stage).name,d.product,d.amount,d.industry,d.city,d.state,d.contact.name,d.contact.phone,d.contact.email,d.source,user(d.owner).name,localISO(d.created),missing(d).length,estComm(d)])]),'text/csv'),
