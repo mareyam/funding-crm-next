@@ -7,6 +7,11 @@ import { deadline, drain, enqueue, queueClient } from '@/lib/jobs/queue';
 
 type Sb = SupabaseClient<any, any, any>;
 
+// PAUSED (user, 12/23): the notification email is the only thing that starts or fills a deal, so one form is never read
+// twice. Forms are still saved and shown on the Jotform page, and its Process button still works.
+// Before turning this on again: forms from the last 3 days still marked 'new' would be read a second time.
+export const JOTFORM_AUTO: boolean = false;
+
 /** Funding forms are processed: applications, bank statements, required documents. Surveys, contracts etc. are not. */
 export const isFundingForm = (title: string) => /application|apply|statement|document/i.test(title) && !/survey|contract|addendum|template|disclosure/i.test(title);
 
@@ -27,7 +32,8 @@ export async function processRow(sb: Sb, ws: string, memberId: string, s: any, f
 /** Process new submissions from the last 3 days, oldest first, up to `max` per run.
  *  Resumable: each submission is one item on the job list (job_items, source jotform). A run stopped part-way
  *  leaves the rest for the next run; a failed one is retried (5 min, 15 min, 1 h, 4 h) and stays "failed" after 5 tries. */
-export async function processNew(sb: Sb, ws: string, memberId: string, max = 2, stopAt = deadline(240_000)) {
+export async function processNew(sb: Sb, ws: string, memberId: string, max = 2, stopAt = deadline(240_000)): Promise<JotResult[]> {
+  if (!JOTFORM_AUTO) return [];
   const q = queueClient(sb);
   // a run that died part-way: the form goes back to "new" after 10 minutes
   await sb.from('jotform_submissions').update({ status: 'new' }).eq('workspace_id', ws).eq('status', 'processing').lt('updated_at', new Date(Date.now() - 10 * 6e4).toISOString());

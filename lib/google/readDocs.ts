@@ -1,14 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { processJotform, type JotResult } from './jotformProcess';
 import { BUCKET } from '@/lib/crm/bucket';
+import { NOT_A_DOC } from './fileTypes';
 
 // Reads every stored PDF / picture on a deal with Claude: Overview numbers, underwriting verdict, lender match,
 // document check. Files are not stored again. keep=true: numbers someone already entered stay; only empty ones fill.
 export async function readDealDocs(adm: any, ws: string, memberId: string, dealId: string, keep = false): Promise<JotResult | { note: string }> {
   const { data: deal } = await adm.from('deals').select('id, code, business').eq('id', dealId).single();
   const { data: docs } = await adm.from('documents').select('doc_key, file_name, storage_path, mime_type, size_bytes').eq('deal_id', dealId).not('storage_path', 'is', null);
-  const files = (docs || []).filter((d: any) => /pdf|image\//i.test(d.mime_type || '') || /\.(pdf|png|jpe?g|webp)$/i.test(d.file_name || ''));
-  if (!files.length) return { note: 'No stored PDFs or pictures on this deal yet.' };
+  const files = (docs || []).filter((d: any) => !NOT_A_DOC.test(d.file_name || ''));
+  if (!files.length) return { note: 'No stored files on this deal yet.' };
   const byName = new Map(files.map((d: any) => [d.file_name || d.doc_key, d]));
   return processJotform(adm, ws, memberId, async (f) => {
     const d: any = byName.get(f.name); if (!d) return { error: 'not found' };

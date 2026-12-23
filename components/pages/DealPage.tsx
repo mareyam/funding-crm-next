@@ -230,7 +230,7 @@ export function DealPage({ id }: { id: string }) {
     body = (
       <>
         {d.ai?.uw && d.ai.uw.decision !== 'pending' ? (
-          <div className="alert" style={{ border: '1px solid var(--line)' }}><div><b>Claude underwriting: </b><UwBadge d={d} />{d.ai.uw.amount ? <span className="t2"> · ask for ${Math.round(d.ai.uw.amount).toLocaleString('en-US')}</span> : null}{d.ai.uw.next ? <div className="t2">{d.ai.uw.next}</div> : null}</div><button className="btn sm" data-act="tab" data-v="underwriting">See underwriting</button></div>
+          <div className="alert" style={{ border: '1px solid var(--line)' }}><div><b>Claude underwriting: </b><UwBadge d={d} />{d.ai.uw.amount ? <span className="t2"> · ask for ${Math.round(d.ai.uw.amount).toLocaleString('en-US')}</span> : null}{d.ai.uw.basis ? <div style={{ color: 'var(--warn)' }}>⚠ {d.ai.uw.basis}</div> : null}{d.ai.uw.next ? <div className="t2">{d.ai.uw.next}</div> : null}</div><button className="btn sm" data-act="tab" data-v="underwriting">See underwriting</button></div>
         ) : null}
         {m.length && s.type === 'open' && ci >= 1 ? (
           <div className="alert warn"><div><b>Requires additional information</b><div className="t2">{m.length} document{m.length > 1 ? 's' : ''} outstanding</div></div><button className="btn sm" data-act="tab" data-v="documents">View checklist</button></div>

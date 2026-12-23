@@ -84,9 +84,24 @@ function toClaudeError(e: unknown): ClaudeError {
   if (e instanceof Anthropic.RateLimitError) return new ClaudeError('rate_limited', 'Claude is busy.', 429);
   if (e instanceof Anthropic.AuthenticationError) return new ClaudeError('not_configured', 'The Claude API key was refused.', 503);
   if (e instanceof Anthropic.APIUserAbortError) return new ClaudeError('timeout', 'Too long: Claude did not finish in time.', 504);
+  // one file Claude cannot open (password, damaged, picture too big): the caller finds which one and goes on without it
+  if (e instanceof Anthropic.APIError && e.status === 400 && !/PDF pages|prompt is too long/i.test(e.message) && /image|password|encrypt|could not process|(pdf|document).*(valid|corrupt|damaged|empty)/i.test(e.message)) return new ClaudeError('bad_file', 'Claude could not open one of the files.', 422);
   if (e instanceof Anthropic.APIError && (e.status === 413 || (e.status === 400 && /too long|too large|exceed|maximum of \d+ PDF pages/i.test(e.message)))) return new ClaudeError('too_long', 'Too long: the files are too big for one AI request.', 413);
   if (e instanceof Anthropic.APIError) return new ClaudeError('api_error', `Claude error ${e.status}.`);
   return new ClaudeError('api_error', 'Could not reach Claude.');
+}
+
+/** Why Claude cannot open this file, or null when it can (or that is not known). Uses the free token counter, so nothing is read or billed. */
+export async function fileFault(f: { doc?: Doc; img?: Img }): Promise<string | null> {
+  try {
+    await new Anthropic().messages.countTokens({ model: MODEL.docs, messages: [{ role: 'user', content: [
+      f.doc ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.doc.data } } : { type: 'image', source: { type: 'base64', media_type: f.img!.media_type, data: f.img!.data } },
+      { type: 'text', text: '.' }] }] });
+    return null;
+  } catch (e) {
+    if (!(e instanceof Anthropic.APIError) || e.status !== 400) return null;
+    return /password|encrypt/i.test(e.message) ? 'password-protected' : /exceed|too large|dimension|maximum/i.test(e.message) ? 'too big for the AI to read' : 'damaged, it could not be opened';
+  }
 }
 
 async function askClaude(prompt: string, images: Img[], docs: Doc[], tier: Tier, opts: AskOpts, stopAt: number, attempt: number): Promise<unknown> {

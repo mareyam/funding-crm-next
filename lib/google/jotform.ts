@@ -2,6 +2,8 @@
 // Jotform submissions that arrive by email (read only). Finds the notification emails Jotform sends,
 // reads the form answers from the email body, and collects the uploaded files: real attachments, or
 // Jotform upload links when the form sends links instead.
+import { download } from '@/lib/jotform/api';
+
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
 async function g(token: string, url: string) {
@@ -36,7 +38,10 @@ export type JotMail = { id: string; subject: string; from: string; to?: string; 
 function walk(p: any, out: { html: string[]; plain: string[]; files: JotFile[] }) {
   if (!p) return;
   const mime = String(p.mimeType || '');
-  if (p.filename && p.body?.attachmentId) out.files.push({ name: p.filename, mime: mime || 'application/octet-stream', size: +p.body.size || 0, attachmentId: p.body.attachmentId });
+  // an email attached to this one: Gmail already lists the files inside it, so the attached email itself is not a file
+  const opened = mime === 'message/rfc822' && p.parts?.length;
+  if (opened) { /* its parts are read below */ }
+  else if (p.filename && p.body?.attachmentId) out.files.push({ name: p.filename, mime: mime || 'application/octet-stream', size: +p.body.size || 0, attachmentId: p.body.attachmentId });
   else if (mime === 'text/html' && p.body?.data) out.html.push(b64(p.body.data).toString('utf8'));
   else if (mime === 'text/plain' && p.body?.data) out.plain.push(b64(p.body.data).toString('utf8'));
   for (const c of p.parts || []) walk(c, out);
@@ -94,13 +99,19 @@ export async function getMails(token: string, ids: string[]): Promise<JotMail[]>
   return out;
 }
 
-/** The bytes of one file: a Gmail attachment, or a Jotform upload link (works only if the form's uploads are viewable). */
+/** The bytes of one file: a Gmail attachment, or a Jotform upload link (downloaded with the Jotform API key; the link alone asks for a login). */
 export async function fileBytes(token: string, mailId: string, f: JotFile): Promise<{ data: Buffer; mime: string } | { error: string }> {
   if (f.attachmentId) {
     const j = await g(token, `${API}/messages/${mailId}/attachments/${f.attachmentId}`);
     return { data: b64(j.data), mime: f.mime };
   }
   if (!f.url) return { error: 'no file' };
+  if (/^https:\/\/(www\.|eu\.)?jotform\.com\/uploads\//.test(f.url)) {
+    for (let i = 0; ; i++) {
+      try { const d = await download(f.url); return { data: d.data, mime: d.mime }; }
+      catch (e) { if (i >= 2) return { error: `could not be downloaded from Jotform: ${(e as Error).message}` }; await new Promise((z) => setTimeout(z, 1000 * (i + 1))); }
+    }
+  }
   try {
     const r = await fetch(f.url, { redirect: 'follow', signal: AbortSignal.timeout(60_000) });
     const type = r.headers.get('content-type') || '';

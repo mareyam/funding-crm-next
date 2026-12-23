@@ -23,6 +23,7 @@ export function UwCard({ d }: { d: any }) {
   return (
     <div className="card"><div className="hd"><h2>✦ Claude underwriting</h2><span className="t2">{new Date(u.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>
       <div style={{ fontSize: 20, fontWeight: 700, color: c, margin: '4px 0 10px' }}>{t}{u.grade ? <span style={{ fontSize: 14, marginLeft: 8 }}>Grade {u.grade}</span> : null}</div>
+      {u.basis ? <p style={{ margin: '0 0 10px', color: 'var(--warn)' }}>⚠ {u.basis}. The others could not be read.</p> : null}
       {u.decision !== 'pending' ? (
         <dl className="kv" style={{ gridTemplateColumns: '150px minmax(0,1fr)', marginBottom: 10 }}>
           <dt>Ask lenders for</dt><dd><b>{money(u.amount)}</b></dd>

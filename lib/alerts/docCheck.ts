@@ -7,6 +7,8 @@ import 'server-only';
 import { sendSlack } from './slack';
 import { MAIL_FROM, sendMime } from '@/lib/google/outbox';
 import { workspaceToken } from '@/lib/google/server';
+import { changeExtra } from '@/lib/google/stamp';
+import type { Problem } from '@/lib/google/fileTypes';
 
 // Missing-documents email: goes to Jean, Mae, Vanessa, Judy and Christine (BCC Maryam) whenever something is missing;
 // once per deal per missing list. Patrick removed (user, 12/21).
@@ -67,8 +69,52 @@ export async function docStatus(sb: any, dealId: string) {
   return { months: need, missingMonths: missing.filter((m) => m.startsWith('bank')).map((m) => m.replace(/bank statement for /, '').replace(/ \(Account.*/, '')), statements, signedApp, appUnsigned: !!app && !signedApp, missing, complete: missing.length === 0 };
 }
 
-/** Check the deal after an application email; alert on Slack if anything is missing. */
-export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: { id: string; subject: string; from: string }) {
+// names and subjects come from outside: they must not be able to tag people or make links in Slack
+const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const dealLink = (code: string) => `${APP_URL}/deals/${encodeURIComponent(code)}`;
+export type FileReport = { total: number; read: number; problems: Problem[] };
+
+/** Slack message for files that were not processed: every problem file, what is still missing, and the deal link. */
+export function filesText(deal: { business: string; code: string }, subject: string, f: FileReport, missing: string[]) {
+  const by = new Map<string, string[]>();
+  for (const p of f.problems) by.set(p.why, [...(by.get(p.why) || []), p.file]);
+  const lines = [...by].map(([why, files]) => `${files.map((x) => `\`${esc(x).replace(/`/g, "'").slice(0, 120)}\``).join(', ')}: ${esc(why)}`);
+  return [`:warning: *Files not processed: ${esc(deal.business)}* (${deal.code})`,
+    lines.length === 1 ? `*Problem:* ${lines[0]}` : `*Problems:*\n${lines.map((l) => `• ${l}`).join('\n')}`,
+    ...(missing.length ? [`*Missing:* ${esc(missing.join('; '))}`] : []),
+    `*Read:* ${f.read} of ${f.total} files`, `*From the email:* "${esc(subject)}"`, `*Open the deal:* ${dealLink(deal.code)}`].join('\n');
+}
+
+/** Emails that failed all 5 tries: one Slack message each. Marked first, so two runs at the same moment never send it twice. */
+const TOLD = 'Slack told: ';
+export async function alertFailedMails(sb: any, q: any, ws: string, open: (id: string) => Promise<{ subject: string; from: string } | null>) {
+  const { data } = await q.from('job_items').select('id, item_id, last_error').eq('workspace_id', ws).eq('source', 'gmail').eq('status', 'failed')
+    .gte('updated_at', new Date(Date.now() - 864e5).toISOString()).limit(20);
+  for (const it of (data || []) as any[]) {
+    const err = String(it.last_error || '');
+    if (!err || err.startsWith(TOLD)) continue;
+    const mine = await q.from('job_items').update({ last_error: TOLD + err }).eq('id', it.id).eq('status', 'failed').eq('last_error', err).select('id');
+    if (!mine.data?.length) continue;
+    const m = await open(it.item_id).catch(() => null);
+    const from = (String(m?.from || '').match(/[\w.+-]+@[\w.-]+/) || [])[0];
+    let deal: any = null;
+    const { data: act } = await sb.from('activities').select('deal_id').eq('workspace_id', ws).eq('code', `jf:${it.item_id}`).limit(1).maybeSingle();
+    if (act?.deal_id) deal = (await sb.from('deals').select('code, business').eq('id', act.deal_id).maybeSingle()).data;
+    if (!deal && m) {
+      const { data: all } = await sb.from('deals').select('code, business, contact_email').eq('workspace_id', ws).order('created_at', { ascending: false }).limit(2000);
+      const flat = (x: string) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''), subject = flat(m.subject);
+      deal = (all || []).find((d: any) => flat(d.business).length >= 6 && subject.includes(flat(d.business)))
+        || (from && (all || []).find((d: any) => String(d.contact_email || '').toLowerCase() === from.toLowerCase())) || null;
+    }
+    const sent = await sendSlack(sb, ws, [`:warning: *Email not processed* (tried 5 times)`, `*Problem:* ${esc(err)}`,
+      `*Email:* ${m ? `"${esc(m.subject)}" from ${esc(m.from)}` : 'it could not be opened in Gmail'}`,
+      deal ? `*Open the deal:* ${dealLink(deal.code)} (${esc(deal.business)})` : '*Deal:* none found for this email'].join('\n'));
+    if (!sent) await q.from('job_items').update({ last_error: err }).eq('id', it.id).eq('status', 'failed'); // tried again on the next run
+  }
+}
+
+/** Check the deal after an application email; alert on Slack if anything is missing or a file could not be read (one message per email). */
+export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: { id: string; subject: string; from: string }, files?: FileReport) {
   const { data: deal } = await sb.from('deals').select('id, code, business, extra').eq('id', dealId).single();
   if (!deal) return null;
   const st = await docStatus(sb, dealId);
@@ -76,8 +122,9 @@ export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: {
   const alerted = [...(prev?.alerted || [])];
   const check: DocCheck = { at: new Date().toISOString(), ...st, lastEmail: { id: mail.id, subject: String(mail.subject).slice(0, 200), from: String(mail.from).slice(0, 200) }, alerted, alertedAt: prev?.alertedAt };
   let sent = false;
-  if (!st.complete && !alerted.includes(mail.id)) {
-    sent = await sendSlack(sb, ws, `:page_facing_up: *Missing documents: ${deal.business}* (${deal.code})\nMissing: ${st.missing.join('; ')}\nFrom the email "${check.lastEmail!.subject}" (${check.lastEmail!.from})\n${APP_URL}/deals/${encodeURIComponent(deal.code)}`);
+  const badFiles = !!files?.problems.length;
+  if ((!st.complete || badFiles) && !alerted.includes(mail.id)) {
+    sent = await sendSlack(sb, ws, badFiles ? filesText(deal, check.lastEmail!.subject, files!, st.missing) : `:page_facing_up: *Missing documents: ${deal.business}* (${deal.code})\nMissing: ${st.missing.join('; ')}\nFrom the email "${check.lastEmail!.subject}" (${check.lastEmail!.from})\n${APP_URL}/deals/${encodeURIComponent(deal.code)}`);
     if (sent) { check.alerted = [...alerted, mail.id].slice(-30); check.alertedAt = check.at; }
   }
   // email the team list (ALERT_TO, BCC Maryam): once per deal for each different missing list (a new email only when the list changes)
@@ -98,7 +145,6 @@ export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: {
     } catch (e) { console.error('[missing docs email]', (e as Error).message); (check as any).emailedKey = (prev as any)?.emailedKey; }
   } else (check as any).emailedKey = st.complete ? undefined : (prev as any)?.emailedKey;
   // fresh read so nothing written to extra in the meantime is lost
-  const { data: cur } = await sb.from('deals').select('extra').eq('id', dealId).single();
-  await sb.from('deals').update({ extra: { ...(cur?.extra || {}), docCheck: check } }).eq('id', dealId);
+  await changeExtra(sb, dealId, (extra) => ({ ...extra, docCheck: { ...check, alerted: [...new Set([...(extra.docCheck?.alerted || []), ...(check.alerted || [])])].slice(-30) } }));
   return { ...check, sent };
 }

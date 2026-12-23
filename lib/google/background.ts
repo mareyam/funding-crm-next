@@ -7,7 +7,7 @@ import { google, workspaceToken } from '@/lib/google/server';
 import { processInbox } from '@/lib/google/gmailProcess';
 import { runImport, type Source } from '@/lib/google/importer';
 import { claudeConfigured } from '@/lib/claude/server';
-import { processNew } from '@/lib/jotform/auto';
+import { JOTFORM_AUTO, processNew } from '@/lib/jotform/auto';
 import { deadline } from '@/lib/jobs/queue';
 import { writeInboxSheet } from '@/lib/google/inboxSheet';
 
@@ -84,6 +84,7 @@ export async function sheetsJob(sb: any, ws: string, stopAt = deadline(240_000))
 
 /** Process today's new Jotform submissions for one workspace (deal, statements, lender match). */
 export async function jotformJob(sb: any, ws: string, stopAt = deadline(240_000)) {
+  if (!JOTFORM_AUTO) return { paused: 'forms are read from their email' };
   const me = await owner(sb, ws);
   if (!me) return { error: 'No workspace owner.' };
   const done = await processNew(sb, ws, me.id, 10, stopAt);

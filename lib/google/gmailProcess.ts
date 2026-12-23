@@ -5,9 +5,10 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { askJson } from '@/lib/claude/server';
 import { fileBytes, getMails, listIds, type JotMail } from './jotform';
-import { checkAndAlert } from '@/lib/alerts/docCheck';
+import { alertFailedMails, checkAndAlert } from '@/lib/alerts/docCheck';
 import { nameKeys, processJotform } from './jotformProcess';
 import { psfEmail, settleWaiting } from './psf';
+import { NOT_A_DOC } from './fileTypes';
 import { isAutoReply, isRegression } from './mapping';
 
 // Gmail → Deals, automatically. Every new email (sent and received) is read once, oldest first:
@@ -122,7 +123,7 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
       try {
         const kind = (KINDS as readonly string[]).includes(c.kind) ? c.kind : 'other';
         let deal = deals.find((d) => d.code === c.deal) || null;
-        const pdfs = m.files.filter((f) => /pdf|image/i.test(f.mime) || /\.(pdf|png|jpe?g)$/i.test(f.name));
+        const pdfs = m.files.filter((f) => !NOT_A_DOC.test(f.name)); // every kind of file; the ones that cannot be read are reported
         if (!deal && c.new_business) { const k = nameKeys(c.new_business, c.new_dba); deal = deals.find((d) => nameKeys(d.business, d.dba).some((x) => k.includes(x))) || null; }
         // a "PSF | BUSINESS NAME" email from the team: the signed amount goes on that lender's funding (needs no AI; read once)
         try { const p = await psfEmail(sb, ws, m, deals, deal); if (p) ch.did.push(p); } catch (e) { out.errors.push(`PSF ${m.subject}: ${(e as Error).message}`); }
@@ -130,7 +131,9 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
         // a new merchant's application or documents start a deal; nothing to or from a lender ever does
         const starts = !deal && papers && !c.lender && !c.lender_new && !withLender(m, lenders)
           && (pdfs.length > 0 || (kind === 'application' && !!c.new_business && (!auto || /@([\w-]+\.)*jotform\.com/i.test(m.from))));
-        const reads = starts || (papers && pdfs.length > 0 && !!deal);
+        // the merchant's own email with files is read whatever it is about (pictures from an email signature do not count)
+        const merchant = !!deal?.contact_email && !c.lender && !c.lender_new && mailsIn(m.from).includes(String(deal.contact_email).toLowerCase().trim()) && pdfs.some((f) => !/^(image\d+|logo|outlook-)/i.test(f.name));
+        const reads = starts || ((papers || merchant) && pdfs.length > 0 && !!deal);
         // this run's file budget is used up, or there is no time to read files: leave the email on the list for the next run
         if (reads && (filesLeft <= 0 || ctx.timeLeft() < 90_000)) continue;
 
@@ -236,6 +239,8 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
       } catch (e) { out.errors.push(`${m.subject}: ${(e as Error).message}`); await ctx.bad(it, (e as Error).message); }
     }
   });
+  // emails that failed for good are reported in Slack
+  try { await alertFailedMails(sb, q, ws, async (id) => (await getMails(token, [id]))[0] || null); } catch (e) { out.errors.push(`Slack: ${(e as Error).message}`); }
   // PSF emails that came before the deal was marked funded
   try { await settleWaiting(sb, ws); } catch (e) { out.errors.push(`PSF: ${(e as Error).message}`); }
   out.remaining = await waiting(q, ws, 'gmail');
