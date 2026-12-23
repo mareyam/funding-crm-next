@@ -4,6 +4,13 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-23', title: 'Workflow Builder: build your own email workflows', what: [
+    'Nurture Sequence has "My workflows" at the top: create, name, activate, pause and delete workflows. Three steps: Send Email, Wait, Remove from Workflow. Drag a step to move it.',
+    'Add deals and contacts by hand, several at once. See everyone\'s current step, next date and email history, and remove people at any time.',
+    'A workflow can be edited while people are in it. They keep their place, a removed step moves them to the next one, and no step is ever sent twice to the same person. Saving first shows how many people it affects.',
+    'Emails go out from info@ through the 15-minute timer, up to 25 per run. Anyone who replies stops. People who opted out or are on Do Not Call cannot be added.',
+    'Same people as Nurture (Global Admin and Admin). Deleting a workflow: Global Admin only.',
+  ], before: 'The canvas on the automation pages only showed fixed steps. The 9 existing automations are unchanged and listed below the new workflows.', commits: ['3b076f4'] },
   { date: '2026-12-23', title: 'Lenders: tick lists for products, paper grades and industries', what: [
     'Products, Paper grades funded and Restricted industries in the lender form are tick lists now, like the states. Each click adds or removes one, and the picked ones show at the top.',
     'Values already saved on a lender stay as they were. No paper grade picked still means any grade.',
