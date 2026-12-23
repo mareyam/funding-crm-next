@@ -4,6 +4,10 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-23', title: 'Slack: approvals, documents, merchant replies and stop requests', what: [
+    '#funding-doctors gets a short bullet message when an email brings an approval or offer, documents, a merchant reply, or a merchant asking us to stop.',
+    'New emails only. An offer is posted once per lender and terms, the others once per email. Slack only, no factor rate.',
+  ], before: 'Only missing documents and lender requests were posted.', commits: ['6b6b2d0'] },
   { date: '2026-12-23', title: 'Lender needs: also sent by email', what: [
     'When a lender asks for documents or answers, the team also gets an email with the same bullets as the Slack message.',
     'It goes to the same people as the missing-documents email. Each request is emailed once.',
