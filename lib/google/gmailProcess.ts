@@ -31,6 +31,7 @@ const stamp = (t: number) => new Date(t).toLocaleString('en-US', { timeZone: 'Am
 const must = <T,>(r: { data: T; error: any }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
 
 import { STIP_ITEMS, recordStip } from './stips';
+import { INBOX_FROM, filesNow, tellDocs, tellMerchant, tellOffer } from '@/lib/alerts/inbox';
 import { deadline, drain, enqueue, queueClient, waiting, type DrainResult } from '@/lib/jobs/queue';
 
 export type Change = { mail: string; subject: string; deal?: string; business?: string; did: string[] };
@@ -71,9 +72,11 @@ For each email (by n) say:
 - stips: ONLY when a LENDER (not the merchant, not the broker) asks the broker for more documents or answers before deciding: the list of what they want, using only these words: ${STIP_ITEMS.join(', ')} (MTD = month-to-date statement; "deposit question" = asks to explain deposits/transfers; "NSF question" = asks about NSFs/overdrafts/negative days; "position question" = asks about other MCAs/positions/loans). Else []
 - stip_question: if stips is not empty, the lender's exact request in one or two lines; else null
 - stip_lines: if stips is not empty, one short bullet (up to 10 words) for each thing the lender asks for, with the names and months from the email, e.g. ["Stafford payoff letter", "Expansion + BridgeLift: paid off? (one line)", "Dec month-to-date statement"]; else []
+- merchant_says: ONLY when the MERCHANT (the business owner or their staff, not a lender, not the broker) wrote this email by hand: up to 5 short bullets (up to 12 words each) with what they say or ask in the newest message, leaving out that documents are attached, e.g. ["Wants a longer term", "Asks for a call tomorrow"]; else []
+- merchant_stop: true ONLY when the merchant asks us to stop contacting or emailing them (stop, unsubscribe, remove me); a declined offer alone is not a stop; else false
 - note: one short line for the deal's history (what happened, with figures and the reason for a decline)
 If one email covers several deals, use the main one.
-Answer with JSON only: {"emails":[{"n":number,"deal":string|null,"new_business":string|null,"new_dba":string|null,"kind":string,"lender":string|null,"lender_new":string|null,"status":string|null,"offer":object|null,"stips":string[],"stip_question":string|null,"stip_lines":string[],"note":string}]}
+Answer with JSON only: {"emails":[{"n":number,"deal":string|null,"new_business":string|null,"new_dba":string|null,"kind":string,"lender":string|null,"lender_new":string|null,"status":string|null,"offer":object|null,"stips":string[],"stip_question":string|null,"stip_lines":string[],"merchant_says":string[],"merchant_stop":boolean,"note":string}]}
 
 DEALS (code | business | contact email | DBA):
 ${deals.map((d) => `${d.code} | ${d.business} | ${d.contact_email || ''} | ${d.dba || ''}`).join('\n')}
@@ -139,9 +142,13 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
         // this run's file budget is used up, or there is no time to read files: leave the email on the list for the next run
         if (reads && (filesLeft <= 0 || ctx.timeLeft() < 90_000)) continue;
 
+        // inbox news for #funding-doctors: a message that fails never stops the email itself
+        const tell = async (f: () => Promise<unknown>) => { try { await f(); } catch (e) { await tellErrors(sb, ws, 'Inbox message to Slack', [`${m.subject}: ${(e as Error).message}`], deal); } };
+        const fromOurs = /@(allstatefundpros|kickadvance)\.com/i.test(m.from), fromLender = withLender({ from: m.from }, lenders);
         // applications and statements: read the files and file them on the deal, or start the deal
         if (reads) {
           filesLeft--;
+          let had: Map<string, string> | null = null; await tell(async () => { had = await filesNow(sb, deal?.id); });
           const r = await processJotform(sb, ws, memberId, (f) => fileBytes(token, m.id, f), m, `GM-${m.id}`, true, deal?.id, false, false, { stopAt, split: /too long/i.test(it.last_error || '') });
           if (r.status === 'created' || r.status === 'updated') {
             ch.did.push(r.status === 'created' ? `new deal ${r.deal}` : `files read and filed (${r.files ?? 0})`);
@@ -149,6 +156,7 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
           } else if (r.status === 'skipped' && !deal && pdfs.length) await tellErrors(sb, ws, 'Email with files, but no business name found', [`"${m.subject}" from ${m.from} (${pdfs.length} file${pdfs.length === 1 ? '' : 's'}). No deal was created.`]);
           else if (r.status === 'failed') out.errors.push(`${m.subject}: ${r.note || 'files not read'}`);
           if (r.note?.includes('missing:')) ch.did.push(r.note.slice(r.note.indexOf('missing:')));
+          if (deal && r.files && !fromLender) await tell(() => tellDocs(sb, ws, m, deal, had));
         } else if (kind === 'application' && deal && !pdfs.length && !auto) {
           // an application email with no files at all: everything still missing is flagged (Slack alert)
           try { const ck = await checkAndAlert(sb, ws, deal.id, { id: m.id, subject: m.subject, from: m.from }); if (ck && !ck.complete) ch.did.push(`missing: ${ck.missing.join('; ')}`); } catch (e) { out.errors.push(`documents check ${deal.code}: ${(e as Error).message}`); }
@@ -210,7 +218,11 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
             const saved = await saveOffer(sb, ws, deal.id, lender.id, { amount: +o.amount, factor: +o.factor > 0 ? +o.factor : null, payments: +o.term > 0 ? Math.round(+o.term) : null,
               frequency: FREQ[String(o.frequency || '').toLowerCase()] || null, payment: null, date: new Date(m.date).getTime(), text: String(c.note || '') }, `gm-${m.id}`, new Date(m.date).getTime());
             if (saved.added) ch.did.push(`${saved.revised ? 'revised offer' : 'offer'} $${(+o.amount).toLocaleString('en-US')} from ${lender.name}`);
-          }
+            // an offer that was already in the CRM before these messages existed is not news
+            const known = saved.added ? null : (await sb.from('offers').select('created_at').eq('id', saved.id).maybeSingle()).data as any;
+            if (!autoMsg && withLender({ from: m.from }, [lender]) && (saved.added || Date.parse(known?.created_at) >= INBOX_FROM))
+              await tell(() => tellOffer(sb, ws, m, deal, lender, { amount: +o.amount, term: +o.term > 0 ? Math.round(+o.term) : null, frequency: FREQ[String(o.frequency || '').toLowerCase()] || null }));
+          } else if (lender && status === 'Approved' && ['lender_reply', 'offer'].includes(kind) && !autoMsg && withLender({ from: m.from }, [lender])) await tell(() => tellOffer(sb, ws, m, deal, lender, null));
 
           // stage: forward only
           const target = kind === 'funded' ? 'FND' : kind === 'contract' ? (pos.has('CRQ') ? 'CRQ' : 'ACC') : (kind === 'offer' || (status === 'Approved' && lender)) ? 'OFR' : (kind === 'submission_sent' || (kind === 'lender_reply' && lender)) ? 'SUB' : null;
@@ -226,6 +238,10 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
             must(await sb.from('activities').insert({ workspace_id: ws, deal_id: deal.id, kind: 'Email', body: `Gmail: ${m.subject}\n${line}${ch.did.length ? '\nUpdated: ' + ch.did.join('; ') : ''}`, occurred_at: new Date(m.date).toISOString() }), 'history');
           }
         }
+
+        // the merchant's own words: a reply, or a request to stop (found by the deal, else by the merchant's address)
+        const mine = deal || deals.find((d) => d.contact_email && mailsIn(m.from).includes(String(d.contact_email).toLowerCase().trim())) || null;
+        if (mine && !auto && !fromOurs && !fromLender) await tell(() => tellMerchant(sb, ws, m, mine, c.merchant_says, c.merchant_stop === true));
 
         // no deal and none started (a lender's reply, or no business name): logged for review (status pending)
         const review = !deal && kind !== 'other';

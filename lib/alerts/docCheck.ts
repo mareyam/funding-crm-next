@@ -119,8 +119,8 @@ export const docBullet = (m: string) => {
   return b ? `${SHORT[b[1]] || b[1]} ${b[2]} bank statement${b[3]}` : m.charAt(0).toUpperCase() + m.slice(1);
 };
 export const alertTitle = (what: string, business: string) => `🚨 ${what}: ${String(business || '').toUpperCase()}`;
-export const slackBullets = (title: string, items: string[], code: string, more: string[] = []) =>
-  [`*${esc(title)}*`, ...[...items, SEND_TO, ...more].map((x) => `• ${esc(x)}`), `• Open deal: <${dealLink(code)}|${esc(code)}>`].join('\n');
+export const slackBullets = (title: string, items: string[], code: string, more: string[] = [], sendTo = true) =>
+  [`*${esc(title)}*`, ...[...items, ...(sendTo ? [SEND_TO] : []), ...more].map((x) => `• ${esc(x)}`), `• Open deal: <${dealLink(code)}|${esc(code)}>`].join('\n');
 
 /** The same bullets by email to the team list (ALERT_TO, BCC Maryam). */
 export async function emailTeam(sb: any, ws: string, title: string, items: string[], code: string, more: string[] = []) {
