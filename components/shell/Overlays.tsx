@@ -11,7 +11,7 @@ import { SignOutButton } from '@/components/auth/SignOutButton';
 const MOB: [string, string][] = [
   ['home', 'Home'], ['intake', 'Intake'], ['leads', 'Leads'], ['deals', 'Deals'], ['fit', 'Lender fit'], ['lenders', 'Lenders'],
   ['documents', 'Documents'], ['submissions', 'Submissions'], ['offers', 'Offers'], ['rules', 'Rules'], ['tasks', 'Tasks'],
-  ['contacts', 'Contacts'], ['calendar', 'Calendar'], ['dialer', 'Dialer'], ['marketing', 'Marketing'], ['commissions', 'Commissions'],
+  ['contacts', 'Contacts'], ['calendar', 'Calendar'], ['dialer', 'Dialer'], ['marketing', 'Marketing'], ['social-media', 'Social media'], ['commissions', 'Commissions'],
   ['reports', 'Reports'], ['workflows', 'Automations'], ['runs', 'Run log'], ['dlq', 'Dead letters'], ['setup', 'Setup guide'], ['settings', 'Settings'], ['permissions', 'Permissions'],
 ];
 

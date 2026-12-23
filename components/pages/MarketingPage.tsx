@@ -7,6 +7,7 @@ import { useCrm } from '@/lib/crm/store';
 import { Loading, PageHead, dealHref } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
 import { SOURCES } from '@/components/pages/ReportsPage';
+import { SocialMedia } from '@/components/social/SocialMedia';
 
 // Marketing & campaigns (original marketing()). Tab and SMS selection belong to the original code; every
 // button, switch, spend box and the SMS form keep the original actions and form ids.
@@ -32,7 +33,7 @@ export function MarketingPage() {
 
   const tabs = (
     <div className="tabs">
-      {([['overview', 'Overview'], ['campaigns', 'Campaigns', S.campaigns.length], ['audiences', 'Audiences', aud.length], ['sms', 'SMS', S.convos.length], ['ads', 'Ads', S.ads.length], ['sources', 'Lead sources'], ['attribution', 'Attribution']] as [string, string, number?][]).map(([k, l, c]) => (
+      {([['overview', 'Overview'], ['campaigns', 'Campaigns', S.campaigns.length], ['social', 'Social media'], ['audiences', 'Audiences', aud.length], ['sms', 'SMS', S.convos.length], ['ads', 'Ads', S.ads.length], ['sources', 'Lead sources'], ['attribution', 'Attribution']] as [string, string, number?][]).map(([k, l, c]) => (
         <button key={k} className={tab === k ? 'on' : ''} data-act="mk-tab" data-v={k}>{l}{c !== undefined ? <span className="c">{c}</span> : null}</button>
       ))}
     </div>
@@ -75,6 +76,8 @@ export function MarketingPage() {
         <p className="note">Launching queues the audience and counts it as sent. Real delivery needs an SMS or email provider wired up to this CRM.</p>
       </>
     );
+  } else if (tab === 'social') {
+    body = <SocialMedia inside />;
   } else if (tab === 'audiences') {
     body = (
       <>

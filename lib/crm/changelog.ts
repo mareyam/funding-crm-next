@@ -4,6 +4,13 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-24', title: 'Social media: plan and publish posts', what: [
+    'New page /social-media, also in the sidebar and as a "Social media" section on Marketing: list and calendar, filters, post details with a preview, statistics, comments, and what works best.',
+    'Connect Facebook, Instagram, TikTok, LinkedIn, Threads and X under Settings. Each network needs its app id and secret on the server first; the steps are on the card.',
+    'One post can go to several accounts, with its own text per network. Save it as a draft, schedule it, or post it now after a confirmation.',
+    'Posts made on the networks themselves are read in too. If a network gives no clear answer, the post is marked "Check it" and never sent twice.',
+    'Everyone can look. Global Admin, Admin and Manager can post; Global Admin and Admin can connect accounts.',
+  ], before: 'There was no social media in the CRM.', commits: [] },
   { date: '2026-12-24', title: 'Nurture: Eligible Merchants window and pause/resume', what: [
     'The merchant list at the bottom of each folder is removed. Instead, clicking "Eligible Merchants" opens a window with that folder\'s people: search, group chips when there are segments, select several and Pause or Resume them.',
     'Everyone in the folder joins its workflow automatically when it is first saved. New merchants that arrive later join by themselves. Opted-out and Do Not Call people are never added.',
