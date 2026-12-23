@@ -4,6 +4,11 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-23', title: 'Lender document replies are sent again', what: [
+    'When documents a lender asked for are uploaded, the reply with the files now reaches Gmail correctly (sent or saved as a draft).',
+    'The 89 older requests are held: no automatic reply. Their tasks stay open and close when ticked done.',
+    'A reply only goes to an address or company domain on that lender\'s card. Otherwise nothing is sent, the task stays open and Maryam gets a private Slack alert.',
+  ], before: 'Every reply failed with "Recipient address required", because the email was encoded twice.', commits: ['89c1b41'] },
   { date: '2026-12-23', title: 'Workflow Builder: build your own email workflows', what: [
     'Nurture Sequence has "My workflows" at the top: create, name, activate, pause and delete workflows. Three steps: Send Email, Wait, Remove from Workflow. Drag a step to move it.',
     'Add deals and contacts by hand, several at once. See everyone\'s current step, next date and email history, and remove people at any time.',
