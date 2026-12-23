@@ -4,6 +4,11 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-23', title: 'Slack: one message per deal, short bullets, and "Lender needs"', what: [
+    'Missing documents: one Slack message and one email per deal, however many emails arrive or how often it is read. A new one only when a document that was not on the list before is missing.',
+    'New format for both: 🚨 title with the business name, one bullet per document, who to send to, and the deal link.',
+    'New Slack message "🚨 Lender needs" when a lender asks for documents or answers. Each request is posted once, and only when the sender is on that lender\'s card.',
+  ], before: 'One Slack message for every email or AI read of a deal, so the same list was posted 2-3 times. Lender requests only made a task and a bell alert.', commits: ['d4a2ed0'] },
   { date: '2026-12-23', title: 'Lender document replies are sent again', what: [
     'When documents a lender asked for are uploaded, the reply with the files now reaches Gmail correctly (sent or saved as a draft).',
     'The 89 older requests are held: no automatic reply. Their tasks stay open and close when ticked done.',
