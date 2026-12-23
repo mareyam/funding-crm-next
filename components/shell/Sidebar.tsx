@@ -64,7 +64,7 @@ export function Sidebar() {
       <div className="brand">
         <div className="logo">F</div>
         <div>
-          <b>Allstate Fund Pros CRM2</b>
+          <b>Allstate Fund Pros CRM</b>
           <small>Broker pipeline</small>
         </div>
       </div>
