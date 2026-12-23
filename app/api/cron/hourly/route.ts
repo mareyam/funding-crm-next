@@ -3,6 +3,7 @@ import { adminClient, connectedWorkspaces, gmailJob, hookFresh, jotformJob, shee
 import { workspaceToken } from '@/lib/google/server';
 import { writeFundingBook } from '@/lib/google/fundingBookWrite';
 import { tick } from '@/lib/nurture/engine';
+import { runWorkflows } from '@/lib/workflows/engine';
 import { dailyBackup } from '@/lib/backup';
 import { stipFollowup } from '@/lib/google/stips';
 import { tellErrors } from '@/lib/alerts/errors';
@@ -42,6 +43,8 @@ export async function GET(req: Request) {
     if (false as boolean) { try { const { data: o } = await sb.from('members').select('id').eq('workspace_id', ws).eq('role', 'owner').eq('active', true).limit(1).maybeSingle(); r.readDocs = o ? await unreadDocsJob(sb, ws, o.id) : { error: 'no owner' }; } catch (e) { r.readDocs = { error: (e as Error).message }; } }
     // Offer alert + Renewal check-in tasks (once per offer / funded deal)
     try { r.automations = await runAutomations(sb, ws); } catch (e) { r.automations = { error: (e as Error).message }; }
+    // manual email workflows: waits that ended and emails that are due
+    try { r.workflows = await runWorkflows(sb, ws, async () => (await workspaceToken(sb, ws)).token, t0 + 260_000); } catch (e) { r.workflows = { error: (e as Error).message }; }
     // automatic daily backup (the first run of each New York day makes it)
     try { r.backup = await dailyBackup(sb, ws); } catch (e) { r.backup = { error: (e as Error).message }; }
     // Nurture Sequences: daily list refresh, read replies, send emails you already approved that are due (weekdays for sequence 2)

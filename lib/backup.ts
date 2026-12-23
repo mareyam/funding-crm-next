@@ -6,7 +6,8 @@ import { watched } from '@/lib/alerts/errors';
 // Google/Gmail tokens (integrations) are never copied.
 export const BACKUP_TABLES = ['deals', 'leads', 'merchants', 'submissions', 'offers', 'documents', 'fundings', 'activities', 'tasks', 'calendar_events', 'calls',
   'conversations', 'contacts', 'lenders', 'members', 'invites', 'deal_notes', 'intake_items', 'pipeline_stages', 'do_not_call',
-  'nurture_merchants', 'nurture_emails', 'nurture_events'];
+  'nurture_merchants', 'nurture_emails', 'nurture_events',
+  'email_workflows', 'email_workflow_steps', 'email_workflow_people', 'email_workflow_history'];
 const KEEP = 30;
 const nyDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
