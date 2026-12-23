@@ -4,6 +4,14 @@ export type Change = { date: string; title: string; what: string[]; before?: str
 export const REPO = 'https://github.com/mareyam/funding-crm-next';
 
 export const CHANGES: Change[] = [
+  { date: '2026-12-23', title: 'Emails do all the reading, and Slack says when a file is not processed', what: [
+    'The automatic Jotform run is paused. The notification email of each form does the work, so one form is never read twice. Forms still show on the Jotform page and its Process now button still works.',
+    'Files linked in Jotform emails are downloaded with the Jotform connection.',
+    'A result without a verdict never replaces a real one, even when two emails arrive together.',
+    'More file types are read: iPhone photos (HEIC), Word .docx, Excel .xlsx, CSV, text, ZIP and attached emails.',
+    'A file that cannot be read no longer stops the rest. The underwriting shows "Based on 3 of 4 files".',
+    'Slack #funding-doctors gets one message per email with every problem file, what is missing and the deal link. An email that fails 5 times is reported too.',
+  ], before: 'The form and its email were both read, and the second could wipe the verdict. Only PDFs and some photos were read. One unreadable file stopped the verdict. Slack only listed missing documents.', commits: ['42238c2'] },
   { date: '2026-12-23', title: 'PSF on every funding, read from the PSF emails', what: [
     'New emails titled "PSF | BUSINESS NAME" from the team: the signed amount is saved on that lender\'s funding, then in the PSF column of "2026 Team Funding".',
     'If the email comes before the deal is marked funded, the amount waits and is added at that moment.',
