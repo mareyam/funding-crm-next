@@ -1,10 +1,14 @@
-import { watched } from '@/lib/alerts/errors';
+import { tellErrors, watched } from '@/lib/alerts/errors';
 import 'server-only';
 import { OUT_HEADERS, directOn, draftMime, sendMime } from './outbox';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { gmailFinders, recoverDrafting } from '@/lib/jobs/recover';
 import { withLender } from './gmailProcess';
+import { sendSlack } from '@/lib/alerts/slack';
+import { alertTitle, markTold, slackBullets, toldList, unmarkTold } from '@/lib/alerts/docCheck';
+import { queueClient } from '@/lib/jobs/queue';
+import { createHash } from 'node:crypto';
 
 // Lender document requests ("stips"). When a lender's reply on a submitted deal asks for documents or answers:
 //   1. a task "Send <lender>: <items>" due today for the deal's agent
@@ -28,7 +32,7 @@ async function alert(sb: Sb, ws: string, users: any[], title: string, body: stri
 }
 
 /** Called for each lender email that asks for documents/answers. Safe to call twice for the same email. */
-export async function recordStip(sb: Sb, ws: string, deal: any, lender: any, items: string[], question: string, m: { id: string; subject: string; from: string; date: number; threadId?: string; messageId?: string }) {
+export async function recordStip(sb: Sb, ws: string, deal: any, lender: any, items: string[], question: string, m: { id: string; subject: string; from: string; date: number; threadId?: string; messageId?: string }, lines: string[] = []) {
   const list = [...new Set(items.filter((x) => (STIP_ITEMS as readonly string[]).includes(x)))];
   if (!list.length) return null;
   const { data: dup } = await sb.from('stip_requests').select('id').eq('workspace_id', ws).eq('gmail_message_id', m.id).maybeSingle();
@@ -43,7 +47,26 @@ export async function recordStip(sb: Sb, ws: string, deal: any, lender: any, ite
   if (ins.error) { await sb.from('tasks').delete().eq('id', task.id); if (/duplicate/i.test(ins.error.message)) return null; throw new Error('stip: ' + ins.error.message); }
   await sb.from('activities').insert({ workspace_id: ws, deal_id: deal.id, kind: 'Note', body: `📄 ${lname} needs documents: ${list.join(', ')}${question ? `\n${question}` : ''}\nTask created (due today).`, occurred_at: new Date(m.date).toISOString() });
   await alert(sb, ws, await people(sb, ws, (d as any).owner_id), `📄 ${lname} needs documents for ${(d as any).business} (${(d as any).code})`, `Asked for: ${list.join(', ')}`, `/deals/${(d as any).code}`);
+  if (lender?.id && withLender({ from: addr(m.from) }, [lender])) await tellNeeds(sb, ws, d, lender, lines, list, question).catch((e) => tellErrors(sb, ws, 'Lender needs message', [(e as Error).message], d as any));
   return { items: list, task: task.id };
+}
+
+/** "Lender needs" in #funding-doctors: each request of a lender on a deal is posted once (kept on the job list, see toldList). */
+const words = (x: string) => new Set((x.toLowerCase().replace(/\bmtd\b/g, 'month to date').match(/[a-z0-9]+/g) || []).map((w) => (/^(jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)[a-z]*$/.test(w) ? w.slice(0, 3) : w.replace(/s$/, '')))
+  .filter((w) => !['the', 'a', 'an', 'and', 'for', 'of', 'to', 'please', 'send', 'need', 'we'].includes(w)));
+/** The words of a request, scrambled: the list can be read by the whole team, the request itself only on the deal. */
+const askKey = (x: string) => [...words(x)].sort().map((w) => createHash('sha256').update(w).digest('hex').slice(0, 8)).join('.');
+/** Already asked: every word was in one earlier request. A different month or name is a new request. */
+const asked = (now: string, before: string[]) => before.some((b) => { const had = b.split('.'); return now.split('.').every((w) => had.includes(w)); });
+async function tellNeeds(sb: Sb, ws: string, d: any, lender: any, lines: string[], items: string[], question: string) {
+  const clean = (Array.isArray(lines) ? lines : []).map((x) => String(x || '').replace(/\s+/g, ' ').replace(/^[•*\-\s]+/, '').trim().slice(0, 140)).filter(Boolean).slice(0, 10);
+  const asks = clean.length ? clean : question.trim() ? [question.replace(/\s+/g, ' ').trim().slice(0, 300)] : items;
+  const q = queueClient(sb), prefix = `needs:${d.id}:${lender.id}:`, was = await toldList(q, ws, prefix);
+  const byKey = new Map(asks.map((a) => [askKey(a), a] as const).filter(([k]) => k && !asked(k, was)));
+  const mine = await markTold(q, ws, prefix, [...byKey.keys()]);
+  if (!mine.length) return;
+  const ok = await sendSlack(sb, ws, slackBullets(alertTitle('Lender needs', d.business), [...byKey].filter(([k]) => mine.includes(k)).map(([, x]) => x.charAt(0).toUpperCase() + x.slice(1)), d.code, [`Lender: ${lender.name}`]));
+  if (!ok) await unmarkTold(q, ws, prefix, mine);
 }
 
 // ---------- follow-up: reminders, uploads → reply draft + close ----------

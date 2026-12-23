@@ -70,9 +70,10 @@ For each email (by n) say:
 - automatic: true if this is an automatic message (out-of-office, auto-acknowledgement such as "we received your submission", ticket created, no-reply notice), not a person's real answer; else false
 - stips: ONLY when a LENDER (not the merchant, not the broker) asks the broker for more documents or answers before deciding: the list of what they want, using only these words: ${STIP_ITEMS.join(', ')} (MTD = month-to-date statement; "deposit question" = asks to explain deposits/transfers; "NSF question" = asks about NSFs/overdrafts/negative days; "position question" = asks about other MCAs/positions/loans). Else []
 - stip_question: if stips is not empty, the lender's exact request in one or two lines; else null
+- stip_lines: if stips is not empty, one short bullet (up to 10 words) for each thing the lender asks for, with the names and months from the email, e.g. ["Stafford payoff letter", "Expansion + BridgeLift: paid off? (one line)", "Dec month-to-date statement"]; else []
 - note: one short line for the deal's history (what happened, with figures and the reason for a decline)
 If one email covers several deals, use the main one.
-Answer with JSON only: {"emails":[{"n":number,"deal":string|null,"new_business":string|null,"new_dba":string|null,"kind":string,"lender":string|null,"lender_new":string|null,"status":string|null,"offer":object|null,"stips":string[],"stip_question":string|null,"note":string}]}
+Answer with JSON only: {"emails":[{"n":number,"deal":string|null,"new_business":string|null,"new_dba":string|null,"kind":string,"lender":string|null,"lender_new":string|null,"status":string|null,"offer":object|null,"stips":string[],"stip_question":string|null,"stip_lines":string[],"note":string}]}
 
 DEALS (code | business | contact email | DBA):
 ${deals.map((d) => `${d.code} | ${d.business} | ${d.contact_email || ''} | ${d.dba || ''}`).join('\n')}
@@ -198,7 +199,7 @@ export async function processInbox(sb: Sb, ws: string, memberId: string, token: 
           const autoMsg = c.automatic === true || isAutoReply(m.from, m.subject, m.text);
           if (!autoMsg && Array.isArray(c.stips) && c.stips.length && ['lender_reply', 'offer', 'other'].includes(kind)) {
             try {
-              const st = await recordStip(sb, ws, deal, lender, c.stips, String(c.stip_question || ''), m);
+              const st = await recordStip(sb, ws, deal, lender, c.stips, String(c.stip_question || ''), m, c.stip_lines);
               if (st) ch.did.push(`documents requested: ${st.items.join(', ')} (task due today)`);
             } catch (e) { out.errors.push(`stip ${deal.code}: ${(e as Error).message}`); }
           }

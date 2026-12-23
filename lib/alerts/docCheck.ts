@@ -2,17 +2,18 @@
 import 'server-only';
 // Application documents check (user, 12/18): every deal needs 3 bank statements and 1 SIGNED application.
 // Runs each time an application email (Gmail or Jotform) is read for a deal. The result is kept on the deal
-// (extra.docCheck) and, while anything is missing, a Slack alert goes out for that email (once per email).
+// (extra.docCheck) and, while anything is missing, one Slack alert goes out for the deal (user, 12/23: per deal, not per email).
 // When everything has arrived the check is marked complete and no more alerts are sent.
 import { sendSlack } from './slack';
 import { dealLink, esc, tellErrors } from './errors';
 import { MAIL_FROM, sendMime } from '@/lib/google/outbox';
 import { workspaceToken } from '@/lib/google/server';
 import { changeExtra } from '@/lib/google/stamp';
+import { queueClient } from '@/lib/jobs/queue';
 import type { Problem } from '@/lib/google/fileTypes';
 
 // Missing-documents email: goes to Jean, Mae, Vanessa, Judy and Christine (BCC Maryam) whenever something is missing;
-// once per deal per missing list. Patrick removed (user, 12/21).
+// once per deal. Patrick removed (user, 12/21).
 // Missing-documents email recipients (user, 12/21). Maryam gets a BCC copy (all CRM email BCCs maryam@).
 const ALERT_TO = ['jean@allstatefundpros.com', 'mae@allstatefundpros.com', 'vanessa@allstatefundpros.com', 'judy@allstatefundpros.com', 'christine@allstatefundpros.com'];
 const ALERT_BCC = 'maryam@allstatefundpros.com';
@@ -27,7 +28,6 @@ export function neededMonths(created: string | number | Date) {
 }
 
 export const NEED_STATEMENTS = 3;
-const APP_URL = process.env.APP_URL || 'https://funding-crm-next.vercel.app';
 
 export type DocCheck = { at: string; statements: number; signedApp: boolean; appUnsigned: boolean; missing: string[]; complete: boolean; lastEmail?: { id: string; subject: string; from: string }; alerted?: string[]; alertedAt?: string; filesTold?: string[] };
 
@@ -110,7 +110,41 @@ export async function alertFailedMails(sb: any, q: any, ws: string, open: (id: s
   }
 }
 
-/** Check the deal after an application email; one message per email in #funding-doctors while documents are missing, and one to Maryam for files that could not be read. */
+// Slack and email format (user, 12/23): a title and short bullets.
+const SEND_TO = 'Send to christine@ (cc info@, patrick@)';
+const SHORT: Record<string, string> = { January: 'Jan', February: 'Feb', August: 'Aug', September: 'Sept', October: 'Oct', November: 'Nov', December: 'Dec' };
+/** "bank statement for September 2026 (Account 2601)" → "Sept 2026 bank statement (Account 2601)" */
+export const docBullet = (m: string) => {
+  const b = m.match(/^bank statement for (\w+) (\d{4})(.*)$/);
+  return b ? `${SHORT[b[1]] || b[1]} ${b[2]} bank statement${b[3]}` : m.charAt(0).toUpperCase() + m.slice(1);
+};
+export const alertTitle = (what: string, business: string) => `🚨 ${what}: ${String(business || '').toUpperCase()}`;
+export const slackBullets = (title: string, items: string[], code: string, more: string[] = []) =>
+  [`*${esc(title)}*`, ...[...items, SEND_TO, ...more].map((x) => `• ${esc(x)}`), `• Open deal: <${dealLink(code)}|${esc(code)}>`].join('\n');
+
+/** The document itself, without the account number or the reason, so a small wording change is never a "new" document. */
+const docKey = (m: string) => m.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+
+/** What was already told, on the job list (source 'told'): only the server writes there, so an old CRM tab that saves the deal
+ *  can never bring a message back, and one id can be added only once, so two runs at the same moment never both send. */
+const TOLD_SRC = 'told';
+export async function toldList(q: any, ws: string, prefix: string): Promise<string[]> {
+  const { data, error } = await q.from('job_items').select('item_id').eq('workspace_id', ws).eq('source', TOLD_SRC).like('item_id', `${prefix}%`).limit(500);
+  if (error) throw new Error(`alerts: ${error.message}`);
+  return (data || []).map((x: any) => String(x.item_id).slice(prefix.length));
+}
+/** Marks them as told; returns the ones this run marked. */
+export async function markTold(q: any, ws: string, prefix: string, keys: string[]): Promise<string[]> {
+  if (!keys.length) return [];
+  const { data, error } = await q.from('job_items').upsert(keys.map((k) => ({ workspace_id: ws, source: TOLD_SRC, item_id: prefix + k, status: 'done', done_at: new Date().toISOString() })), { onConflict: 'workspace_id,source,item_id', ignoreDuplicates: true }).select('item_id');
+  if (error) throw new Error(`alerts: ${error.message}`);
+  return (data || []).map((x: any) => String(x.item_id).slice(prefix.length));
+}
+/** The message did not go out: told again on the next read. */
+export const unmarkTold = (q: any, ws: string, prefix: string, keys: string[]) => q.from('job_items').delete().eq('workspace_id', ws).eq('source', TOLD_SRC).in('item_id', keys.map((k) => prefix + k));
+
+/** Check the deal after an application email. One message per deal in #funding-doctors and one email to the team, whatever the
+ *  number of emails or reads; again only when a document that was not on the list before is missing. Unreadable files go to Maryam. */
 export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: { id: string; subject: string; from: string }, files?: FileReport) {
   const { data: deal } = await sb.from('deals').select('id, code, business, extra').eq('id', dealId).single();
   if (!deal) return null;
@@ -122,27 +156,35 @@ export async function checkAndAlert(sb: any, ws: string, dealId: string, mail: {
   const told = [...(prev?.filesTold || [])];
   if (files?.problems.length && !told.includes(mail.id) && await sendSlack(sb, ws, filesText(deal, check.lastEmail!.subject, files), 'slack_errors')) told.push(mail.id);
   check.filesTold = told;
-  if (!st.complete && !alerted.includes(mail.id)) {
-    sent = await sendSlack(sb, ws, `:page_facing_up: *Missing documents: ${deal.business}* (${deal.code})\nMissing: ${st.missing.join('; ')}\nFrom the email "${check.lastEmail!.subject}" (${check.lastEmail!.from})\n${APP_URL}/deals/${encodeURIComponent(deal.code)}`);
-    if (sent) { check.alerted = [...alerted, mail.id].slice(-30); check.alertedAt = check.at; }
-  }
-  // email the team list (ALERT_TO, BCC Maryam): once per deal for each different missing list (a new email only when the list changes)
-  const key = st.missing.join('|');
-  if (!st.complete && (prev as any)?.emailedKey !== key) {
+
+  const keys = [...new Set(st.missing.map(docKey))];
+  const q = queueClient(sb);
+  // before: what a deal from before this rule was last told (its last message / email)
+  const once = async (kind: 'slack' | 'email', before: string[], send: () => Promise<boolean>) => {
+    const prefix = `missing-${kind}:${dealId}:`;
+    let was = await toldList(q, ws, prefix);
+    if (!was.length && before.length) { was = [...new Set(before.map(docKey))]; await markTold(q, ws, prefix, was); }
+    const mine = await markTold(q, ws, prefix, keys.filter((k) => !was.includes(k)));
+    if (!mine.length) return false;
+    const ok = await send();
+    if (!ok) await unmarkTold(q, ws, prefix, mine);
+    return ok;
+  };
+  const title = alertTitle('Missing documents', deal.business), bullets = st.missing.map(docBullet);
+  sent = await once('slack', prev?.alerted?.length ? prev.missing || [] : [], () => sendSlack(sb, ws, slackBullets(title, bullets, deal.code)));
+  if (sent) { check.alerted = [...alerted, mail.id].slice(-30); check.alertedAt = check.at; }
+  // email the team list (ALERT_TO, BCC Maryam)
+  await once('email', String((prev as any)?.emailedKey || '').split('|').filter(Boolean), async () => {
     try {
       const { token } = await workspaceToken(sb, ws);
       const b64 = (t: string) => Buffer.from(t).toString('base64');
-      const link = `${APP_URL}/deals/${encodeURIComponent(deal.code)}`;
-      const to = [...new Set(ALERT_TO)];
-      const body = `❌ Missing documents: ${st.missing.join('; ')}\n\n`
-        + `Deal: ${deal.business} (${deal.code})\n`
-        + `Statements needed: ${st.months.map(monthName).join(', ')} (the 3 months before the deal came in).\n`
-        + `Open the deal: ${link}\n`;
-      const raw = `From: Allstate Fund Pros <${MAIL_FROM}>\r\nTo: ${to.join(', ')}\r\nBcc: ${ALERT_BCC}\r\nSubject: =?UTF-8?B?${b64(`❌ Missing documents: ${deal.business} (${deal.code})`)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body)}`;
+      const body = [title, '', ...[...bullets, SEND_TO, `Open deal: ${dealLink(deal.code)}`].map((x) => `• ${x}`), ''].join('\n');
+      const raw = `From: Allstate Fund Pros <${MAIL_FROM}>\r\nTo: ${[...new Set(ALERT_TO)].join(', ')}\r\nBcc: ${ALERT_BCC}\r\nSubject: =?UTF-8?B?${b64(`${title} (${deal.code})`)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body)}`;
       await sendMime(token, raw);
-      (check as any).emailedKey = key; (check as any).emailedAt = check.at;
-    } catch (e) { console.error('[missing docs email]', (e as Error).message); await tellErrors(sb, ws, 'Missing-documents email was not sent', [(e as Error).message], deal); (check as any).emailedKey = (prev as any)?.emailedKey; }
-  } else (check as any).emailedKey = st.complete ? undefined : (prev as any)?.emailedKey;
+      (check as any).emailedAt = check.at;
+      return true;
+    } catch (e) { console.error('[missing docs email]', (e as Error).message); await tellErrors(sb, ws, 'Missing-documents email was not sent', [(e as Error).message], deal); return false; }
+  });
   // fresh read so nothing written to extra in the meantime is lost
   await changeExtra(sb, dealId, (extra) => ({ ...extra, docCheck: { ...check, alerted: [...new Set([...(extra.docCheck?.alerted || []), ...(check.alerted || [])])].slice(-30), filesTold: [...new Set([...(extra.docCheck?.filesTold || []), ...told])].slice(-30) } }));
   return { ...check, sent };
