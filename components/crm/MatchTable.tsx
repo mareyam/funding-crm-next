@@ -8,15 +8,18 @@ type Filter = 'all' | 'b2' | 'sheet';
 
 export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
   const [filter, setFilter] = useState<Filter>('all');
+  const [q, setQ] = useState('');
   const S = crm.S as any;
   const allM = C.matches(S, d), sent = new Set(d.subs.map((s: any) => s.lender));
   const miss = C.missing(S, d);
   const groups = C.LENDER_GROUPS.map((g) => ({ ...g, m: C.groupMatches(S, d, g.key) })).filter((g) => g.m.length);
 
+  const ql = q.toLowerCase();
   const sorted = [...allM].sort((a, b) => (+(b.l.b2 || false) - +(a.l.b2 || false)) || b.f.score - a.f.score || a.l.name.localeCompare(b.l.name));
-  const m = filter === 'all' ? sorted
+  const filtered = filter === 'all' ? sorted
     : filter === 'b2' ? sorted.filter((x) => x.l.b2)
     : sorted;
+  const m = ql ? filtered.filter((x) => x.l.name.toLowerCase().includes(ql)) : filtered;
 
   const filteredGroups = filter === 'all' ? groups
     : filter === 'b2' ? groups.filter((g) => g.key === 'b2')
@@ -38,6 +41,7 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
         <button className={'btn sm' + (filter === 'all' ? ' pri' : '')} onClick={() => setFilter('all')}>All ({allM.length})</button>
         <button className={'btn sm' + (filter === 'b2' ? ' pri' : '')} onClick={() => setFilter('b2')}>B2 ({b2Count + b2GroupCount})</button>
         <button className={'btn sm' + (filter === 'sheet' ? ' pri' : '')} onClick={() => setFilter('sheet')}>Lender Match Sheet ({allM.length})</button>
+        <input className="inp" placeholder="Search lenders" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginLeft: 'auto', maxWidth: 220 }} aria-label="Search lenders" />
       </div>
 
       <div className="row" style={{ marginBottom: 12 }}>
@@ -47,11 +51,12 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
       </div>
       <div className="tw">
         <table className="stack">
-          <thead><tr><th>Lender</th><th className="num">Fit</th><th>Guidelines</th><th className="num">Points</th><th className="num">Est. comm.</th><th></th></tr></thead>
+          <thead><tr><th>Lender</th><th>Selected</th><th className="num">Fit</th><th>Guidelines</th><th className="num">Points</th><th className="num">Est. comm.</th><th></th></tr></thead>
           <tbody>
             {m.map(({ l, f }) => (
               <tr key={l.id}>
                 <td><div className="t1">{l.name}{C.LENDER_GROUPS.filter((g) => l[g.key]).map((g) => <span key={g.key} className="badge" style={{ marginLeft: 4 }} title={'Also in ' + g.title}>{g.badge}</span>)}</div><div className="t2">{l.stage ? 'Stage ' + l.stage + ' · ' : ''}{l.products.join(', ')}{l.days ? ' · replies in ' + l.days + 'd' : ''}</div></td>
+                <td><button className={'check' + (l.b2 ? ' on' : '')} data-act="lender-b2" data-id={l.id} aria-label="B2 Selected" title={l.b2 ? 'B2 Selected' : 'Not selected'}>{l.b2 ? '✓' : ''}</button></td>
                 <td className="num"><span className="score" style={{ color: f.ok ? 'var(--good)' : f.score >= 75 ? 'var(--warn)' : 'var(--bad)' }}>{f.score}%</span></td>
                 <td>{f.checks.map(([ok, t], i) => <span key={i} className={'chk ' + (ok ? 'y' : 'n')}>{ok ? '✓' : '✕'} {t}</span>)}</td>
                 <td className="num">{l.points}%</td>

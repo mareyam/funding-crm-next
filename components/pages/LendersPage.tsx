@@ -59,7 +59,7 @@ export function LendersPage() {
         </div>
         <div className="tw">
           <table className="stack">
-            <thead><tr><th>Lender</th><th>Group</th><th>Stage</th><th>Products</th><th className="num">Min rev.</th><th className="num">Min FICO</th><th className="num">Min TIB</th><th className="num">Positions</th><th className="num">Max NSF</th><th className="num">Subs / approved</th><th className="num">Points</th><th>Active</th><th></th></tr></thead>
+            <thead><tr><th>Lender</th><th>Selected</th><th>Stage</th><th>Products</th><th className="num">Min rev.</th><th className="num">Min FICO</th><th className="num">Min TIB</th><th className="num">Positions</th><th className="num">Max NSF</th><th className="num">Subs / approved</th><th className="num">Points</th><th>Active</th><th></th></tr></thead>
             <tbody>
               {rows.length ? pager(pg, rows).items.map((l: any) => {
                 const subs = S.deals.flatMap((d: any) => d.subs.filter((s: any) => s.lender === l.id)), ap = subs.filter((s: any) => s.status === 'Approved').length;
