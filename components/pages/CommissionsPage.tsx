@@ -72,22 +72,8 @@ export function CommissionsPage() {
           actions={<button className="btn" data-act="export-comm">Export CSV</button>} />
         <Kpis items={[['Earned this month', C.money(sum(mFd, cm)), mFd.length + ' fundings, ' + C.merchantCount(mFd) + ' merchants'], ['Earned this quarter', C.money(sum(qFd, cm)), C.money(sum(qFd, (d) => d.funding.amount)) + ' funded'],
           ['Unpaid', C.money(sum(unpaid, cm)), unpaid.length + ' fundings waiting on lender payout'], ['In open offers', C.money(inOffers), C.money(pipeEst) + ' probability-weighted pipeline']]} />
-        <div className="grid g3" style={{ marginBottom: 14 }}>
-          <div className="card"><h2 style={{ marginBottom: 10 }}>By rep, this year</h2>
-            <div className="list">{reps.map((r: any) => (
-              <div key={r.u.id}>{repCell(r.u.id)}<div style={{ flex: 1 }}><div className="t1">{r.u.name}</div><div className="t2">{C.money(r.p)} weighted in pipeline</div></div><b>{C.money(r.e)}</b></div>
-            ))}</div>
-          </div>
-          <div className="card"><h2 style={{ marginBottom: 10 }}>By lender</h2>
-            {lend.length ? lend.map((x: any) => (
-              <div key={x.l.id} className="hbar" style={{ gridTemplateColumns: '120px minmax(0,1fr) 70px' }}><span>{x.l.name}</span><span className="tr"><i style={{ width: (x.v / lmx) * 100 + '%' }} /></span><span className="num">{C.short(x.v)}</span></div>
-            )) : <p className="mute">No funded deals yet.</p>}
-          </div>
-          <div className="card"><h2>Commission by month</h2>
-            <div className="vbars">{months.map((m) => <div key={m.l}><b>{C.short(m.c)}</b><i style={{ height: (m.c / mx) * 100 + '%' }} />{m.l}</div>)}</div>
-          </div>
-        </div>
-        <div className="tw">
+        {/* fundings table first and full height, then the breakdowns (user, 12/24) */}
+        <div className="tw" style={{ maxHeight: 'none', marginBottom: 14 }}>
           <table className="stack">
             <thead><tr><th>Deal</th><th>Lender</th><th>Source</th><th>Funded</th><th className="num">Amount</th><th className="num">Points</th><th className="num">Commission</th><th>Rep</th><th>Paid</th></tr></thead>
             <tbody>
@@ -107,6 +93,21 @@ export function CommissionsPage() {
             </tbody>
           </table>
           {pager(pg, fd).bar}
+        </div>
+        <div className="grid g3" style={{ marginBottom: 0 }}>
+          <div className="card"><h2 style={{ marginBottom: 10 }}>By rep, this year</h2>
+            <div className="list">{reps.map((r: any) => (
+              <div key={r.u.id}>{repCell(r.u.id)}<div style={{ flex: 1 }}><div className="t1">{r.u.name}</div><div className="t2">{C.money(r.p)} weighted in pipeline</div></div><b>{C.money(r.e)}</b></div>
+            ))}</div>
+          </div>
+          <div className="card"><h2 style={{ marginBottom: 10 }}>By lender</h2>
+            {lend.length ? lend.map((x: any) => (
+              <div key={x.l.id} className="hbar" style={{ gridTemplateColumns: '120px minmax(0,1fr) 70px' }}><span>{x.l.name}</span><span className="tr"><i style={{ width: (x.v / lmx) * 100 + '%' }} /></span><span className="num">{C.short(x.v)}</span></div>
+            )) : <p className="mute">No funded deals yet.</p>}
+          </div>
+          <div className="card"><h2>Commission by month</h2>
+            <div className="vbars">{months.map((m) => <div key={m.l}><b>{C.short(m.c)}</b><i style={{ height: (m.c / mx) * 100 + '%' }} />{m.l}</div>)}</div>
+          </div>
         </div>
       </main>
     );
