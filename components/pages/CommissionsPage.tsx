@@ -50,7 +50,7 @@ export function CommissionsPage() {
   if (tab === 'overview') {
     const n = new Date(now);
     const fd = [...rows].sort((a: any, b: any) => b.funding.date - a.funding.date);
-    const mStart = new Date(n.getFullYear(), n.getMonth(), 1).getTime(), qStart = new Date(n.getFullYear(), Math.floor(n.getMonth() / 3) * 3, 1).getTime(), yStart = new Date(n.getFullYear(), 0, 1).getTime();
+    const mStart = new Date(n.getFullYear(), n.getMonth(), 1).getTime();
     const sum = (arr: any[], f: (d: any) => number) => arr.reduce((a, d) => a + f(d), 0), cm = (d: any) => d.funding.commission;
     const inOffers = S.deals.filter((d: any) => d.stage === 'OFR').reduce((a: number, d: any) => a + C.estComm(S, d), 0);
     const pipeEst = S.deals.filter((d: any) => C.isOpen(S, d)).reduce((a: number, d: any) => a + C.weightedComm(S, d), 0);
@@ -61,17 +61,17 @@ export function CommissionsPage() {
       months.push({ l: s.toLocaleDateString('en-US', { month: 'short' }), c: sum(ds, cm) });
     }
     const mx = Math.max(1, ...months.map((m) => m.c));
-    const reps = C.repList(S).map((u: any) => ({ u, e: sum(fd.filter((d: any) => d.owner === u.id && d.funding.date >= yStart), cm), p: sum(S.deals.filter((d: any) => C.isOpen(S, d) && d.owner === u.id), (d) => C.weightedComm(S, d)) }))
+    const reps = C.repList(S).map((u: any) => ({ u, e: sum(fd.filter((d: any) => d.owner === u.id && d.funding.date >= mStart), cm), p: sum(S.deals.filter((d: any) => C.isOpen(S, d) && d.owner === u.id), (d) => C.weightedComm(S, d)) }))
       .sort((a: any, b: any) => b.e - a.e);
-    const lend = S.lenders.map((l: any) => ({ l, v: sum(fd.filter((d: any) => d.funding.lender === l.id), cm) })).filter((x: any) => x.v).sort((a: any, b: any) => b.v - a.v);
+    const lend = S.lenders.map((l: any) => ({ l, v: sum(fd.filter((d: any) => d.funding.lender === l.id && d.funding.date >= mStart), cm) })).filter((x: any) => x.v).sort((a: any, b: any) => b.v - a.v);
     const lmx = Math.max(1, ...lend.map((x: any) => x.v));
-    const mFd = fd.filter((d: any) => d.funding.date >= mStart), qFd = fd.filter((d: any) => d.funding.date >= qStart), unpaid = fd.filter((d: any) => !d.funding.paid);
+    const mFd = fd.filter((d: any) => d.funding.date >= mStart), unpaid = mFd.filter((d: any) => !d.funding.paid), mPaid = mFd.filter((d: any) => d.funding.paid); // every figure is this month only, unpaid included (user, 12/25)
     return (
       <main className="view">
         <PageHead crumb="Work" title="Commissions" sub="Every figure is calculated from the deal and offer records." extra={tabs}
           actions={<button className="btn" data-act="export-comm">Export CSV</button>} />
-        <Kpis items={[['Earned this month', C.money(sum(mFd, cm)), mFd.length + ' fundings, ' + C.merchantCount(mFd) + ' merchants'], ['Earned this quarter', C.money(sum(qFd, cm)), C.money(sum(qFd, (d) => d.funding.amount)) + ' funded'],
-          ['Unpaid', C.money(sum(unpaid, cm)), unpaid.length + ' fundings waiting on lender payout'], ['In open offers', C.money(inOffers), C.money(pipeEst) + ' probability-weighted pipeline']]} />
+        <Kpis items={[['Earned this month', C.money(sum(mFd, cm)), mFd.length + ' fundings, ' + C.merchantCount(mFd) + ' merchants'], ['Paid this month', C.money(sum(mPaid, cm)), mPaid.length + ' of ' + mFd.length + ' fundings paid out'],
+          ['Unpaid this month', C.money(sum(unpaid, cm)), unpaid.length + ' fundings waiting on lender payout'], ['In open offers', C.money(inOffers), C.money(pipeEst) + ' probability-weighted pipeline']]} />
         {/* fundings table first and full height, then the breakdowns (user, 12/24) */}
         <div className="tw" style={{ maxHeight: 'none', marginBottom: 14 }}>
           <table className="stack">
@@ -95,12 +95,12 @@ export function CommissionsPage() {
           {pager(pg, fd).bar}
         </div>
         <div className="grid g3" style={{ marginBottom: 0 }}>
-          <div className="card"><h2 style={{ marginBottom: 10 }}>By rep, this year</h2>
+          <div className="card"><h2 style={{ marginBottom: 10 }}>By rep, this month</h2>
             <div className="list">{reps.map((r: any) => (
               <div key={r.u.id}>{repCell(r.u.id)}<div style={{ flex: 1 }}><div className="t1">{r.u.name}</div><div className="t2">{C.money(r.p)} weighted in pipeline</div></div><b>{C.money(r.e)}</b></div>
             ))}</div>
           </div>
-          <div className="card"><h2 style={{ marginBottom: 10 }}>By lender</h2>
+          <div className="card"><h2 style={{ marginBottom: 10 }}>By lender, this month</h2>
             {lend.length ? lend.map((x: any) => (
               <div key={x.l.id} className="hbar" style={{ gridTemplateColumns: '120px minmax(0,1fr) 70px' }}><span>{x.l.name}</span><span className="tr"><i style={{ width: (x.v / lmx) * 100 + '%' }} /></span><span className="num">{C.short(x.v)}</span></div>
             )) : <p className="mute">No funded deals yet.</p>}
