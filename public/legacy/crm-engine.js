@@ -27,7 +27,7 @@ const uid=p=>p+Math.random().toString(36).slice(2,8);
 
 const PRODUCTS=['MCA','Line of Credit','Term Loan','Equipment Financing','SBA Loan','Invoice Factoring'];
 const INDUSTRIES=['Construction & Trades','Restaurant & Food Service','Trucking & Freight','Healthcare Practices','Retail','Automotive','Beauty, Wellness & Fitness','Manufacturing','Professional Services','Landscaping','Wholesale','Childcare','Agriculture'];
-const SOURCES=['Website form','Google Ads','Referral partner','Facebook Ads','Direct mail','Renewal','Cold call','Returning client','Fundly','Kick Deals','FL Leads','Shulman Leads','CRM Goldmine','GHL','Sendilio','Jotform'];
+const SOURCES=['Website form','Google Ads','Referral partner','Facebook Ads','Direct mail','Renewal','Cold call','Returning client','Fundly','Kick Deals','FL Leads','Shulman Leads','CRM Goldmine','GHL','Sendilio','Jotform','Web Leads','FB Leads','Tycoon','Clexi Packs','David Packs','Tribolt Packs'];
 const STATES=['AK','AL','AR','AZ','CA','CO','CT','DC','DE','FL','GA','HI','IA','ID','IL','IN','KS','KY','LA','MA','MD','ME','MI','MN','MO','MS','MT','NC','ND','NE','NH','NJ','NM','NV','NY','OH','OK','OR','PA','PR','RI','SC','SD','TN','TX','UT','VA','VT','WA','WI','WV','WY'];
 const rng=l=>l.maxAmt?short(l.minAmt)+' to '+short(l.maxAmt):l.minAmt?short(l.minAmt)+'+':'Any';
 const lstg=l=>l.stage||99;
