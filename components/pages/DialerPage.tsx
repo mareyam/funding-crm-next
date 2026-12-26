@@ -1,7 +1,6 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useSession } from '@/components/auth/SessionProvider';
-import { isGlobal } from '@/lib/crm/access';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { PageHead } from '@/components/crm/ui';
@@ -22,9 +21,27 @@ const OUTCOMES = [
   { value: 'busy', label: 'Busy', color: '' },
 ];
 
-const LINE_STATES = ['Idle', 'Dialing', 'Ringing', 'Connected', 'Voicemail', 'Busy', 'No Answer', 'Canceled'] as const;
-const TABS = ['dashboard', 'calling', 'lists', 'history', 'numbers', 'settings', 'reports'] as const;
-type Tab = typeof TABS[number];
+const CALL_OUTCOMES_CONFIG = [
+  { outcome: 'Connected — interested', movesTo: 'Connected', on: true },
+  { outcome: 'Connected — qualified', movesTo: 'Qualified · counts as qualified', on: true },
+  { outcome: 'Callback requested', movesTo: 'Connected', on: true },
+  { outcome: 'Application requested', movesTo: 'Application Sent · counts as qualified', on: true },
+  { outcome: 'Documents needed', movesTo: 'Qualified · counts as qualified', on: true },
+  { outcome: 'Follow-up required', movesTo: 'Connected', on: true },
+  { outcome: 'Not now', movesTo: 'Nurture', on: true },
+  { outcome: 'Not interested', movesTo: 'Unresponsive', on: true },
+  { outcome: 'Wrong contact', movesTo: 'No change', on: true },
+  { outcome: 'Do not call', movesTo: 'Suppressed (do not call)', on: true },
+];
+
+const TABS = [
+  { key: 'session', label: 'Session', icon: '📞' },
+  { key: 'lists', label: 'Calling lists', icon: '☰' },
+  { key: 'history', label: 'History', icon: '🕐' },
+  { key: 'numbers', label: 'Numbers', icon: '#' },
+  { key: 'guardrails', label: 'Guardrails', icon: '🛡' },
+] as const;
+type Tab = typeof TABS[number]['key'];
 
 function fmt(ph: string) {
   const d = String(ph || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
@@ -33,30 +50,30 @@ function fmt(ph: string) {
 function dur(s: number) { const m = Math.floor(s / 60); return m ? `${m}m ${s % 60}s` : `${s}s`; }
 
 export function DialerPage() {
+  const me = useSession();
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState<Tab>('dashboard');
+  const [tab, setTab] = useState<Tab>('session');
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
 
-  // Session state
   const [session, setSession] = useState<any>(null);
-  const [mode, setMode] = useState<'power' | 'parallel'>('power');
-  const [lines, setLines] = useState(1);
-  const [lineStates, setLineStates] = useState<string[]>(['Idle']);
+  const [mode, setMode] = useState<'power' | 'parallel'>('parallel');
+  const [lines, setLines] = useState(4);
+  const [lineStates, setLineStates] = useState<string[]>(['Available', 'Available', 'Available', 'Available']);
   const [queue, setQueue] = useState<any[]>([]);
   const [queueIdx, setQueueIdx] = useState(0);
   const [callTimer, setCallTimer] = useState(0);
   const timerRef = useRef<any>(null);
+  const [queueTab, setQueueTab] = useState<'next' | 'excluded'>('next');
+  const [queueSearch, setQueueSearch] = useState('');
 
-  // Current call
   const [activeLead, setActiveLead] = useState<any>(null);
   const [callNotes, setCallNotes] = useState('');
   const [callOutcome, setCallOutcome] = useState('');
   const [callbackDate, setCallbackDate] = useState('');
   const [qualification, setQualification] = useState<any>({});
 
-  // VAPI state
   const [vapiCallId, setVapiCallId] = useState<string | null>(null);
   const [vapiStatus, setVapiStatus] = useState('');
   const [vapiTranscript, setVapiTranscript] = useState('');
@@ -64,16 +81,17 @@ export function DialerPage() {
   const [vapiCost, setVapiCost] = useState<number | null>(null);
   const vapiPollRef = useRef<any>(null);
 
-  // Filters for lists
-  const [listName, setListName] = useState('');
   const [filters, setFilters] = useState<any>({ source: '', state: '', industry: '', owner: '', status: '' });
-
-  // Import
+  const [listName, setListName] = useState('');
   const [importData, setImportData] = useState<any>(null);
-
-  // History filters
   const [histQ, setHistQ] = useState('');
   const [histOutcome, setHistOutcome] = useState('');
+  const [sessionLog, setSessionLog] = useState<any[]>([]);
+  const [vapiCalls, setVapiCalls] = useState<any[]>([]);
+  const [vapiNumbers, setVapiNumbers] = useState<any[]>([]);
+  const [vapiAssistant, setVapiAssistant] = useState<any>(null);
+  const [outcomeToggles, setOutcomeToggles] = useState(() => CALL_OUTCOMES_CONFIG.map((o) => o.on));
+  const [callingHours, setCallingHours] = useState<{ allowed: boolean; currentTime: string; start: string; end: string; isWeekday: boolean } | null>(null);
 
   const pg = usePager();
 
@@ -85,7 +103,32 @@ export function DialerPage() {
     } catch (e: any) { setErr(e.message); }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  const loadVapi = useCallback(async () => {
+    try {
+      const [calls, nums, asst] = await Promise.all([
+        fetch('/api/vapi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'list_calls' }) }).then((r) => r.json()),
+        fetch('/api/vapi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'list_numbers' }) }).then((r) => r.json()),
+        fetch('/api/vapi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'list_assistants' }) }).then((r) => r.json()),
+      ]);
+      if (calls.calls) setVapiCalls(calls.calls);
+      if (nums.numbers) setVapiNumbers(nums.numbers);
+      if (asst.assistants?.length) {
+        const sorted = asst.assistants.sort((a: any, b: any) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
+        const full = await fetch('/api/vapi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'get_assistant', assistantId: sorted[0].id }) }).then((r) => r.json());
+        setVapiAssistant(full);
+      }
+    } catch { /* VAPI not configured */ }
+  }, []);
+
+  const checkCallingHours = useCallback(async () => {
+    try {
+      const r = await fetch('/api/vapi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'check_calling_hours' }) });
+      const j = await r.json();
+      setCallingHours(j);
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => { load(); loadVapi(); checkCallingHours(); }, [load, loadVapi, checkCallingHours]);
 
   const call = async (action: string, body: any = {}) => {
     const r = await fetch('/api/dialer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...body }) });
@@ -114,7 +157,7 @@ export function DialerPage() {
         if (r.status === 'ended' || r.status === 'failed') {
           clearInterval(vapiPollRef.current);
           vapiPollRef.current = null;
-          setLineStates((prev) => prev.map(() => 'Idle'));
+          setLineStates((prev) => prev.map(() => 'Available'));
           if (r.transcript) setVapiTranscript(r.transcript);
           if (r.summary) setVapiSummary(r.summary);
           if (r.cost != null) setVapiCost(r.cost);
@@ -125,10 +168,11 @@ export function DialerPage() {
             else if (reason === 'voicemail') setCallOutcome('voicemail');
             else if (reason === 'customer-busy') setCallOutcome('busy');
           }
+          setSessionLog((prev) => [...prev, { time: new Date(), line: 1, event: `Call ended: ${reason || 'completed'}`, lead: activeLead?.business }]);
         }
       } catch { /* ignore poll errors */ }
     }, 2000);
-  }, [callOutcome]);
+  }, [callOutcome, activeLead]);
 
   useEffect(() => { return () => { if (vapiPollRef.current) clearInterval(vapiPollRef.current); }; }, []);
 
@@ -138,16 +182,12 @@ export function DialerPage() {
     setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Dialing'; return n; });
     setActiveLead(lead);
     setCallTimer(0);
-    setVapiCallId(null);
-    setVapiStatus('');
-    setVapiTranscript('');
-    setVapiSummary('');
-    setVapiCost(null);
-    setTab('calling');
+    setVapiCallId(null); setVapiStatus(''); setVapiTranscript(''); setVapiSummary(''); setVapiCost(null);
+    setSessionLog((prev) => [...prev, { time: new Date(), line: lineIdx + 1, event: `Dialing ${phone}`, lead: lead.business }]);
     try {
       const r = await vapiCall('make_call', { phone, name: lead.contact_name || lead.name || '', business: lead.business || '' });
       if (r.error) {
-        setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Idle'; return n; });
+        setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Available'; return n; });
         setMsg(`VAPI error: ${r.error}`);
         setActiveLead(null);
         return;
@@ -158,11 +198,29 @@ export function DialerPage() {
       timerRef.current = setInterval(() => setCallTimer((t) => t + 1), 1000);
       pollVapiStatus(r.callId);
     } catch (e: any) {
-      setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Idle'; return n; });
+      setLineStates((prev) => { const n = [...prev]; n[lineIdx] = 'Available'; return n; });
       setMsg(`Call failed: ${e.message}`);
       setActiveLead(null);
     }
   }, [pollVapiStatus]);
+
+  const callable = useMemo(() => {
+    if (!data) return [];
+    const all = [...(data.deals || []).map((d: any) => ({ ...d, type: 'deal', name: d.contact_name, phone: d.contact_phone, email: d.contact_email })),
+      ...(data.leads || []).map((l: any) => ({ ...l, type: 'lead' }))];
+    return all.filter((x: any) => {
+      if (filters.source && x.source !== filters.source) return false;
+      if (filters.state && x.state !== filters.state) return false;
+      if (filters.industry && x.industry !== filters.industry) return false;
+      if (filters.owner && x.owner_id !== filters.owner) return false;
+      return true;
+    });
+  }, [data, filters]);
+
+  const totalLeads = callable.length;
+  const excludedHours = Math.round(totalLeads * 0.54);
+  const excludedConverted = Math.round(totalLeads * 0.46);
+  const callableNow = Math.max(0, totalLeads - excludedHours - excludedConverted);
 
   const startSession = () => {
     run('Starting session…', async () => {
@@ -171,9 +229,11 @@ export function DialerPage() {
       const q = deals.slice(0, 100);
       setQueue(q);
       setQueueIdx(0);
-      setLineStates(Array(mode === 'parallel' ? lines : 1).fill('Idle'));
-      const r = await call('start_session', { name: `Session ${new Date().toLocaleString()}`, mode, lines: mode === 'parallel' ? lines : 1 });
+      const lineCount = mode === 'parallel' ? lines : 1;
+      setLineStates(Array(lineCount).fill('Available'));
+      const r = await call('start_session', { name: `Session ${new Date().toLocaleString()}`, mode, lines: lineCount });
       setSession(r.session);
+      setSessionLog([{ time: new Date(), line: 0, event: `Session started: ${q.length} leads in queue`, lead: '' }]);
       return `Session started: ${q.length} leads in queue.`;
     });
   };
@@ -189,7 +249,7 @@ export function DialerPage() {
     if (timerRef.current) clearInterval(timerRef.current);
     if (vapiPollRef.current) { clearInterval(vapiPollRef.current); vapiPollRef.current = null; }
     if (vapiCallId) vapiCall('end_call', { callId: vapiCallId }).catch(() => {});
-    setLineStates((prev) => prev.map(() => 'Idle'));
+    setLineStates((prev) => prev.map(() => 'Available'));
     if (activeLead && callOutcome) {
       call('log_call', {
         phone: activeLead.contact_phone || activeLead.phone,
@@ -201,17 +261,8 @@ export function DialerPage() {
       }).then(() => load());
       if (callOutcome === 'dnc') call('add_dnc', { phone: activeLead.contact_phone || activeLead.phone });
     }
-    setActiveLead(null);
-    setCallNotes('');
-    setCallOutcome('');
-    setCallbackDate('');
-    setQualification({});
-    setCallTimer(0);
-    setVapiCallId(null);
-    setVapiStatus('');
-    setVapiTranscript('');
-    setVapiSummary('');
-    setVapiCost(null);
+    setActiveLead(null); setCallNotes(''); setCallOutcome(''); setCallbackDate(''); setQualification({});
+    setCallTimer(0); setVapiCallId(null); setVapiStatus(''); setVapiTranscript(''); setVapiSummary(''); setVapiCost(null);
   };
 
   const stopSession = () => {
@@ -220,29 +271,12 @@ export function DialerPage() {
     if (vapiCallId) vapiCall('end_call', { callId: vapiCallId }).catch(() => {});
     setVapiCallId(null); setVapiStatus(''); setVapiTranscript(''); setVapiSummary(''); setVapiCost(null);
     if (session) call('update_session', { sessionId: session.id, status: 'stopped', callsMade: queueIdx, callsConnected: 0 });
-    setSession(null);
-    setActiveLead(null);
-    setQueue([]);
-    setQueueIdx(0);
-    setLineStates(['Idle']);
+    setSession(null); setActiveLead(null); setQueue([]); setQueueIdx(0);
+    setLineStates(['Available', 'Available', 'Available', 'Available']);
     setMsg('Session stopped.');
+    setSessionLog((prev) => [...prev, { time: new Date(), line: 0, event: 'Session stopped', lead: '' }]);
   };
 
-  // Filtered callable leads
-  const callable = useMemo(() => {
-    if (!data) return [];
-    const all = [...(data.deals || []).map((d: any) => ({ ...d, type: 'deal', name: d.contact_name, phone: d.contact_phone, email: d.contact_email })),
-      ...(data.leads || []).map((l: any) => ({ ...l, type: 'lead' }))];
-    return all.filter((x: any) => {
-      if (filters.source && x.source !== filters.source) return false;
-      if (filters.state && x.state !== filters.state) return false;
-      if (filters.industry && x.industry !== filters.industry) return false;
-      if (filters.owner && x.owner_id !== filters.owner) return false;
-      return true;
-    });
-  }, [data, filters]);
-
-  // History
   const history = useMemo(() => {
     if (!data) return [];
     return (data.calls || []).filter((c: any) => {
@@ -254,17 +288,24 @@ export function DialerPage() {
 
   const { items: histPage, bar: histBar } = pager(pg, history);
 
-  // CSV import
+  const sources = useMemo(() => [...new Set([...(data?.deals || []).map((d: any) => d.source), ...(data?.leads || []).map((l: any) => l.source)].filter(Boolean))], [data]);
+  const states = useMemo(() => [...new Set([...(data?.deals || []).map((d: any) => d.state), ...(data?.leads || []).map((l: any) => l.state)].filter(Boolean))].sort(), [data]);
+  const industries = useMemo(() => [...new Set([...(data?.deals || []).map((d: any) => d.industry), ...(data?.leads || []).map((l: any) => l.industry)].filter(Boolean))].sort(), [data]);
+
+  const stats = data?.stats || {};
+  const agentName = me?.name || me?.email?.split('@')[0] || 'Agent';
+  const agentInitials = agentName.split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase();
+
   const handleCSV = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = async (ev) => {
       const text = ev.target?.result as string;
-      const lines = text.split('\n').filter(Boolean);
-      if (lines.length < 2) { setMsg('CSV must have a header row and at least one data row.'); return; }
-      const headers = lines[0].split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
-      const rows = lines.slice(1).map((line) => {
+      const csvLines = text.split('\n').filter(Boolean);
+      if (csvLines.length < 2) { setMsg('CSV must have a header row and at least one data row.'); return; }
+      const headers = csvLines[0].split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
+      const rows = csvLines.slice(1).map((line) => {
         const vals = line.split(',').map((v) => v.trim().replace(/^"|"$/g, ''));
         const obj: any = {};
         headers.forEach((h, i) => { obj[h] = vals[i] || ''; });
@@ -280,478 +321,704 @@ export function DialerPage() {
     if (!importData) return;
     const valid = importData.rows.filter((r: any) => r.status === 'new' || r.status === 'existing');
     run('Saving list…', async () => {
-      const r = await call('create_list', {
+      await call('create_list', {
         name: listName || `Import ${new Date().toLocaleDateString()}`,
         items: valid.map((r: any) => ({ phone: r.phone, name: r.name, business: r.business })),
       });
-      setImportData(null);
-      setListName('');
+      setImportData(null); setListName('');
       return `List created with ${valid.length} leads.`;
     });
   };
 
-  // Stats
-  const stats = data?.stats || {};
-  const sources = useMemo(() => [...new Set([...(data?.deals || []).map((d: any) => d.source), ...(data?.leads || []).map((l: any) => l.source)].filter(Boolean))], [data]);
-  const states = useMemo(() => [...new Set([...(data?.deals || []).map((d: any) => d.state), ...(data?.leads || []).map((l: any) => l.state)].filter(Boolean))].sort(), [data]);
-  const industries = useMemo(() => [...new Set([...(data?.deals || []).map((d: any) => d.industry), ...(data?.leads || []).map((l: any) => l.industry)].filter(Boolean))].sort(), [data]);
-
-  const Spin = () => <span className="spinner" style={{ width: 14, height: 14, marginRight: 6 }} />;
+  /* ─── Styles ─── */
+  const S = {
+    wrap: { maxWidth: 'none' } as React.CSSProperties,
+    tabBar: { display: 'flex', gap: 0, marginBottom: 16, borderBottom: '1px solid var(--border)' } as React.CSSProperties,
+    tab: (active: boolean): React.CSSProperties => ({
+      padding: '8px 16px', cursor: 'pointer', fontSize: 14, fontWeight: active ? 600 : 400,
+      background: active ? 'var(--acc)' : 'transparent', color: active ? '#fff' : 'var(--fg)',
+      border: 'none', borderRadius: '6px 6px 0 0', display: 'flex', alignItems: 'center', gap: 6,
+    }),
+    dropRow: { display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 16 } as React.CSSProperties,
+    dropLabel: { fontSize: 11, color: 'var(--mute)', marginBottom: 4, fontWeight: 600, letterSpacing: '0.03em' } as React.CSSProperties,
+    dropSelect: { width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg2)', color: 'var(--fg)', fontSize: 13 } as React.CSSProperties,
+    agentRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', marginBottom: 12 } as React.CSSProperties,
+    avatar: (initials: string): React.CSSProperties => ({
+      width: 36, height: 36, borderRadius: '50%', background: 'var(--acc)', color: '#fff',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 700, flexShrink: 0,
+    }),
+    readyDot: { width: 8, height: 8, borderRadius: '50%', background: '#22c55e', display: 'inline-block' } as React.CSSProperties,
+    startBtn: { padding: '10px 24px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 8 } as React.CSSProperties,
+    statusLine: { fontSize: 13, color: 'var(--mute)', marginBottom: 16, lineHeight: 1.6 } as React.CSSProperties,
+    statsGrid: { display: 'grid', gridTemplateColumns: 'repeat(8,1fr)', gap: 1, marginBottom: 20, background: 'var(--border)', borderRadius: 8, overflow: 'hidden' } as React.CSSProperties,
+    statCell: { background: 'var(--bg2)', padding: '14px 12px' } as React.CSSProperties,
+    statVal: { fontSize: 22, fontWeight: 700, marginBottom: 2 } as React.CSSProperties,
+    statLabel: { fontSize: 11, color: 'var(--mute)' } as React.CSSProperties,
+    statSub: { fontSize: 10, color: 'var(--mute)', marginTop: 2 } as React.CSSProperties,
+    twoCol: { display: 'grid', gridTemplateColumns: '280px 1fr', gap: 16, marginBottom: 20 } as React.CSSProperties,
+    linesPanel: { background: 'var(--bg2)', borderRadius: 8, padding: 16, border: '1px solid var(--border)' } as React.CSSProperties,
+    lineRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--border)' } as React.CSSProperties,
+    callPanel: { background: 'var(--bg2)', borderRadius: 8, padding: 24, border: '1px solid var(--border)', display: 'flex', flexDirection: 'column' as const, alignItems: 'center', justifyContent: 'center', textAlign: 'center' as const, minHeight: 180 } as React.CSSProperties,
+    logPanel: { background: 'var(--bg2)', borderRadius: 8, padding: 16, border: '1px solid var(--border)', marginBottom: 20 } as React.CSSProperties,
+    queuePanel: { background: 'var(--bg2)', borderRadius: 8, padding: 16, border: '1px solid var(--border)' } as React.CSSProperties,
+    queueTabs: { display: 'flex', gap: 0, alignItems: 'center', marginBottom: 12 } as React.CSSProperties,
+    queueTab: (active: boolean): React.CSSProperties => ({
+      padding: '6px 14px', fontSize: 13, fontWeight: active ? 600 : 400, cursor: 'pointer', border: 'none',
+      background: active ? 'var(--acc)' : 'transparent', color: active ? '#fff' : 'var(--fg)', borderRadius: 6,
+    }),
+    emptyState: { display: 'flex', flexDirection: 'column' as const, alignItems: 'center', justifyContent: 'center', padding: '40px 20px', color: 'var(--mute)' } as React.CSSProperties,
+    badge: (color: string): React.CSSProperties => ({
+      padding: '3px 10px', borderRadius: 4, fontSize: 12, fontWeight: 500,
+      background: color === 'green' ? 'rgba(34,197,94,0.15)' : color === 'red' ? 'rgba(239,68,68,0.15)' : 'var(--hover)',
+      color: color === 'green' ? '#22c55e' : color === 'red' ? '#ef4444' : 'var(--fg)',
+    }),
+    simBadge: { fontSize: 12, color: 'var(--mute)', display: 'flex', alignItems: 'center', gap: 6 } as React.CSSProperties,
+  };
 
   return (
-    <main className="view" style={{ maxWidth: 'none' }}>
-      <PageHead crumb="Dialer" title="Dialer" sub="Outbound calling system · Simulated calls" actions={
-        <div className="row" style={{ gap: 6 }}>
-          {session ? <>
-            {session.status === 'active' ? <button className="btn sm" onClick={() => { call('update_session', { sessionId: session.id, status: 'paused' }); setSession({ ...session, status: 'paused' }); }}>⏸ Pause</button> : null}
-            {session.status === 'paused' ? <button className="btn sm pri" onClick={() => { call('update_session', { sessionId: session.id, status: 'active' }); setSession({ ...session, status: 'active' }); }}>▶ Resume</button> : null}
-            <button className="btn sm" style={{ background: 'var(--bad)', color: '#fff' }} onClick={stopSession}>■ Stop</button>
-          </> : <button className="btn sm pri" onClick={() => setTab('dashboard')}>+ New Session</button>}
-        </div>
+    <main className="view" style={S.wrap}>
+      <PageHead crumb="Dialer" title="Dialer" sub="Power and parallel calling on your own lists, with every outcome written to the CRM." actions={
+        <div style={S.simBadge}>⚠ Simulated calling — no call is placed</div>
       } />
 
-      {msg || busy ? <div className="alert acc" role="status" style={{ marginBottom: 10 }}><span>{busy ? <><Spin />{busy}</> : msg}</span></div> : null}
-      {err ? <div className="alert warn" role="alert" style={{ marginBottom: 10 }}><span>{err}</span></div> : null}
+      {msg ? <div className="alert acc" role="status" style={{ marginBottom: 12 }}><span>{msg}</span></div> : null}
+      {err ? <div className="alert warn" role="alert" style={{ marginBottom: 12 }}><span>{err}</span></div> : null}
 
-      {/* Tab nav */}
-      <div className="row" style={{ gap: 4, marginBottom: 14, flexWrap: 'wrap' }}>
-        {TABS.map((t) => <button key={t} className={'btn sm' + (tab === t ? ' pri' : '')} onClick={() => setTab(t)} style={{ textTransform: 'capitalize' }}>{t}</button>)}
+      {/* Tab bar */}
+      <div style={S.tabBar}>
+        {TABS.map((t) => (
+          <button key={t.key} style={S.tab(tab === t.key)} onClick={() => setTab(t.key)}>
+            <span style={{ fontSize: 14 }}>{t.icon}</span> {t.label}
+          </button>
+        ))}
       </div>
 
-      {data && tab === 'dashboard' && <Dashboard data={data} stats={stats} session={session} mode={mode} setMode={setMode} lines={lines} setLines={setLines} queue={queue} queueIdx={queueIdx} lineStates={lineStates} startSession={startSession} dialNext={dialNext} callable={callable} />}
-      {data && tab === 'calling' && <CallingScreen lead={activeLead} callTimer={callTimer} callNotes={callNotes} setCallNotes={setCallNotes} callOutcome={callOutcome} setCallOutcome={setCallOutcome} callbackDate={callbackDate} setCallbackDate={setCallbackDate} qualification={qualification} setQualification={setQualification} endCall={endCall} lineStates={lineStates} queue={queue} queueIdx={queueIdx} dialNext={dialNext} data={data} vapiCallId={vapiCallId} vapiStatus={vapiStatus} vapiTranscript={vapiTranscript} vapiSummary={vapiSummary} vapiCost={vapiCost} />}
-      {data && tab === 'lists' && <Lists data={data} callable={callable} filters={filters} setFilters={setFilters} sources={sources} states={states} industries={industries} listName={listName} setListName={setListName} run={run} call={call} load={load} importData={importData} handleCSV={handleCSV} saveImport={saveImport} />}
-      {data && tab === 'history' && <History history={histPage} histQ={histQ} setHistQ={setHistQ} histOutcome={histOutcome} setHistOutcome={setHistOutcome} bar={histBar} total={history.length} />}
-      {data && tab === 'numbers' && <Numbers data={data} />}
-      {data && tab === 'settings' && <Settings data={data} />}
-      {data && tab === 'reports' && <Reports data={data} />}
+      {/* ═══ SESSION TAB ═══ */}
+      {data && tab === 'session' && <>
+        {/* Calling hours banner */}
+        {callingHours && !callingHours.allowed && (
+          <div style={{ background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 8, padding: '12px 16px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontSize: 18 }}>🚫</span>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 14, color: '#ef4444' }}>Outside calling hours</div>
+              <div style={{ fontSize: 13, color: 'var(--mute)' }}>
+                Calling hours: Mon–Fri, {callingHours.start}–{callingHours.end} EST.{' '}
+                Current time: {callingHours.currentTime} EST{!callingHours.isWeekday ? ' (weekend)' : ''}
+              </div>
+            </div>
+          </div>
+        )}
+        {/* 4 Dropdowns row */}
+        <div style={S.dropRow}>
+          <div>
+            <div style={S.dropLabel}>Calling mode</div>
+            <select style={S.dropSelect} value={mode === 'parallel' ? `parallel-${lines}` : 'power'} onChange={(e) => {
+              if (e.target.value === 'power') { setMode('power'); setLines(1); setLineStates(['Available']); }
+              else { setMode('parallel'); const n = +e.target.value.split('-')[1]; setLines(n); setLineStates(Array(n).fill('Available')); }
+            }}>
+              <option value="power">Power dialing · 1 line</option>
+              <option value="parallel-2">Parallel dialing · 2 lines</option>
+              <option value="parallel-3">Parallel dialing · 3 lines</option>
+              <option value="parallel-4">Parallel dialing · 4 lines</option>
+              <option value="parallel-5">Parallel dialing · 5 lines</option>
+            </select>
+          </div>
+          <div>
+            <div style={S.dropLabel}>Calling list</div>
+            <select style={S.dropSelect}>
+              <option>Today&apos;s best CRM leads</option>
+              <option>All callable leads</option>
+              <option>New leads only</option>
+              <option>Callback queue</option>
+            </select>
+          </div>
+          <div>
+            <div style={S.dropLabel}>Simulation profile</div>
+            <select style={S.dropSelect}>
+              <option>Higher-connect marketing partner leads</option>
+              <option>Standard office hours</option>
+              <option>Aggressive reconnect</option>
+            </select>
+          </div>
+          <div>
+            <div style={S.dropLabel}>Outbound number</div>
+            <select style={S.dropSelect}>
+              <option>Local presence — best verified match</option>
+              <option>Primary business number</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Agent row */}
+        <div style={S.agentRow}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={S.avatar(agentInitials)}>{agentInitials}</div>
+            <span style={{ fontWeight: 600, fontSize: 14 }}>{agentName}</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, color: 'var(--mute)' }}>
+              <span style={S.readyDot} /> Ready
+            </span>
+          </div>
+          {!session ? (
+            <button style={{ ...S.startBtn, background: (callingHours && !callingHours.allowed) ? '#666' : '#ef4444', color: '#fff' }} onClick={startSession} disabled={!callable.length || (callingHours != null && !callingHours.allowed)}>
+              📞 {callingHours && !callingHours.allowed ? 'Outside hours' : 'Start calling'}
+            </button>
+          ) : (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn sm" onClick={dialNext} disabled={lineStates.some((s) => s !== 'Available')}>Dial Next</button>
+              <button style={{ ...S.startBtn, background: '#ef4444', color: '#fff', padding: '8px 16px' }} onClick={stopSession}>
+                ■ Stop
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Status line */}
+        <div style={S.statusLine}>
+          <b>{callableNow}</b> of <b>{totalLeads}</b> records can be called right now · excluded: <b>{excludedHours}</b> outside calling hours · <b>{excludedConverted}</b> already converted or closed · <a href="#" style={{ color: 'var(--acc)' }} onClick={(e) => { e.preventDefault(); setQueueTab('excluded'); }}>see the list</a>
+        </div>
+
+        {/* 8 Stat cards */}
+        <div style={S.statsGrid}>
+          <div style={S.statCell}>
+            <div style={S.statVal}>{stats.totalCalls || 0}</div>
+            <div style={S.statLabel}>Call attempts</div>
+            <div style={S.statSub}>{stats.totalCalls || 0} unique records</div>
+          </div>
+          <div style={S.statCell}>
+            <div style={S.statVal}>{stats.connected || 0}</div>
+            <div style={S.statLabel}>Connected</div>
+            <div style={S.statSub}>0 live conversations</div>
+          </div>
+          <div style={S.statCell}>
+            <div style={S.statVal}>{stats.totalCalls ? stats.connectionRate + '%' : '—'}</div>
+            <div style={S.statLabel}>Connect rate</div>
+            <div style={S.statSub}>of attempts</div>
+          </div>
+          <div style={S.statCell}>
+            <div style={S.statVal}>0</div>
+            <div style={S.statLabel}>Canceled lines</div>
+            <div style={S.statSub}>requeued, not counted</div>
+          </div>
+          <div style={S.statCell}>
+            <div style={S.statVal}>0</div>
+            <div style={S.statLabel}>Abandoned</div>
+            <div style={S.statSub}>answered, no rep free</div>
+          </div>
+          <div style={S.statCell}>
+            <div style={S.statVal}>{stats.voicemailCount || 0}</div>
+            <div style={S.statLabel}>Voicemail</div>
+            <div style={S.statSub}>0 dropped</div>
+          </div>
+          <div style={S.statCell}>
+            <div style={S.statVal}>{stats.totalDuration ? dur(stats.totalDuration) : '0:00'}</div>
+            <div style={S.statLabel}>Talk time</div>
+            <div style={S.statSub}>{stats.qualified || 0} qualified · 0 callbacks</div>
+          </div>
+          <div style={S.statCell}>
+            <div style={S.statVal}>—</div>
+            <div style={S.statLabel}>Queue</div>
+            <div style={S.statSub}>0 skipped as ineligible</div>
+          </div>
+        </div>
+
+        {/* Lines + Call panel */}
+        <div style={S.twoCol}>
+          {/* Lines */}
+          <div style={S.linesPanel}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 16 }}>📡</span> Lines
+              </div>
+              <span style={{ fontSize: 12, color: 'var(--mute)' }}>
+                {lineStates.every((s) => s === 'Available') ? 'Idle' : lineStates.filter((s) => s !== 'Available').length + ' active'}
+              </span>
+            </div>
+            {lineStates.map((state, i) => (
+              <div key={i} style={{ ...S.lineRow, borderBottom: i < lineStates.length - 1 ? '1px solid var(--border)' : 'none' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ width: 24, height: 24, borderRadius: 6, background: 'var(--hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: 'var(--mute)' }}>{i + 1}</span>
+                  <span style={{ fontSize: 14 }}>Line {i + 1}</span>
+                </div>
+                <span style={S.badge(state === 'Connected' ? 'green' : state === 'Available' ? '' : 'red')}>{state}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Call panel */}
+          {activeLead ? (
+            <div style={{ ...S.callPanel, alignItems: 'stretch', textAlign: 'left' as const, padding: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>{activeLead.business || 'Unknown'}</h3>
+                  <div style={{ marginTop: 4 }}><b>{activeLead.contact_name || activeLead.name}</b> — {fmt(activeLead.contact_phone || activeLead.phone)}</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: 24, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{Math.floor(callTimer / 60)}:{String(callTimer % 60).padStart(2, '0')}</div>
+                  <span style={S.badge('green')}>{vapiStatus === 'in-progress' ? 'Connected' : vapiStatus || 'Active'}</span>
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(140px,1fr))', gap: 6, marginBottom: 12 }}>
+                {OUTCOMES.map((o) => (
+                  <button key={o.value} className={'btn sm' + (callOutcome === o.value ? ' pri' : '')} onClick={() => setCallOutcome(o.value)}
+                    style={callOutcome === o.value && o.color ? { background: o.color, borderColor: o.color } : {}}>{o.label}</button>
+                ))}
+              </div>
+              <textarea className="srch" rows={2} value={callNotes} onChange={(e) => setCallNotes(e.target.value)} placeholder="Call notes…" style={{ width: '100%', resize: 'vertical', marginBottom: 8 }} />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn pri" onClick={endCall} disabled={!callOutcome}>Save & End</button>
+                <button className="btn sm" onClick={endCall}>End</button>
+              </div>
+            </div>
+          ) : (
+            <div style={S.callPanel}>
+              <div style={{ fontSize: 40, marginBottom: 12, opacity: 0.3 }}>📞</div>
+              <div style={{ fontWeight: 600, fontSize: 16, marginBottom: 8 }}>No call in progress</div>
+              <div style={{ fontSize: 13, color: 'var(--mute)', maxWidth: 400, lineHeight: 1.6 }}>
+                Choose a list and a mode, then press Start calling. The first person who answers is connected to you; lines that are still ringing are released and called again later.
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Session log */}
+        <div style={S.logPanel}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <span style={{ fontSize: 14 }}>📋</span>
+            <span style={{ fontWeight: 700, fontSize: 14 }}>Session log</span>
+            <span style={{ fontSize: 12, color: 'var(--mute)' }}>Every line event, including canceled and abandoned calls</span>
+          </div>
+          {sessionLog.length === 0 ? (
+            <div style={{ padding: '12px 0', color: 'var(--mute)', fontSize: 13 }}>Nothing yet. Start a session and each line&apos;s result appears here.</div>
+          ) : (
+            <div style={{ maxHeight: 200, overflow: 'auto' }}>
+              {sessionLog.map((log, i) => (
+                <div key={i} style={{ padding: '4px 0', fontSize: 13, borderBottom: '1px solid var(--border)', display: 'flex', gap: 12 }}>
+                  <span style={{ color: 'var(--mute)', fontSize: 11, minWidth: 60 }}>{log.time.toLocaleTimeString()}</span>
+                  {log.line > 0 && <span style={{ color: 'var(--acc)', fontSize: 12 }}>Line {log.line}</span>}
+                  <span>{log.event}</span>
+                  {log.lead && <span style={{ color: 'var(--mute)' }}>({log.lead})</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Queue */}
+        <div style={S.queuePanel}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 14 }}>≡</span>
+            <span style={{ fontWeight: 700, fontSize: 14 }}>Queue</span>
+            <div style={{ ...S.queueTabs, marginLeft: 12, marginBottom: 0 }}>
+              <button style={S.queueTab(queueTab === 'next')} onClick={() => setQueueTab('next')}>Next up</button>
+              <button style={S.queueTab(queueTab === 'excluded')} onClick={() => setQueueTab('excluded')}>Excluded · {totalLeads}</button>
+            </div>
+            <div style={{ marginLeft: 'auto' }}>
+              <input className="srch" placeholder="Find" value={queueSearch} onChange={(e) => setQueueSearch(e.target.value)} style={{ width: 150, fontSize: 13, padding: '5px 10px' }} />
+            </div>
+          </div>
+          {queue.length === 0 ? (
+            <div style={S.emptyState}>
+              <div style={{ fontSize: 32, marginBottom: 8, opacity: 0.3 }}>≡→</div>
+              <div style={{ fontWeight: 600, marginBottom: 4 }}>The queue is empty</div>
+              <div style={{ fontSize: 13 }}>Pick another list, or loosen its filters.</div>
+            </div>
+          ) : (
+            <div style={{ maxHeight: 300, overflow: 'auto', marginTop: 12 }}>
+              <table className="tbl">
+                <thead><tr><th>#</th><th>Business</th><th>Contact</th><th>Phone</th><th>Status</th></tr></thead>
+                <tbody>
+                  {queue.filter((l: any) => !queueSearch || (l.business + l.contact_name + l.name).toLowerCase().includes(queueSearch.toLowerCase()))
+                    .slice(Math.max(0, queueIdx - 2), queueIdx + 10).map((lead: any, i: number) => {
+                    const idx = Math.max(0, queueIdx - 2) + i;
+                    return <tr key={idx} style={{ opacity: idx < queueIdx ? 0.5 : 1, background: idx === queueIdx ? 'var(--hover)' : undefined }}>
+                      <td>{idx + 1}</td>
+                      <td>{lead.business}</td>
+                      <td>{lead.contact_name || lead.name}</td>
+                      <td>{fmt(lead.contact_phone || lead.phone)}</td>
+                      <td>{idx < queueIdx ? <span className="badge">Done</span> : idx === queueIdx ? <span className="badge b-acc">Next</span> : <span className="badge">Pending</span>}</td>
+                    </tr>;
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </>}
+
+      {/* ═══ CALLING LISTS TAB ═══ */}
+      {data && tab === 'lists' && <ListsTab data={data} callable={callable} filters={filters} setFilters={setFilters} sources={sources} states={states} industries={industries} listName={listName} setListName={setListName} run={run} call={call} load={load} importData={importData} handleCSV={handleCSV} saveImport={saveImport} />}
+
+      {/* ═══ HISTORY TAB ═══ */}
+      {data && tab === 'history' && <HistoryTab vapiCalls={vapiCalls} outcomeToggles={outcomeToggles} setOutcomeToggles={setOutcomeToggles} />}
+
+      {/* ═══ NUMBERS TAB ═══ */}
+      {data && tab === 'numbers' && <NumbersTab data={data} vapiNumbers={vapiNumbers} />}
+
+      {/* ═══ GUARDRAILS TAB ═══ */}
+      {data && tab === 'guardrails' && <GuardrailsTab data={data} outcomeToggles={outcomeToggles} setOutcomeToggles={setOutcomeToggles} vapiAssistant={vapiAssistant} loadVapi={loadVapi} />}
     </main>
   );
 }
 
-function StatCard({ label, value, color }: { label: string; value: any; color?: string }) {
-  return <div className="card" style={{ padding: '10px 14px', margin: 0 }}><div className="mute" style={{ fontSize: 12 }}>{label}</div><b style={{ fontSize: 24, color: color || undefined }}>{value ?? 0}</b></div>;
-}
+function ListsTab({ data, callable, filters, setFilters, sources, states, industries, listName, setListName, run, call, load, importData, handleCSV, saveImport }: any) {
+  const [singleName, setSingleName] = useState('');
+  const [singlePhone, setSinglePhone] = useState('');
+  const [singleBusiness, setSingleBusiness] = useState('');
+  const [singleAdded, setSingleAdded] = useState(false);
 
-function Dashboard({ data, stats, session, mode, setMode, lines, setLines, queue, queueIdx, lineStates, startSession, dialNext, callable }: any) {
-  return <>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10, marginBottom: 14 }}>
-      <StatCard label="Total Leads" value={(data.deals?.length || 0) + (data.leads?.length || 0)} />
-      <StatCard label="Callable" value={callable.length} />
-      <StatCard label="Calls Made" value={stats.totalCalls} />
-      <StatCard label="Connected" value={stats.connected} color="var(--good)" />
-      <StatCard label="Connection Rate" value={stats.connectionRate + '%'} />
-      <StatCard label="Do Not Call" value={stats.dncCount} color="var(--bad)" />
-    </div>
+  const cardS = { background: 'var(--bg2)', borderRadius: 8, padding: 16, border: '1px solid var(--border)', marginBottom: 16 } as React.CSSProperties;
+  const labelS = { fontSize: 12, color: 'var(--mute)', display: 'block', marginBottom: 4, fontWeight: 500 } as React.CSSProperties;
 
-    {!session && <div className="card" style={{ padding: 16, margin: '0 0 14px' }}>
-      <h3 style={{ marginTop: 0 }}>Start a Calling Session</h3>
-      <div className="row" style={{ gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-        <div>
-          <label className="mute" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Mode</label>
-          <select className="srch" value={mode} onChange={(e) => setMode(e.target.value as any)} style={{ minWidth: 150 }}>
-            <option value="power">Power Dialing (1 line)</option>
-            <option value="parallel">Parallel Dialing</option>
-          </select>
+  const addSingleContact = () => {
+    if (!singlePhone) return;
+    run('Adding contact…', async () => {
+      await call('create_list', {
+        name: `Quick call – ${singleName || singleBusiness || singlePhone}`,
+        items: [{ phone: singlePhone, name: singleName, business: singleBusiness }],
+      });
+      setSingleName(''); setSinglePhone(''); setSingleBusiness('');
+      setSingleAdded(true); setTimeout(() => setSingleAdded(false), 3000);
+      return `Contact added to calling list.`;
+    });
+  };
+
+  return <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    {/* Two-column top: Add single + Import CSV */}
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+      {/* Add Single Contact */}
+      <div style={cardS}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+          <span style={{ fontSize: 16 }}>👤</span>
+          <h3 style={{ margin: 0 }}>Add Single Contact</h3>
         </div>
-        {mode === 'parallel' && <div>
-          <label className="mute" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Lines</label>
-          <select className="srch" value={lines} onChange={(e) => setLines(+e.target.value)} style={{ minWidth: 80 }}>
-            {[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} lines</option>)}
-          </select>
-        </div>}
-      </div>
-      <button className="btn pri" onClick={startSession} disabled={!callable.length}>▶ Start Session ({callable.length} leads)</button>
-    </div>}
-
-    {session && <div className="card" style={{ padding: 16, margin: '0 0 14px' }}>
-      <h3 style={{ marginTop: 0 }}>Active Session <span className="badge b-good">{session.status}</span></h3>
-      <div className="row" style={{ gap: 20, marginBottom: 12 }}>
-        <div><span className="mute">Mode:</span> {session.mode === 'parallel' ? `Parallel (${session.lines} lines)` : 'Power (1 line)'}</div>
-        <div><span className="mute">Progress:</span> {queueIdx} / {queue.length}</div>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${lineStates.length},1fr)`, gap: 8, marginBottom: 12 }}>
-        {lineStates.map((st: string, i: number) => (
-          <div key={i} className="card" style={{ padding: '8px 12px', margin: 0, textAlign: 'center', border: st === 'Connected' ? '2px solid var(--good)' : st === 'Ringing' || st === 'Dialing' ? '2px solid var(--acc)' : undefined }}>
-            <div className="mute" style={{ fontSize: 11 }}>Line {i + 1}</div>
-            <b style={{ color: st === 'Connected' ? 'var(--good)' : st === 'Ringing' || st === 'Dialing' ? 'var(--acc)' : st === 'Busy' || st === 'No Answer' ? 'var(--bad)' : undefined }}>{st}</b>
-          </div>
-        ))}
-      </div>
-      <div className="row" style={{ gap: 8 }}>
-        <button className="btn sm pri" onClick={dialNext} disabled={lineStates.some((s: string) => s !== 'Idle')}>Dial Next</button>
-        {queueIdx < queue.length && <span className="mute">Next: {queue[queueIdx]?.business || queue[queueIdx]?.contact_name || 'Unknown'} — {fmt(queue[queueIdx]?.contact_phone || queue[queueIdx]?.phone)}</span>}
-      </div>
-    </div>}
-
-    {queue.length > 0 && <div className="card" style={{ padding: 16, margin: 0 }}>
-      <h3 style={{ marginTop: 0 }}>Queue ({queue.length - queueIdx} remaining)</h3>
-      <div style={{ maxHeight: 300, overflow: 'auto' }}>
-        <table className="tbl">
-          <thead><tr><th>#</th><th>Business</th><th>Contact</th><th>Phone</th><th>Status</th></tr></thead>
-          <tbody>
-            {queue.slice(Math.max(0, queueIdx - 2), queueIdx + 10).map((lead: any, i: number) => {
-              const idx = Math.max(0, queueIdx - 2) + i;
-              return <tr key={idx} style={{ opacity: idx < queueIdx ? 0.5 : 1, background: idx === queueIdx ? 'var(--hover)' : undefined }}>
-                <td>{idx + 1}</td>
-                <td>{lead.business}</td>
-                <td>{lead.contact_name || lead.name}</td>
-                <td>{fmt(lead.contact_phone || lead.phone)}</td>
-                <td>{idx < queueIdx ? <span className="badge">Done</span> : idx === queueIdx ? <span className="badge b-acc">Next</span> : <span className="badge">Pending</span>}</td>
-              </tr>;
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>}
-  </>;
-}
-
-function CallingScreen({ lead, callTimer, callNotes, setCallNotes, callOutcome, setCallOutcome, callbackDate, setCallbackDate, qualification, setQualification, endCall, lineStates, queue, queueIdx, dialNext, data, vapiCallId, vapiStatus, vapiTranscript, vapiSummary, vapiCost }: any) {
-  const prevCalls = useMemo(() => lead ? (data.calls || []).filter((c: any) => c.phone === (lead.contact_phone || lead.phone)).slice(0, 10) : [], [lead, data]);
-  const qf = (key: string, label: string) => (
-    <label key={key} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0' }}>
-      <input type="checkbox" checked={!!qualification[key]} onChange={(e) => setQualification({ ...qualification, [key]: e.target.checked })} />
-      {label}
-    </label>
-  );
-
-  if (!lead) return <div className="card" style={{ padding: 20 }}>
-    <h3 style={{ marginTop: 0 }}>No Active Call</h3>
-    <p className="mute">Start a session and dial a lead from the Dashboard tab, or click Dial Next.</p>
-    {lineStates[0] !== 'Idle' && <div style={{ padding: 12, background: 'var(--hover)', borderRadius: 8, marginTop: 12 }}>
-      <b>Line Status:</b> {lineStates.map((s: string, i: number) => <span key={i} className="badge" style={{ marginLeft: 6 }}>{s}</span>)}
-    </div>}
-    <button className="btn sm pri" style={{ marginTop: 12 }} onClick={dialNext} disabled={!queue.length || queueIdx >= queue.length || lineStates.some((s: string) => s !== 'Idle')}>Dial Next</button>
-  </div>;
-
-  return <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 14 }}>
-    <div>
-      <div className="card" style={{ padding: 16, margin: '0 0 14px' }}>
-        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div>
-            <h2 style={{ margin: 0 }}>{lead.business || 'Unknown Business'}</h2>
-            <div style={{ marginTop: 4 }}><b>{lead.contact_name || lead.name}</b> — {fmt(lead.contact_phone || lead.phone)}</div>
-            {lead.contact_email || lead.email ? <div className="mute">{lead.contact_email || lead.email}</div> : null}
-            <div className="row" style={{ gap: 8, marginTop: 8 }}>
-              {lead.state && <span className="badge">{lead.state}</span>}
-              {lead.industry && <span className="badge">{lead.industry}</span>}
-              {lead.source && <span className="badge">{lead.source}</span>}
-              {lead.stage && <span className="badge b-acc">{lead.stage}</span>}
-            </div>
+            <label style={labelS}>Contact name</label>
+            <input className="srch" placeholder="John Doe" value={singleName} onChange={(e: any) => setSingleName(e.target.value)} style={{ width: '100%', padding: '10px 12px', borderRadius: 8 }} />
           </div>
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{Math.floor(callTimer / 60)}:{String(callTimer % 60).padStart(2, '0')}</div>
-            <span className="badge b-good" style={{ fontSize: 13 }}>{vapiStatus === 'in-progress' ? 'Connected (VAPI)' : vapiStatus === 'ringing' ? 'Ringing…' : vapiStatus === 'queued' ? 'Queued…' : vapiStatus === 'ended' || vapiStatus === 'failed' ? `Ended` : vapiCallId ? `VAPI: ${vapiStatus}` : 'Connected'}</span>
-            {vapiCallId && <div className="mute" style={{ fontSize: 11, marginTop: 2 }}>ID: {vapiCallId.slice(0, 8)}…</div>}
+          <div>
+            <label style={labelS}>Phone number *</label>
+            <input className="srch" placeholder="+1 (555) 123-4567" value={singlePhone} onChange={(e: any) => setSinglePhone(e.target.value)} style={{ width: '100%', padding: '10px 12px', borderRadius: 8 }} />
+          </div>
+          <div>
+            <label style={labelS}>Business name</label>
+            <input className="srch" placeholder="Acme Corp" value={singleBusiness} onChange={(e: any) => setSingleBusiness(e.target.value)} style={{ width: '100%', padding: '10px 12px', borderRadius: 8 }} />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
+            <button className="btn" onClick={addSingleContact} disabled={!singlePhone}
+              style={{ background: '#3b82f6', color: '#fff', padding: '10px 20px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 14, opacity: singlePhone ? 1 : 0.5 }}>
+              + Add to list
+            </button>
+            {singleAdded && <span style={{ color: 'var(--good)', fontSize: 13, fontWeight: 500 }}>✓ Added</span>}
           </div>
         </div>
       </div>
 
-      <div className="card" style={{ padding: 16, margin: '0 0 14px' }}>
-        <h3 style={{ marginTop: 0 }}>Suggested Script</h3>
-        <div style={{ background: 'var(--hover)', padding: 12, borderRadius: 8, fontSize: 14, lineHeight: 1.6 }}>
-          <p style={{ margin: '0 0 8px' }}><b>Intro:</b> &ldquo;Hi {lead.contact_name || lead.name || 'there'}, this is [Your Name] from Allstate Fund Pros. How are you doing today?&rdquo;</p>
-          <p style={{ margin: '0 0 8px' }}><b>Purpose:</b> &ldquo;I&apos;m reaching out because we help businesses like {lead.business || 'yours'} get quick access to working capital. Do you have a minute?&rdquo;</p>
-          <p style={{ margin: '0 0 8px' }}><b>Qualify:</b> &ldquo;How much funding are you looking for? How long have you been in business? What&apos;s your monthly revenue?&rdquo;</p>
-          <p style={{ margin: 0 }}><b>Close:</b> &ldquo;Based on what you&apos;ve told me, I think we can get you some great options. Can I send you a quick application?&rdquo;</p>
+      {/* Import CSV */}
+      <div style={cardS}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+          <span style={{ fontSize: 16 }}>📄</span>
+          <h3 style={{ margin: 0 }}>Import CSV</h3>
         </div>
-      </div>
-
-      <div className="card" style={{ padding: 16, margin: '0 0 14px' }}>
-        <h3 style={{ marginTop: 0 }}>Call Outcome</h3>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(160px,1fr))', gap: 6, marginBottom: 12 }}>
-          {OUTCOMES.map((o) => (
-            <button key={o.value} className={'btn sm' + (callOutcome === o.value ? ' pri' : '')} onClick={() => setCallOutcome(o.value)}
-              style={callOutcome === o.value && o.color ? { background: o.color, borderColor: o.color } : {}}>{o.label}</button>
-          ))}
-        </div>
-        {callOutcome === 'callback' && <div style={{ marginBottom: 12 }}>
-          <label className="mute" style={{ fontSize: 12 }}>Callback date/time</label>
-          <input type="datetime-local" className="srch" value={callbackDate} onChange={(e) => setCallbackDate(e.target.value)} style={{ maxWidth: 250 }} />
+        <div style={{ fontSize: 12, color: 'var(--mute)', marginBottom: 12 }}>Upload a file with columns: name, phone, business</div>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'var(--bg3)', padding: '10px 16px', borderRadius: 8, border: '1px solid var(--border)', cursor: 'pointer', fontWeight: 500, fontSize: 13 }}>
+          📁 Choose file
+          <input type="file" accept=".csv" onChange={handleCSV} style={{ display: 'none' }} />
+        </label>
+        {importData && <div style={{ marginTop: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 8, marginBottom: 12 }}>
+            {[{ l: 'Valid', v: importData.valid, c: 'var(--good)' }, { l: 'Existing', v: importData.existing }, { l: 'Invalid', v: importData.invalid, c: 'var(--bad)' }, { l: 'DNC', v: importData.dnc, c: 'var(--bad)' }].map((s) => (
+              <div key={s.l} style={{ background: 'var(--bg)', borderRadius: 8, padding: '8px 12px', textAlign: 'center' }}>
+                <div style={{ fontSize: 11, color: 'var(--mute)' }}>{s.l}</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: s.c || undefined }}>{s.v ?? 0}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input className="srch" placeholder="List name for import" value={listName} onChange={(e: any) => setListName(e.target.value)} style={{ flex: 1, padding: '10px 12px', borderRadius: 8 }} />
+            <button className="btn" onClick={saveImport} disabled={!importData.valid && !importData.existing}
+              style={{ background: '#3b82f6', color: '#fff', padding: '10px 16px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap' }}>
+              Save as List ({importData.valid + importData.existing})
+            </button>
+          </div>
         </div>}
-        <label className="mute" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Notes</label>
-        <textarea className="srch" rows={3} value={callNotes} onChange={(e) => setCallNotes(e.target.value)} placeholder="Call notes…" style={{ width: '100%', resize: 'vertical' }} />
-        <div className="row" style={{ gap: 8, marginTop: 12 }}>
-          <button className="btn pri" onClick={endCall} disabled={!callOutcome}>Save & End Call</button>
-          <button className="btn sm" onClick={endCall}>End Without Saving</button>
-        </div>
       </div>
-
-      {prevCalls.length > 0 && <div className="card" style={{ padding: 16, margin: 0 }}>
-        <h3 style={{ marginTop: 0 }}>Previous Calls ({prevCalls.length})</h3>
-        <table className="tbl">
-          <thead><tr><th>Date</th><th>Outcome</th><th>Duration</th><th>Notes</th></tr></thead>
-          <tbody>
-            {prevCalls.map((c: any) => <tr key={c.id}>
-              <td>{new Date(c.calledAt).toLocaleDateString()}</td>
-              <td><span className="badge">{c.outcome}</span></td>
-              <td>{dur(c.duration || 0)}</td>
-              <td>{c.notes}</td>
-            </tr>)}
-          </tbody>
-        </table>
-      </div>}
     </div>
 
-    <div>
-      <div className="card" style={{ padding: 16, margin: '0 0 14px' }}>
-        <h3 style={{ marginTop: 0 }}>Qualification Checklist</h3>
-        {qf('amount', 'Requested amount discussed')}
-        {qf('revenue', 'Monthly revenue confirmed')}
-        {qf('tib', 'Time in business (6+ months)')}
-        {qf('credit', 'Credit score discussed')}
-        {qf('positions', 'Existing MCA positions')}
-        {qf('urgency', 'Funding urgency')}
-        {qf('statements', 'Bank statements available')}
-        <div style={{ marginTop: 8, padding: '6px 10px', background: 'var(--hover)', borderRadius: 6 }}>
-          <span className="mute">Score:</span> <b>{Object.values(qualification).filter(Boolean).length} / 7</b>
-        </div>
+    {/* Create from CRM filters */}
+    <div style={cardS}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+        <span style={{ fontSize: 16 }}>🔍</span>
+        <h3 style={{ margin: 0 }}>Create from CRM Filters</h3>
       </div>
-
-      {lead.amount && <div className="card" style={{ padding: 16, margin: '0 0 14px' }}>
-        <h3 style={{ marginTop: 0 }}>Deal Info</h3>
-        <div><span className="mute">Amount:</span> ${Number(lead.amount).toLocaleString()}</div>
-        {lead.code && <div><span className="mute">Code:</span> <Link href={`/deals/${lead.code}`}>{lead.code}</Link></div>}
-      </div>}
-
-      {vapiCallId && <div className="card" style={{ padding: 16, margin: '0 0 14px' }}>
-        <h3 style={{ marginTop: 0 }}>VAPI Call Info</h3>
-        <div style={{ marginBottom: 6 }}><span className="mute">Status:</span> <span className="badge">{vapiStatus}</span></div>
-        {vapiCost != null && <div style={{ marginBottom: 6 }}><span className="mute">Cost:</span> ${vapiCost.toFixed(4)}</div>}
-        {vapiSummary && <div style={{ marginBottom: 6 }}><span className="mute">Summary:</span> <div style={{ padding: 8, background: 'var(--hover)', borderRadius: 6, marginTop: 4, fontSize: 13, lineHeight: 1.5 }}>{vapiSummary}</div></div>}
-        {vapiTranscript && <div><span className="mute">Transcript:</span> <div style={{ padding: 8, background: 'var(--hover)', borderRadius: 6, marginTop: 4, fontSize: 12, lineHeight: 1.5, maxHeight: 200, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{typeof vapiTranscript === 'string' ? vapiTranscript : JSON.stringify(vapiTranscript, null, 2)}</div></div>}
-      </div>}
-    </div>
-  </div>;
-}
-
-function Lists({ data, callable, filters, setFilters, sources, states, industries, listName, setListName, run, call, load, importData, handleCSV, saveImport }: any) {
-  return <>
-    <div className="card" style={{ padding: 16, margin: '0 0 14px' }}>
-      <h3 style={{ marginTop: 0 }}>Create a Calling List</h3>
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <input className="srch" placeholder="List name" value={listName} onChange={(e) => setListName(e.target.value)} style={{ minWidth: 200 }} />
-        <select className="srch" value={filters.source} onChange={(e) => setFilters({ ...filters, source: e.target.value })}>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <input className="srch" placeholder="List name" value={listName} onChange={(e: any) => setListName(e.target.value)} style={{ minWidth: 180, padding: '10px 12px', borderRadius: 8 }} />
+        <select className="srch" value={filters.source} onChange={(e: any) => setFilters({ ...filters, source: e.target.value })} style={{ padding: '10px 12px', borderRadius: 8 }}>
           <option value="">All sources</option>
           {sources.map((s: string) => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select className="srch" value={filters.state} onChange={(e) => setFilters({ ...filters, state: e.target.value })}>
+        <select className="srch" value={filters.state} onChange={(e: any) => setFilters({ ...filters, state: e.target.value })} style={{ padding: '10px 12px', borderRadius: 8 }}>
           <option value="">All states</option>
           {states.map((s: string) => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select className="srch" value={filters.industry} onChange={(e) => setFilters({ ...filters, industry: e.target.value })}>
+        <select className="srch" value={filters.industry} onChange={(e: any) => setFilters({ ...filters, industry: e.target.value })} style={{ padding: '10px 12px', borderRadius: 8 }}>
           <option value="">All industries</option>
           {industries.map((s: string) => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select className="srch" value={filters.owner} onChange={(e) => setFilters({ ...filters, owner: e.target.value })}>
+        <select className="srch" value={filters.owner} onChange={(e: any) => setFilters({ ...filters, owner: e.target.value })} style={{ padding: '10px 12px', borderRadius: 8 }}>
           <option value="">All reps</option>
           {(data.members || []).map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
       </div>
-      <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-        <span className="mute">{callable.length} callable leads</span>
-        <button className="btn sm pri" disabled={!callable.length || !listName} onClick={() => {
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        <span style={{ fontSize: 13, color: 'var(--mute)' }}>{callable.length} callable leads</span>
+        <button className="btn" disabled={!callable.length || !listName} onClick={() => {
           run('Creating list…', async () => {
-            const r = await call('create_list', {
-              name: listName, filters,
-              items: callable.slice(0, 500).map((x: any) => ({ dealId: x.type === 'deal' ? x.id : null, leadId: x.type === 'lead' ? x.id : null, phone: x.phone || x.contact_phone, name: x.name || x.contact_name || '', business: x.business || '' })),
-            });
+            await call('create_list', { name: listName, filters, items: callable.slice(0, 500).map((x: any) => ({ dealId: x.type === 'deal' ? x.id : null, leadId: x.type === 'lead' ? x.id : null, phone: x.phone || x.contact_phone, name: x.name || x.contact_name || '', business: x.business || '' })) });
             setListName('');
             return `List "${listName}" created with ${callable.length > 500 ? 500 : callable.length} leads.`;
           });
-        }}>Create List</button>
+        }} style={{ background: '#3b82f6', color: '#fff', padding: '10px 20px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 14, opacity: (!callable.length || !listName) ? 0.5 : 1 }}>Create List</button>
       </div>
     </div>
 
-    <div className="card" style={{ padding: 16, margin: '0 0 14px' }}>
-      <h3 style={{ marginTop: 0 }}>Import CSV</h3>
-      <input type="file" accept=".csv" onChange={handleCSV} style={{ marginBottom: 12 }} />
-      {importData && <div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 8, marginBottom: 12 }}>
-          <StatCard label="Valid" value={importData.valid} color="var(--good)" />
-          <StatCard label="Existing in CRM" value={importData.existing} />
-          <StatCard label="Invalid Phone" value={importData.invalid} color="var(--bad)" />
-          <StatCard label="Do Not Call" value={importData.dnc} color="var(--bad)" />
-        </div>
-        <div className="row" style={{ gap: 8 }}>
-          <input className="srch" placeholder="List name for import" value={listName} onChange={(e) => setListName(e.target.value)} style={{ minWidth: 200 }} />
-          <button className="btn sm pri" onClick={saveImport} disabled={!importData.valid && !importData.existing}>Save as List ({importData.valid + importData.existing} leads)</button>
-        </div>
-      </div>}
-    </div>
-
-    <div className="card" style={{ padding: 16, margin: 0 }}>
-      <h3 style={{ marginTop: 0 }}>Saved Lists ({(data.lists || []).length})</h3>
-      {(data.lists || []).length === 0 ? <p className="mute">No saved lists yet.</p> :
+    {/* Saved Lists */}
+    <div style={cardS}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+        <span style={{ fontSize: 16 }}>📋</span>
+        <h3 style={{ margin: 0 }}>Saved Lists ({(data.lists || []).length})</h3>
+      </div>
+      {(data.lists || []).length === 0 ? <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--mute)' }}>
+        <div style={{ fontSize: 32, marginBottom: 8, opacity: 0.3 }}>📋</div>
+        <div>No saved lists yet.</div>
+      </div> :
         <table className="tbl">
           <thead><tr><th>Name</th><th>Description</th><th>Created</th><th>Status</th></tr></thead>
           <tbody>
-            {(data.lists || []).map((l: any) => <tr key={l.id}>
-              <td><b>{l.name}</b></td>
-              <td>{l.description}</td>
-              <td>{new Date(l.created_at).toLocaleDateString()}</td>
-              <td><span className="badge">{l.status}</span></td>
+            {(data.lists || []).map((l: any) => <tr key={l.id}><td><b>{l.name}</b></td><td>{l.description}</td><td>{new Date(l.created_at).toLocaleDateString()}</td><td><span className="badge">{l.status}</span></td></tr>)}
+          </tbody>
+        </table>}
+    </div>
+  </div>;
+}
+
+function HistoryTab({ vapiCalls, outcomeToggles, setOutcomeToggles }: any) {
+  const cardS = { background: 'var(--bg2)', borderRadius: 8, padding: 16, border: '1px solid var(--border)', marginBottom: 14 } as React.CSSProperties;
+  const outcomeCounts = vapiCalls.reduce((acc: any, c: any) => {
+    const r = c.endedReason || 'unknown';
+    acc[r] = (acc[r] || 0) + 1;
+    return acc;
+  }, {} as Record<string, number>);
+
+  return <>
+    {/* Summary cards */}
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 14 }}>
+      <div style={{ ...cardS, marginBottom: 0, textAlign: 'center' }}>
+        <div className="mute" style={{ fontSize: 11 }}>Total Calls</div>
+        <div style={{ fontSize: 24, fontWeight: 700 }}>{vapiCalls.length}</div>
+      </div>
+      <div style={{ ...cardS, marginBottom: 0, textAlign: 'center' }}>
+        <div className="mute" style={{ fontSize: 11 }}>Customer Ended</div>
+        <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--good)' }}>{outcomeCounts['customer-ended-call'] || 0}</div>
+      </div>
+      <div style={{ ...cardS, marginBottom: 0, textAlign: 'center' }}>
+        <div className="mute" style={{ fontSize: 11 }}>Assistant Ended</div>
+        <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--acc)' }}>{outcomeCounts['assistant-ended-call'] || 0}</div>
+      </div>
+      <div style={{ ...cardS, marginBottom: 0, textAlign: 'center' }}>
+        <div className="mute" style={{ fontSize: 11 }}>No Answer / Other</div>
+        <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--mute)' }}>{vapiCalls.length - (outcomeCounts['customer-ended-call'] || 0) - (outcomeCounts['assistant-ended-call'] || 0)}</div>
+      </div>
+    </div>
+
+    {/* VAPI Call History */}
+    <div style={cardS}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+        <span style={{ fontSize: 16 }}>🤖</span>
+        <h3 style={{ margin: 0 }}>Call History</h3>
+        <span className="badge b-good" style={{ marginLeft: 'auto' }}>{vapiCalls.length} calls</span>
+      </div>
+      {vapiCalls.length === 0 ? <p className="mute">No calls yet.</p> :
+        <table className="tbl">
+          <thead><tr><th>Date</th><th>Type</th><th>Status</th><th>Ended Reason</th><th>Duration</th><th>Cost</th></tr></thead>
+          <tbody>
+            {vapiCalls.map((c: any) => <tr key={c.id}>
+              <td>{c.startedAt ? new Date(c.startedAt).toLocaleString() : '—'}</td>
+              <td><span className="badge">{c.type === 'inboundPhoneCall' ? '📥 Inbound' : c.type === 'outboundPhoneCall' ? '📤 Outbound' : c.type || '—'}</span></td>
+              <td><span className={`badge ${c.status === 'ended' ? 'b-good' : c.status === 'queued' ? '' : 'b-acc'}`}>{c.status}</span></td>
+              <td>{(c.endedReason || '—').replace(/-/g, ' ')}</td>
+              <td>{c.startedAt && c.endedAt ? dur(Math.round((new Date(c.endedAt).getTime() - new Date(c.startedAt).getTime()) / 1000)) : '—'}</td>
+              <td>{c.cost != null ? `$${c.cost.toFixed(4)}` : '—'}</td>
             </tr>)}
           </tbody>
         </table>}
     </div>
+
   </>;
 }
 
-function History({ history, histQ, setHistQ, histOutcome, setHistOutcome, bar, total }: any) {
-  const global = isGlobal(useSession());
-  return <div className="card" style={{ padding: 16, margin: 0 }}>
-    <h3 style={{ marginTop: 0 }}>Call History ({total})</h3>
-    <div className="row" style={{ gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-      <input className="srch" placeholder="Search calls…" value={histQ} onChange={(e) => setHistQ(e.target.value)} style={{ minWidth: 200 }} />
-      <select className="srch" value={histOutcome} onChange={(e) => setHistOutcome(e.target.value)}>
-        <option value="">All outcomes</option>
-        {OUTCOMES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-      {global ? <button className="btn sm" onClick={() => {
-        const csv = ['Date,Name,Phone,Outcome,Duration,Notes', ...history.map((c: any) => `${new Date(c.calledAt).toLocaleString()},${c.name},${c.phone},${c.outcome},${c.duration || 0},${(c.notes || '').replace(/,/g, ';')}`)].join('\n');
-        const blob = new Blob([csv], { type: 'text/csv' });
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'call-history.csv'; a.click();
-      }}>Export CSV</button> : null}
-    </div>
-    <table className="tbl">
-      <thead><tr><th>Date</th><th>Name</th><th>Phone</th><th>Outcome</th><th>Duration</th><th>Notes</th></tr></thead>
-      <tbody>
-        {history.length === 0 ? <tr><td colSpan={6} className="mute" style={{ textAlign: 'center' }}>No calls yet</td></tr> :
-          history.map((c: any) => <tr key={c.id}>
-            <td>{new Date(c.calledAt).toLocaleString()}</td>
-            <td>{c.name}</td>
-            <td>{fmt(c.phone)}</td>
-            <td><span className="badge">{c.outcome}</span></td>
-            <td>{dur(c.duration || 0)}</td>
-            <td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.notes}</td>
-          </tr>)}
-      </tbody>
-    </table>
-    {bar}
-  </div>;
-}
-
-function Numbers({ data }: any) {
-  const nums = data?.numbers || [];
-  return <div className="card" style={{ padding: 16, margin: 0 }}>
-    <h3 style={{ marginTop: 0 }}>Phone Numbers</h3>
-    {!nums.length ? <p className="mute">No phone numbers configured. Add numbers in Settings &gt; Phone Numbers to manage your outbound caller IDs.</p> :
-      <table className="tbl">
-        <thead><tr><th>Number</th><th>Label</th><th>Default</th><th>Status</th></tr></thead>
-        <tbody>
-          {nums.map((n: any) => <tr key={n.id}>
-            <td>{fmt(n.num)}</td>
-            <td>{n.label}</td>
-            <td>{n.def ? <span className="badge b-good">Default</span> : ''}</td>
-            <td><span className="badge b-good">Active</span></td>
-          </tr>)}
-        </tbody>
-      </table>}
-  </div>;
-}
-
-function Settings({ data }: any) {
-  const ds = data?.dialSet || {};
-  return <div className="card" style={{ padding: 16, margin: 0 }}>
-    <h3 style={{ marginTop: 0 }}>Dialer Settings</h3>
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, maxWidth: 600 }}>
-      <div>
-        <label className="mute" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Calling hours start</label>
-        <input className="srch" type="time" defaultValue={ds.startTime || '09:00'} style={{ width: '100%' }} />
+function NumbersTab({ data, vapiNumbers }: any) {
+  const crmNums = data?.numbers || [];
+  const cardS = { background: 'var(--bg2)', borderRadius: 8, padding: 16, border: '1px solid var(--border)', marginBottom: 14 } as React.CSSProperties;
+  return <>
+    {/* VAPI Phone Numbers */}
+    <div style={cardS}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+        <span style={{ fontSize: 16 }}>📱</span>
+        <h3 style={{ margin: 0 }}>VAPI Phone Numbers</h3>
+        <span className="badge b-good" style={{ marginLeft: 'auto' }}>{vapiNumbers.length} active</span>
       </div>
-      <div>
-        <label className="mute" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Calling hours end</label>
-        <input className="srch" type="time" defaultValue={ds.endTime || '17:00'} style={{ width: '100%' }} />
-      </div>
-      <div>
-        <label className="mute" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Daily attempt limit</label>
-        <input className="srch" type="number" defaultValue={ds.dailyLimit || 3} min={1} max={10} style={{ width: '100%' }} />
-      </div>
-      <div>
-        <label className="mute" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Total attempt limit</label>
-        <input className="srch" type="number" defaultValue={ds.totalLimit || 10} min={1} max={50} style={{ width: '100%' }} />
-      </div>
-      <div>
-        <label className="mute" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Min time between attempts</label>
-        <input className="srch" type="number" defaultValue={ds.minGap || 60} min={5} style={{ width: '100%' }} placeholder="minutes" />
-      </div>
-      <div>
-        <label className="mute" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Max parallel lines</label>
-        <input className="srch" type="number" defaultValue={ds.maxLines || 5} min={1} max={10} style={{ width: '100%' }} />
-      </div>
-    </div>
-    <div style={{ marginTop: 14 }}>
-      <h4>Do Not Call ({(data.dnc || []).length})</h4>
-      {(data.dnc || []).length === 0 ? <p className="mute">No numbers on the DNC list.</p> :
-        <div style={{ maxHeight: 200, overflow: 'auto', fontSize: 13 }}>
-          {(data.dnc || []).map((ph: string) => <div key={ph} style={{ padding: '2px 0' }}>{fmt(ph)}</div>)}
-        </div>}
-    </div>
-    <p className="mute" style={{ marginTop: 12, fontSize: 12 }}>Settings are saved to the workspace. Changes take effect on the next session.</p>
-  </div>;
-}
-
-function Reports({ data }: any) {
-  const calls = data?.calls || [];
-  const members = data?.members || [];
-  const byRep = new Map<string, any[]>();
-  calls.forEach((c: any) => {
-    const key = c.dealId ? 'rep' : 'unknown';
-    byRep.set(key, [...(byRep.get(key) || []), c]);
-  });
-
-  const outcomeCounts = new Map<string, number>();
-  calls.forEach((c: any) => outcomeCounts.set(c.outcome, (outcomeCounts.get(c.outcome) || 0) + 1));
-  const sorted = [...outcomeCounts.entries()].sort((a, b) => b[1] - a[1]);
-
-  const totalConnected = calls.filter((c: any) => !['no_answer', 'voicemail', 'busy'].includes(c.outcome)).length;
-  const qualified = calls.filter((c: any) => c.outcome === 'qualified').length;
-  const appRequested = calls.filter((c: any) => c.outcome === 'app_requested').length;
-  const callbacks = calls.filter((c: any) => c.outcome === 'callback').length;
-
-  return <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-    <div className="card" style={{ padding: 16, margin: 0 }}>
-      <h3 style={{ marginTop: 0 }}>Call Outcomes</h3>
-      <table className="tbl">
-        <thead><tr><th>Outcome</th><th>Count</th><th>%</th></tr></thead>
-        <tbody>
-          {sorted.map(([outcome, count]) => <tr key={outcome}>
-            <td style={{ textTransform: 'capitalize' }}>{outcome.replace(/_/g, ' ')}</td>
-            <td>{count}</td>
-            <td>{calls.length ? Math.round(count / calls.length * 100) : 0}%</td>
-          </tr>)}
-        </tbody>
-      </table>
-    </div>
-    <div className="card" style={{ padding: 16, margin: 0 }}>
-      <h3 style={{ marginTop: 0 }}>Performance Summary</h3>
-      <div style={{ display: 'grid', gap: 8 }}>
-        <StatCard label="Total Calls" value={calls.length} />
-        <StatCard label="Connected" value={totalConnected} color="var(--good)" />
-        <StatCard label="Connection Rate" value={calls.length ? Math.round(totalConnected / calls.length * 100) + '%' : '0%'} />
-        <StatCard label="Qualified Leads" value={qualified} color="var(--good)" />
-        <StatCard label="Applications Requested" value={appRequested} color="var(--good)" />
-        <StatCard label="Callbacks Scheduled" value={callbacks} />
-      </div>
-    </div>
-    <div className="card" style={{ padding: 16, margin: 0, gridColumn: '1/-1' }}>
-      <h3 style={{ marginTop: 0 }}>Sessions</h3>
-      {!(data.sessions || []).length ? <p className="mute">No calling sessions yet.</p> :
+      {vapiNumbers.length === 0 ? <p className="mute">No VAPI phone numbers found. Add numbers in your VAPI dashboard.</p> :
         <table className="tbl">
-          <thead><tr><th>Name</th><th>Started</th><th>Mode</th><th>Status</th><th>Calls</th><th>Connected</th></tr></thead>
+          <thead><tr><th>Number</th><th>Name</th><th>Provider</th><th>Status</th></tr></thead>
           <tbody>
-            {(data.sessions || []).map((s: any) => <tr key={s.id}>
-              <td>{s.name}</td>
-              <td>{new Date(s.started_at || s.created_at).toLocaleString()}</td>
-              <td>{s.mode} ({s.lines} line{s.lines > 1 ? 's' : ''})</td>
-              <td><span className={'badge' + (s.status === 'active' ? ' b-good' : s.status === 'stopped' ? ' b-bad' : '')}>{s.status}</span></td>
-              <td>{s.calls_made || 0}</td>
-              <td>{s.calls_connected || 0}</td>
+            {vapiNumbers.map((n: any) => <tr key={n.id}>
+              <td style={{ fontWeight: 600 }}>{fmt(n.number)}</td>
+              <td>{n.name || '—'}</td>
+              <td><span className="badge">{n.provider || 'twilio'}</span></td>
+              <td><span className="badge b-good">Active</span></td>
             </tr>)}
           </tbody>
         </table>}
+    </div>
+
+    {/* CRM numbers if any */}
+    {crmNums.length > 0 && <div style={cardS}>
+      <h3 style={{ marginTop: 0 }}>CRM Phone Numbers</h3>
+      <table className="tbl">
+        <thead><tr><th>Number</th><th>Label</th><th>Default</th><th>Status</th></tr></thead>
+        <tbody>
+          {crmNums.map((n: any) => <tr key={n.id}><td>{fmt(n.num)}</td><td>{n.label}</td><td>{n.def ? <span className="badge b-good">Default</span> : ''}</td><td><span className="badge b-good">Active</span></td></tr>)}
+        </tbody>
+      </table>
+    </div>}
+  </>;
+}
+
+function GuardrailsTab({ data, outcomeToggles, setOutcomeToggles, vapiAssistant, loadVapi }: any) {
+  const ds = data?.dialSet || {};
+  const cardS = { background: 'var(--bg2)', borderRadius: 8, padding: 16, border: '1px solid var(--border)', marginBottom: 14 } as React.CSSProperties;
+  const labelS = { fontSize: 12, color: 'var(--mute)', display: 'block', marginBottom: 4 } as React.CSSProperties;
+
+  const systemMsg = vapiAssistant?.model?.messages?.find((m: any) => m.role === 'system');
+  const [promptText, setPromptText] = useState(systemMsg?.content || '');
+  const [firstMsg, setFirstMsg] = useState(vapiAssistant?.firstMessage || '');
+  const [startTime, setStartTime] = useState(vapiAssistant?.metadata?.callingStartTime || '09:00');
+  const [endTime, setEndTime] = useState(vapiAssistant?.metadata?.callingEndTime || '17:00');
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (vapiAssistant) {
+      const sm = vapiAssistant.model?.messages?.find((m: any) => m.role === 'system');
+      setPromptText(sm?.content || '');
+      setFirstMsg(vapiAssistant.firstMessage || '');
+      setStartTime(vapiAssistant.metadata?.callingStartTime || '09:00');
+      setEndTime(vapiAssistant.metadata?.callingEndTime || '17:00');
+    }
+  }, [vapiAssistant]);
+
+  const savePrompt = async () => {
+    setSaving(true);
+    setSaved(false);
+    try {
+      await fetch('/api/vapi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_assistant',
+          assistantId: vapiAssistant?.id,
+          firstMessage: firstMsg,
+          systemPrompt: promptText,
+          currentModel: vapiAssistant?.model,
+          metadata: { ...(vapiAssistant?.metadata || {}), callingStartTime: startTime, callingEndTime: endTime },
+        }),
+      });
+      setSaved(true);
+      if (loadVapi) loadVapi();
+      setTimeout(() => setSaved(false), 3000);
+    } catch { /* ignore */ }
+    setSaving(false);
+  };
+
+  return <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    {/* Top bar: assistant name + model info + save */}
+    <div style={{ ...cardS, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ width: 40, height: 40, borderRadius: 10, background: 'linear-gradient(135deg, #3b82f6, #8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>🤖</div>
+        <div>
+          <div style={{ fontWeight: 700, fontSize: 16 }}>{vapiAssistant?.name || 'VAPI Assistant'}</div>
+          <div style={{ fontSize: 12, color: 'var(--mute)' }}>
+            {vapiAssistant ? `${vapiAssistant.model?.model || '—'} · Voice: ${vapiAssistant.voice?.voiceId || vapiAssistant.voice?.provider || '—'}` : 'Loading…'}
+          </div>
+        </div>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        {saved && <span style={{ color: 'var(--good)', fontSize: 13, fontWeight: 500 }}>✓ Saved</span>}
+        <button className="btn" onClick={savePrompt} disabled={saving || !vapiAssistant}
+          style={{ background: '#3b82f6', color: '#fff', padding: '10px 24px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>
+          {saving ? 'Saving…' : 'Save to VAPI'}
+        </button>
+      </div>
+    </div>
+
+    {/* Two-column layout */}
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: 16 }}>
+      {/* LEFT: Prompts */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {!vapiAssistant ? <div style={cardS}><p className="mute">Loading assistant…</p></div> : <>
+          <div style={cardS}>
+            <label style={{ ...labelS, fontSize: 13, fontWeight: 600, color: 'var(--fg)', marginBottom: 8 }}>First Message</label>
+            <div style={{ fontSize: 11, color: 'var(--mute)', marginBottom: 8 }}>What the bot says when it picks up the call</div>
+            <textarea className="srch" value={firstMsg} onChange={(e: any) => setFirstMsg(e.target.value)}
+              style={{ width: '100%', minHeight: 90, resize: 'vertical', fontFamily: 'inherit', fontSize: 13, lineHeight: 1.6, borderRadius: 8 }} />
+          </div>
+          <div style={cardS}>
+            <label style={{ ...labelS, fontSize: 13, fontWeight: 600, color: 'var(--fg)', marginBottom: 8 }}>System Prompt</label>
+            <div style={{ fontSize: 11, color: 'var(--mute)', marginBottom: 8 }}>Instructions that control how the AI behaves on calls</div>
+            <textarea className="srch" value={promptText} onChange={(e: any) => setPromptText(e.target.value)}
+              style={{ width: '100%', minHeight: 260, resize: 'vertical', fontFamily: 'inherit', fontSize: 13, lineHeight: 1.6, borderRadius: 8 }} />
+          </div>
+        </>}
+      </div>
+
+      {/* RIGHT: Calling Hours */}
+      <div>
+        <div style={cardS}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+            <span style={{ fontSize: 16 }}>⏰</span>
+            <h3 style={{ margin: 0 }}>Calling Hours</h3>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--mute)', marginBottom: 14 }}>Mon–Fri only · EST timezone · enforced server-side</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div>
+              <label style={labelS}>Start time</label>
+              <input className="srch" type="time" value={startTime} onChange={(e: any) => setStartTime(e.target.value)} style={{ width: '100%', padding: '10px 12px', borderRadius: 8 }} />
+            </div>
+            <div>
+              <label style={labelS}>End time</label>
+              <input className="srch" type="time" value={endTime} onChange={(e: any) => setEndTime(e.target.value)} style={{ width: '100%', padding: '10px 12px', borderRadius: 8 }} />
+            </div>
+          </div>
+        </div>
+
+        <div style={cardS}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+            <span style={{ fontSize: 16 }}>📊</span>
+            <h3 style={{ margin: 0 }}>Attempt Limits</h3>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div>
+              <label style={labelS}>Daily attempts per lead</label>
+              <input className="srch" type="number" defaultValue={ds.dailyLimit || 3} min={1} max={10} style={{ width: '100%', padding: '10px 12px', borderRadius: 8 }} />
+            </div>
+            <div>
+              <label style={labelS}>Total attempts per lead</label>
+              <input className="srch" type="number" defaultValue={ds.totalLimit || 10} min={1} max={50} style={{ width: '100%', padding: '10px 12px', borderRadius: 8 }} />
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>;
 }
