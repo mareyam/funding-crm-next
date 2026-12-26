@@ -989,7 +989,7 @@ function GuardrailsTab({ data, outcomeToggles, setOutcomeToggles, vapiAssistant,
             <span style={{ fontSize: 16 }}>⏰</span>
             <h3 style={{ margin: 0 }}>Calling Hours</h3>
           </div>
-          <div style={{ fontSize: 12, color: 'var(--mute)', marginBottom: 14 }}>Mon–Fri only · EST timezone · enforced server-side</div>
+          <div style={{ fontSize: 12, color: 'var(--mute)', marginBottom: 14 }}>Mon–Fri only · EST timezone · enforced server-side · 1 call/day · 3 days max</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div>
               <label style={labelS}>Start time</label>
@@ -1002,22 +1002,6 @@ function GuardrailsTab({ data, outcomeToggles, setOutcomeToggles, vapiAssistant,
           </div>
         </div>
 
-        <div style={cardS}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-            <span style={{ fontSize: 16 }}>📊</span>
-            <h3 style={{ margin: 0 }}>Attempt Limits</h3>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div>
-              <label style={labelS}>Daily attempts per lead</label>
-              <input className="srch" type="number" defaultValue={ds.dailyLimit || 3} min={1} max={10} style={{ width: '100%', padding: '10px 12px', borderRadius: 8 }} />
-            </div>
-            <div>
-              <label style={labelS}>Total attempts per lead</label>
-              <input className="srch" type="number" defaultValue={ds.totalLimit || 10} min={1} max={50} style={{ width: '100%', padding: '10px 12px', borderRadius: 8 }} />
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   </div>;
