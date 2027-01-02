@@ -30,3 +30,5 @@ export function followTimeline<T>(first: Promise<T>, again: () => Promise<T>, ad
 // A fixed React key per entry: a new entry gets its database id later, and a key that changes would close an open edit box.
 const keys = new WeakMap<object, number>(); let lastKey = 0;
 export const entryKey = (a: object) => { let k = keys.get(a); if (!k) keys.set(a, (k = ++lastKey)); return k; };
+/** The same entry, read again by the old system: it keeps its key, so what is open on it stays open. */
+export const sameEntry = (now: object, was: object) => { keys.set(now, entryKey(was)); };

@@ -59,6 +59,7 @@ h1{font-size:26px;font-weight:700;text-wrap:balance}h2{font-size:16px;font-weigh
 .btn.sm{height:30px;padding:0 10px;font-size:13px;border-radius:8px}
 .btn.ghost{background:transparent;border-color:transparent}.btn.ghost:hover{background:var(--soft)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+.check:disabled,.stage button:disabled,select[data-act]:disabled{opacity:.5;cursor:not-allowed}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
 .card>.hd{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}

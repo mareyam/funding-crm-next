@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Notes on a deal. Type "@" to tag a teammate: they get a notification (bell, top right) that links here.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useWaiting } from '@/lib/crm/store';
 
 const ago = (t: string) => {
   const s = (Date.now() - Date.parse(t)) / 1000;
@@ -18,7 +19,7 @@ export function DealNotes({ deal }: { deal: string }) {
   const [pick, setPick] = useState<{ q: string; at: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null), wait = useWaiting();
 
   const load = useCallback(async () => {
     let code = deal;
@@ -46,7 +47,7 @@ export function DealNotes({ deal }: { deal: string }) {
   const matches = pick ? members.filter((m) => m.name.toLowerCase().includes(pick.q.trim())).slice(0, 6) : [];
 
   const save = async () => {
-    if (!text.trim()) return;
+    if (wait || !text.trim()) return;
     setBusy(true); setMsg('');
     try {
       const r = await fetch('/api/deals/notes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deal: await savedCode(deal), body: text, mentions: tags }) });
@@ -82,7 +83,7 @@ export function DealNotes({ deal }: { deal: string }) {
         ) : null}
       </div>
       <div className="row" style={{ gap: 8, marginTop: 6, alignItems: 'center' }}>
-        <button className="btn sm pri" disabled={busy || !text.trim()} onClick={save}>{busy ? 'Saving…' : 'Add note'}</button>
+        <button className="btn sm pri" disabled={wait || busy || !text.trim()} onClick={save}>{busy ? 'Saving…' : 'Add note'}</button>
         {msg ? <span className="t2">{msg}</span> : null}
       </div>
       <div className="list" style={{ marginTop: 10 }}>

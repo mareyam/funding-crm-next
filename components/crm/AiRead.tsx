@@ -1,6 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useSyncExternalStore } from 'react';
+import { useWaiting } from '@/lib/crm/store';
 
 // Claude reading a deal's stored files. One shared status per deal (so the upload page, the deal page and the
 // engine never start two reads), a banner while it runs, and after it finishes the page reloads and shows
@@ -37,7 +38,7 @@ const unread = (d: any) => Object.values(d.blobs || {}).filter((b: any) => !b.ai
 
 /** On the deal page: starts the read by itself when a stored file has not been read, and shows the status. */
 export function AiReadBanner({ d, h }: { d: any; h: any }) {
-  const st = useAiRead(d.id), n = unread(d);
+  const st = useAiRead(d.id), n = unread(d), wait = useWaiting();
   const doneRaw = typeof window !== 'undefined' ? sessionStorage.getItem(DONE_KEY(d.id)) : null;
   const done = doneRaw ? JSON.parse(doneRaw) : null;
   const fresh = done && Date.now() - done.at < 10 * 60_000;
@@ -46,7 +47,7 @@ export function AiReadBanner({ d, h }: { d: any; h: any }) {
       <div className="t2">Claude is reading {n || 'the'} file{n === 1 ? '' : 's'}: Overview numbers, underwriting verdict, document check and lender match. This takes about 20–60 seconds; the page refreshes when it is done.</div></div></div>);
   if (st?.state === 'error') return (
     <div className="alert bad" style={{ marginBottom: 12 }}><div><b>AI could not read the files:</b> {st.msg}
-      <div style={{ marginTop: 6 }}><button className="btn sm pri" onClick={() => startAiRead(d.id, !!d.ai?.at)}>Try again</button></div></div></div>);
+      <div style={{ marginTop: 6 }}><button className="btn sm pri" disabled={wait} onClick={() => startAiRead(d.id, !!d.ai?.at)}>Try again</button></div></div></div>);
   if (!fresh) return null;
   const f = d.fin || {}, uw = d.ai?.uw, dc = d.docCheck;
   const items: [string, string][] = [
@@ -78,8 +79,8 @@ export function AiFileLabel({ d, k }: { d: any; k: string }) {
 
 /** The only way to start the AI on a deal's files. */
 export function AiProcessButton({ d }: { d: any }) {
-  const st = useAiRead(d.id), files = Object.keys(d.blobs || {}).length;
+  const st = useAiRead(d.id), files = Object.keys(d.blobs || {}).length, wait = useWaiting();
   return (
-    <button className="btn sm pri" disabled={st?.state === 'running' || !files} title={files ? '' : 'Attach files first'}
+    <button className="btn sm pri" disabled={wait || st?.state === 'running' || !files} title={files ? '' : 'Attach files first'}
       onClick={() => startAiRead(d.id, false)}>{st?.state === 'running' ? '⏳ Processing by AI…' : '✦ Process with AI'}</button>);
 }

@@ -1,7 +1,7 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from 'react';
-import type { Crm } from '@/lib/crm/store';
+import { useWaiting, type Crm } from '@/lib/crm/store';
 import * as C from '@/lib/crm/calc';
 
 type Filter = 'all' | 'b2' | 'sheet';
@@ -9,6 +9,7 @@ type Filter = 'all' | 'b2' | 'sheet';
 export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
+  const wait = useWaiting();
   const S = crm.S as any;
   const allM = C.matches(S, d), sent = new Set(d.subs.map((s: any) => s.lender));
   const miss = C.missing(S, d);
@@ -46,8 +47,8 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
 
       <div className="row" style={{ marginBottom: 12 }}>
         <span className="mute">{m.filter((x) => x.f.ok).length} of {m.length} active lenders fit this deal.</span>
-        <button className="btn" style={{ marginLeft: 'auto' }} data-act="submit-all" data-v="1" data-id={d.id} disabled={!s1}>Submit to {s1} Stage 1</button>
-        <button className="btn pri" data-act="submit-all" data-id={d.id} disabled={!el.length}>Submit to all {el.length} eligible</button>
+        <button className="btn" style={{ marginLeft: 'auto' }} data-act="submit-all" data-v="1" data-id={d.id} disabled={wait || !s1}>Submit to {s1} Stage 1</button>
+        <button className="btn pri" data-act="submit-all" data-id={d.id} disabled={wait || !el.length}>Submit to all {el.length} eligible</button>
       </div>
       <div className="tw">
         <table className="stack">
@@ -56,13 +57,13 @@ export function MatchTable({ crm, d }: { crm: Crm; d: any }) {
             {m.map(({ l, f }) => (
               <tr key={l.id}>
                 <td><div className="t1">{l.name}{C.LENDER_GROUPS.filter((g) => l[g.key]).map((g) => <span key={g.key} className="badge" style={{ marginLeft: 4 }} title={'Also in ' + g.title}>{g.badge}</span>)}</div><div className="t2">{l.stage ? 'Stage ' + l.stage + ' · ' : ''}{l.products.join(', ')}{l.days ? ' · replies in ' + l.days + 'd' : ''}</div></td>
-                <td><button className={'check' + (l.b2 ? ' on' : '')} data-act="lender-b2" data-id={l.id} aria-label="B2 Selected" title={l.b2 ? 'B2 Selected' : 'Not selected'}>{l.b2 ? '✓' : ''}</button></td>
+                <td><button className={'check' + (l.b2 ? ' on' : '')} data-act="lender-b2" disabled={wait} data-id={l.id} aria-label="B2 Selected" title={l.b2 ? 'B2 Selected' : 'Not selected'}>{l.b2 ? '✓' : ''}</button></td>
                 <td className="num"><span className="score" style={{ color: f.ok ? 'var(--good)' : f.score >= 75 ? 'var(--warn)' : 'var(--bad)' }}>{f.score}%</span></td>
                 <td>{f.checks.map(([ok, t], i) => <span key={i} className={'chk ' + (ok ? 'y' : 'n')}>{ok ? '✓' : '✕'} {t}</span>)}</td>
                 <td className="num">{l.points}%</td>
                 <td className="num">{C.money((d.amount * l.points) / 100)}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>{sent.has(l.id) ? <><span className="badge b-acc">Sent</span> <button className="btn sm" data-act="resend" data-id={d.id} data-l={l.id} title={`Send the file to ${l.name} again (makes a new Gmail draft)`}>Resend</button></>
-                  : <button className={'btn sm' + (f.ok ? ' pri' : '')} data-act="submit" data-id={d.id} data-l={l.id}>Submit</button>}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{sent.has(l.id) ? <><span className="badge b-acc">Sent</span> <button className="btn sm" data-act="resend" disabled={wait} data-id={d.id} data-l={l.id} title={`Send the file to ${l.name} again (makes a new Gmail draft)`}>Resend</button></>
+                  : <button className={'btn sm' + (f.ok ? ' pri' : '')} data-act="submit" disabled={wait} data-id={d.id} data-l={l.id}>Submit</button>}</td>
               </tr>
             ))}
           </tbody>

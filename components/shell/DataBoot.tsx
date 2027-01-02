@@ -10,7 +10,7 @@ import Script from 'next/script';
 import { createClient } from '@/lib/supabase/client';
 import { useSession } from '@/components/auth/SessionProvider';
 import { addTimeline, createSync, load, readTimeline, type Newest, type SyncStatus } from '@/lib/crm/sync';
-import { firstRows, firstRowsShown } from '@/lib/crm/quick';
+import { firstRows, firstRowsShown, isFastPage } from '@/lib/crm/quick';
 import { cleanUpsWaiting, followTimeline, type Timeline } from '@/lib/crm/timeline';
 
 const BUILD_V = process.env.NEXT_PUBLIC_BUILD || 'b20261230a';
@@ -23,7 +23,7 @@ declare global {
 // Loads the workspace from Supabase, hands it to the CRM engine, and saves every change back.
 // The engine script is downloaded early but only starts once the data is here, so nothing is ever read from or
 // written to browser storage. Deal timelines follow in the background (lib/crm/timeline.ts).
-// On the Deals list all of this waits for the first rows, which come straight from the database (lib/crm/quick.ts).
+// On the Deals list and on a deal all of this waits for the first rows or that deal, which come straight from the database (lib/crm/quick.ts).
 // A brand-new workspace gets the CRM's starting data imported once, by the owner.
 export function DataBoot() {
   const session = useSession()!;
@@ -33,9 +33,9 @@ export function DataBoot() {
   const [tl, setTl] = useState<Timeline['state']>('ready');
   const started = useRef(false);
   const path = usePathname();
-  const [held, setHeld] = useState(path === '/deals' && session.memberId !== 'dev-no-auth');
+  const [held, setHeld] = useState(isFastPage(path) && session.memberId !== 'dev-no-auth');
   if (!held) preload(ENGINE, { as: 'script' });
-  useEffect(() => { if (path !== '/deals') firstRowsShown(); }, [path]);   // left the Deals list: no reason to wait
+  useEffect(() => { if (!isFastPage(path)) firstRowsShown(); }, [path]);   // left for another page: no reason to wait
 
   useEffect(() => {
     if (started.current) return;
@@ -53,7 +53,7 @@ export function DataBoot() {
     if (session.memberId === 'dev-no-auth') { loadSeed().then(() => setPhase('ready')); return; } // TEMPORARY: no login, browser storage
     (async () => {
       try {
-        if (location.pathname === '/deals') { await firstRows(5000); setHeld(false); }
+        if (isFastPage(location.pathname)) { await firstRows(5000); setHeld(false); }
         const sb = createClient();
         const ctx = { sb, ws: session.workspaceId, myMemberId: session.memberId, role: session.role, access: session.access };
         let [{ S, initialized, maps, timeline }, floorRes] = await Promise.all([load(ctx), sb.rpc('crm_code_floor', { ws: session.workspaceId })]);
@@ -118,11 +118,9 @@ export function DataBoot() {
 
   return (
     <>
+      <Script id="crm-table-labels" src={"/legacy/table-labels.js?v=" + BUILD_V} strategy="afterInteractive" />
       {phase === 'ready' || phase === 'importing' ? (
-        <>
-          <Script id="crm-table-labels" src={"/legacy/table-labels.js?v=" + BUILD_V} strategy="afterInteractive" />
-          <Script id="crm-engine" src={ENGINE} strategy="afterInteractive" />
-        </>
+        <Script id="crm-engine" src={ENGINE} strategy="afterInteractive" />
       ) : null}
       {phase === 'loading' && tl !== 'error' && <Banner>Loading your CRM data…</Banner>}
       {tl === 'error' && phase !== 'error' && <Banner tone="bad">Could not load the timeline: {window.__CRM_BOOT?.timeline?.error} <button type="button" className="btn sm" onClick={() => window.__CRM_BOOT?.timeline?.retry()}>Retry</button></Banner>}

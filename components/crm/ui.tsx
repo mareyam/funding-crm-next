@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import type { Crm, Deal, Task } from '@/lib/crm/store';
+import { useWaiting, type Crm, type Deal, type Task } from '@/lib/crm/store';
 
 // React versions of the original markup helpers (page, av, badge, stBadge, paperBadge, docBar, taskRow, opts).
 // Same elements, classes and inline styles, so the original CSS renders them identically.
@@ -79,11 +79,11 @@ export function DocBar({ crm, d }: { crm: Crm; d: Deal }) {
 }
 
 export function TaskRow({ crm, t }: { crm: Crm; t: Task }) {
-  const { h, c } = crm;
+  const { h, c } = crm, wait = useWaiting();
   const today = h.startDay(Date.now()), due = h.parseDay(t.due), d = t.deal && h.deal(t.deal), late = !t.done && due < today;
   return (
     <div>
-      <button className={'check' + (t.done ? ' on' : '')} data-act="task-done" data-id={t.id} aria-label="Done">{t.done ? '✓' : ''}</button>
+      <button className={'check' + (t.done ? ' on' : '')} data-act="task-done" disabled={wait} data-id={t.id} aria-label="Done">{t.done ? '✓' : ''}</button>
       <div style={{ flex: 1 }}>
         <div className="t1" style={t.done ? { textDecoration: 'line-through', color: 'var(--mute)' } : undefined}>{t.title}</div>
         <div className="t2">
@@ -92,8 +92,8 @@ export function TaskRow({ crm, t }: { crm: Crm; t: Task }) {
         </div>
       </div>
       <Av crm={crm} id={t.owner} />
-      <button className="btn sm ghost" data-act="edit-task" data-id={t.id} aria-label="Edit task">✎</button>
-      <button className="btn sm ghost" data-act="del-task" data-id={t.id} aria-label="Delete task">✕</button>
+      <button className="btn sm ghost" data-act="edit-task" disabled={wait} data-id={t.id} aria-label="Edit task">✎</button>
+      <button className="btn sm ghost" data-act="del-task" disabled={wait} data-id={t.id} aria-label="Delete task">✕</button>
     </div>
   );
 }

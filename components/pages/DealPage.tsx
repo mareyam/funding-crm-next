@@ -5,11 +5,13 @@ import Link from 'next/link';
 import { UwCard, UwBadge } from '@/components/crm/UwCard';
 import { pager, usePager } from '@/components/crm/Pager';
 import { SentProof, SourceTag } from '@/components/crm/SourceTag';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AiReadBanner, AiFileLabel, AiProcessButton } from '@/components/crm/AiRead';
-import { timelineState, useCrm, type Crm } from '@/lib/crm/store';
-import { entryKey } from '@/lib/crm/timeline';
+import { timelineState, useCrm, useWaiting, Waiting, type Crm } from '@/lib/crm/store';
+import { ENTRIES, firstRowsShown, useQuickDeal } from '@/lib/crm/quick';
+import { createClient } from '@/lib/supabase/client';
+import { entryKey, sameEntry } from '@/lib/crm/timeline';
 import { TimelineNote } from '@/components/crm/TimelineNote';
 import { Av, DocBar, Loading, Options, PageHead, PaperBadge, StageBadge, TaskRow } from '@/components/crm/ui';
 import { DealNotes } from '@/components/crm/DealNotes';
@@ -24,6 +26,8 @@ import { activityCodes } from '@/lib/crm/sync';
 // Deal page (original dealView()). The open tab and the History filter belong to the original code, so its own
 // jumps (to Offers after adding an offer, to Underwriting after Claude reads files) still work. Every button,
 // select and form keeps the original action or form id, so saving behaves exactly as before.
+// The page first shows the deal straight from the database (lib/crm/quick.ts). Until the old system is here, what it does
+// (saving, pop-up forms) waits. Then the same page goes on with its data: same tab, same place, and typed text stays.
 const SUB_ST = ['Submitted', 'In review', 'Approved', 'Declined'];
 
 function nextAction(S: any, d: any): [string, string, string] {
@@ -82,8 +86,8 @@ function actHistory(crm: Crm, a: any): { at: number; what: string; before?: stri
     ...edits.map((e) => ({ at: e.at, what: `Edited by ${e.name}`, before: String(e.before || '') })),
   ].sort((x, y) => y.at - x.at).concat([{ at: a.t, what: a.by ? `Added by ${crm.h.user(a.by).name}` : a.gmail || /^Gmail: /.test(a.text || '') ? 'Added from Gmail' : 'Added' }]);
 }
-const ActRow = ({ crm, a, onAction, canEdit, canDelete, thread = [] }: { crm: Crm; a: any; onAction?: ActAction; canEdit?: boolean; canDelete?: boolean; thread?: any[] }) => {
-  const pinned = !!a.pinned_by;
+const ActRow = ({ crm, a, onAction, canEdit, canDelete, thread = [], more }: { crm: Crm; a: any; onAction?: ActAction; canEdit?: boolean; canDelete?: boolean; thread?: any[]; more?: boolean }) => {
+  const pinned = !!a.pinned_by, wait = useWaiting();
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [hist, setHist] = useState(false);
@@ -95,7 +99,7 @@ const ActRow = ({ crm, a, onAction, canEdit, canDelete, thread = [] }: { crm: Cr
     if (ok) setDraft(null);
   };
   const icon = (label: string, d: string, click: () => void, on = false) => (
-    <button type="button" className="btn sm ghost" title={label} aria-label={label} aria-pressed={on || undefined} disabled={busy} onClick={click}
+    <button type="button" className="btn sm ghost" title={label} aria-label={label} aria-pressed={on || undefined} disabled={wait || busy} onClick={click}
       style={{ width: 28, height: 28, padding: 0, display: 'grid', placeItems: 'center', color: on ? 'var(--acc)' : 'var(--mute)' }}><ActIcon d={d} fill={on} /></button>
   );
   const toggle = (e: React.MouseEvent) => {
@@ -147,7 +151,7 @@ const ActRow = ({ crm, a, onAction, canEdit, canDelete, thread = [] }: { crm: Cr
                   {actHistory(crm, a).map((e, i) => <li key={i}>{whenText(e.at)} · {e.what}{e.before ? <div style={{ whiteSpace: 'pre-line', marginTop: 4 }}>Before: {e.before}</div> : null}</li>)}
                 </ul>
               </div>
-              {others.length ? (
+              {more && threadOf(a.text) ? <div className="t2">Other emails in this conversation: Loading…</div> : others.length ? (
                 <div>
                   <b style={{ fontSize: 13 }}>Other emails in this conversation ({others.length})</b>
                   <ul style={{ margin: '8px 0 0', paddingLeft: 16, display: 'grid', gap: 10, maxHeight: 320, overflowY: 'auto', fontSize: 13 }}>
@@ -190,7 +194,7 @@ const UW = ['revenue', 'adb', 'deposits', 'nsf', 'fico', 'tib', 'positions'];
 function UwForm({ d }: { d: any }) {
   const now = JSON.stringify(d.fin), [shown, setShown] = useState(now), f = JSON.parse(shown);
   const was: Record<string, string> = { ...Object.fromEntries(UW.map((k) => [k, String(f[k] ?? '')])), confirmed: f.confirmed ? '1' : '0' };
-  const form = useRef<HTMLFormElement>(null), sent = useRef(false);
+  const form = useRef<HTMLFormElement>(null), sent = useRef(false), wait = useWaiting();
   const follow = (inside: boolean) => {
     const el = form.current;
     if (now !== shown && el && (sent.current || (!inside && [...new FormData(el)].every(([k, v]) => v === was[k])))) setShown(now);
@@ -207,7 +211,7 @@ function UwForm({ d }: { d: any }) {
       <F name="tib" label="Time in business (months)" val={f.tib} extra={{ min: '0' }} />
       <F name="positions" label="Open positions" val={f.positions} extra={{ min: '0' }} />
       <label className="">Source<select name="confirmed" defaultValue={was.confirmed}><Options items={[['0', 'From application'], ['1', 'Confirmed from bank statements']]} /></select></label>
-      <div style={{ gridColumn: '1/-1' }}><button className="btn pri">Save underwriting</button></div>
+      <div style={{ gridColumn: '1/-1' }}><button className="btn pri" disabled={wait}>Save underwriting</button></div>
     </form>
   );
 }
@@ -216,8 +220,15 @@ function UwForm({ d }: { d: any }) {
 const CHECKED: Record<string, string> = { failed: 'Could not check for newer changes', deleted: 'This deal was deleted by someone else.', away: 'This deal was deleted, or you no longer have access to it.' };
 
 export function DealPage({ id }: { id: string }) {
-  const crm = useCrm();
+  const old = useCrm();   // the old system, once it is here
   const session = useSession();
+  const [direct] = useState(!old);   // opened before the old system was ready: read straight from the database
+  const ctx = useMemo(() => (direct && session && session.memberId !== 'dev-no-auth' ? { sb: createClient(), ws: session.workspaceId, myMemberId: session.memberId, role: session.role, access: session.access } : null), [direct, session]);
+  const fast = useQuickDeal(ctx, id), q = fast.q, wait = !old, crm = old ?? fast.crm;
+  useEffect(() => { if (q || fast.gone || fast.failed) firstRowsShown(); }, [q, fast.gone, fast.failed]);   // the old system starts after the deal is on screen
+  const [look, setLook] = useState<{ id: string; tab?: string; hist?: string } | null>(null), seen = look?.id === id ? look : null;   // the tab and filter, until the old system keeps them
+  useEffect(() => { if (old) setLook(null); }, [old]);
+  const [taken, setTaken] = useState(false);
   const pgH = usePager(), pgA = usePager();
   const [actFrom, setActFrom] = useState(''), [actTo, setActTo] = useState('');
   const owner = isGlobal(session); // only a Global Admin may edit a funding by hand or delete (the database checks it too)
@@ -233,7 +244,7 @@ export function DealPage({ id }: { id: string }) {
     return () => mo.disconnect();
   }, [title]);
   // The newest copy of this deal: when the page opens, and when someone comes back to this tab. No timer, no reload.
-  const ready = !!crm, [checked, setChecked] = useState('');
+  const ready = !!old, [checked, setChecked] = useState('');
   useEffect(() => {
     if (!ready) return;
     let here = true;
@@ -243,24 +254,48 @@ export function DealPage({ id }: { id: string }) {
     document.addEventListener('visibilitychange', back);
     return () => { here = false; document.removeEventListener('visibilitychange', back); setChecked(''); };
   }, [ready, id]);
-  if (!crm) return <Loading />;
-  const S = crm.S as any, h = crm.h;
-  const d = h.deal(id);   // also finds a new deal by the number it had before its first save
-  if (!d) {
+  if (!crm && !fast.gone) return <Loading />;
+  const d = crm?.h.deal(id);   // also finds a new deal by the number it had before its first save
+  if (!crm || !d) {
     return (
       <main className="view">
         <PageHead crumb={<Link href="/deals">Deals</Link>} title="Deal not found" sub={`There is no deal ${id}.`} actions={<Link className="btn" href="/deals">Back to deals</Link>} />
       </main>
     );
   }
-  crm.ui.openDeal(id);
-  const tab = crm.ui.getDealTab();
-  const tlReady = timelineState() === 'ready';   // until then d.act holds only what was added on this page
+  const S = crm.S as any, h = crm.h;
+  old?.ui.openDeal(id, seen?.tab, seen?.hist);
+  const tab = old ? old.ui.getDealTab() : seen?.tab || 'overview';
+  const some = wait && !q;   // only what the Deals list showed is here
+  const done = !!old && timelineState() === 'ready';   // until then d.act holds only what was added on this page, and the entries read straight from the database stay
+  const act: any[] = done || wait || !q ? d.act : [...d.act, ...q.d.act.filter((a: any) => !d.act.some((x: any) => x.t === a.t && x.text === a.text))].sort((a: any, b: any) => (b.t || 0) - (a.t || 0));
+  const tlReady = done || !!q, whole = done || (!!q && q.read >= q.total);   // whole: not only the newest entries
+  const inReach = (a: any) => whole || !q || (a.t || 0) >= q.edge, later = whole || !q ? 0 : q.total - q.d.act.length;
+  const note = !tlReady ? <TimelineNote wait={wait} /> : timelineState() === 'error' ? <TimelineNote /> : null;
+  if (done && q && !taken) {   // the old system's own entries take over: what is open stays open, and the same number stays on screen
+    setTaken(true);
+    for (const a of d.act) { const was = a.dbId && q.d.act.find((x: any) => x.dbId === a.dbId); if (was) sameEntry(a, was); }
+    if (q.read > ENTRIES) for (const pg of [pgH, pgA]) pg.set({ p: 0, size: q.read <= 100 ? 100 : 0, n: -1 });
+  }
+  const moreBar = (
+    <div className="row pgbar" style={{ gap: 8, alignItems: 'center', justifyContent: 'flex-end', padding: '10px 4px', flexWrap: 'wrap' }}>
+      <span className="mute" style={{ marginRight: 'auto' }}>{fast.more === 'failed' ? 'Could not load more. Please try again.' : `Newest ${q?.read} of ${q?.total}`}</span>
+      <button type="button" className="btn sm" disabled={fast.more === 'loading'} onClick={fast.loadMore}>{fast.more === 'loading' ? 'Loading…' : 'Load more'}</button>
+    </div>
+  );
+  // the tabs, and links to other pages, work before the old system is here
+  const onClick = !wait ? undefined : (e: React.MouseEvent) => {
+    const t = e.target as HTMLElement, b = t.closest<HTMLElement>('[data-act]'), v = b?.dataset.v || '', href = t.closest('a[href^="#"]')?.getAttribute('href');
+    if (b?.dataset.act === 'tab' || (b?.dataset.act === 'next' && v.startsWith('tab:'))) { setLook({ id, ...seen, tab: v.replace('tab:', '') }); window.scrollTo(0, 0); }
+    else if (b?.dataset.act === 'hist-f') setLook({ id, ...seen, hist: v });
+    else if (href) { e.preventDefault(); window.__crmNav?.('/' + encodeURIComponent(href.slice(1))); }
+  };
+  const loading = <p className="mute" role="status" style={{ margin: 0 }}>Loading…</p>;
   const s = C.stage(S, d.stage), f = d.fin, m = C.missing(S, d);
   const track = S.stages.filter((x: any) => x.type !== 'lost' || ['ONA', 'NAP', 'KIF'].includes(x.id) || x.id === d.stage), ci = C.sIdx(S, d.stage);
   const convo = (S.convos || []).find((c: any) => c.deal === d.id);
   const tabs: [string, string, (number | '')?][] = [['overview', 'Overview'], ['underwriting', 'Underwriting'], ['documents', 'Documents', m.length || ''], ['match', 'Lender match'],
-    ['submissions', 'Submissions', d.subs.length || ''], ['offers', 'Offers & funding', d.offers.length || ''], ['exchange', 'Exchange', convo?.msgs.length || ''], ['activity', 'Activity', tlReady ? d.act.filter((a: any) => !a.deleted).length : ''], ['history', 'History']];
+    ['submissions', 'Submissions', d.subs.length || ''], ['offers', 'Offers & funding', d.offers.length || ''], ['exchange', 'Exchange', convo?.msgs.length || ''], ['activity', 'Activity', tlReady ? act.filter((a: any) => !a.deleted).length + later : ''], ['history', 'History']];
   const lname = (lid: string) => (S.lenders.find((l: any) => l.id === lid) || { name: 'Unknown lender' }).name;
 
   const actAction: ActAction = async (action, a, text) => {
@@ -331,7 +366,7 @@ export function DealPage({ id }: { id: string }) {
                       <td style={{ whiteSpace: 'nowrap' }}><b>{f.rep ? crm.h.user(f.rep).name : f.repName || '—'}</b></td>
                       <td className="mny"><span className={'badge ' + (f.paid ? 'b-good' : '')}>{f.paid ? 'Paid' : 'Not paid yet'}</span></td>
                       <td className="t2" style={{ whiteSpace: 'nowrap' }}>{f.source === 'sheet' ? 'Funding Book' : f.markedBy ? <>{crm.h.user(f.markedBy).name}{f.markedAt ? <div>{C.fdate(f.markedAt)}</div> : null}</> : '—'}</td>
-                      {owner ? <td><button className="btn sm" data-act="edit-fund" data-id={d.id} data-f={f.id || d.id}>Edit</button></td> : null}
+                      {owner ? <td><button className="btn sm" data-act="edit-fund" disabled={wait} data-id={d.id} data-f={f.id || d.id}>Edit</button></td> : null}
                     </tr>
                   ))}
                 </tbody>
@@ -341,7 +376,7 @@ export function DealPage({ id }: { id: string }) {
         ) : null}
         <div className="split">
           <div className="grid">
-            <div className="card"><div className="hd"><h2>Details</h2><button className="btn sm" data-act="edit-deal" data-id={d.id}>Edit</button></div>
+            <div className="card"><div className="hd"><h2>Details{wait ? <small className="t2" role="status" style={{ fontWeight: 400 }}> · Client history: Loading…</small> : null}</h2><button className="btn sm" data-act="edit-deal" disabled={wait} data-id={d.id}>Edit</button></div>
               <dl className="kv">
                 <dt>Business</dt><dd>{d.business}</dd><dt>Industry</dt><dd>{d.industry}</dd><dt>Location</dt><dd>{d.city}, {d.state}</dd>
                 <dt>Requested funding</dt><dd>{C.amountText(d)} · {d.product}</dd><dt>Use of funds</dt><dd>{d.use || '—'}</dd>
@@ -365,15 +400,15 @@ export function DealPage({ id }: { id: string }) {
               <p className="note">STATUS and FUNDED columns of the submission sheet. Updated on every sheet sync.</p>
             </div> : null}
             <div className="card"><div className="hd"><h2>Recent activity</h2><button className="btn sm" data-act="tab" data-v="activity">All activity</button></div>
-              <div className="tl">{d.act.filter((a: any) => !a.deleted).slice(0, 4).map((a: any) => <ActRow key={entryKey(a)} crm={crm} a={a} />)}</div>
-              <TimelineNote />
+              <div className="tl">{act.filter((a: any) => !a.deleted && inReach(a)).slice(0, 4).map((a: any) => <ActRow key={entryKey(a)} crm={crm} a={a} />)}</div>
+              {note}
             </div>
           </div>
           <div className="grid">
             <div className="card"><h2 style={{ marginBottom: 12 }}>At a glance</h2>
               <dl className="kv" style={{ gridTemplateColumns: '110px minmax(0,1fr)' }}>
                 <dt>Stage</dt><dd><StageBadge crm={crm} id={d.stage} /></dd>
-                <dt>Owner</dt><dd><LiveSelect value={d.owner} className="inp" data-act="owner" data-id={d.id} aria-label="Owner"><Options items={S.team.map((u: any) => [u.id, u.name])} /></LiveSelect></dd>
+                <dt>Owner</dt><dd><LiveSelect value={d.owner} className="inp" data-act="owner" disabled={wait} data-id={d.id} aria-label="Owner"><Options items={S.team.map((u: any) => [u.id, u.name])} /></LiveSelect></dd>
                 <dt>Amount</dt><dd>{C.amountText(d)}</dd><dt>Product</dt><dd>{d.product}</dd>
                 <dt>Paper</dt><dd><PaperBadge crm={crm} d={d} /><div className="t2" style={{ marginTop: 3 }}>{pp.why}</div></dd>
                 <dt className="mny">Commission</dt><dd className="mny">{C.money(C.estComm(S, d))} <span className="t2">{d.funding ? 'earned' : 'estimated'}</span></dd>
@@ -381,12 +416,12 @@ export function DealPage({ id }: { id: string }) {
               </dl>
             </div>
             <div className="card"><div className="hd"><h2>Pre-screen</h2><Link className="btn sm ghost" href="/rules">Rules</Link></div>
-              <span className={'badge ' + ps.cls}>{ps.verdict}</span>
+              {some ? loading : <span className={'badge ' + ps.cls}>{ps.verdict}</span>}
               {ps.hits.map((r: any) => <div key={r.id} className="t2" style={{ marginTop: 6 }}>• {r.name} <span className="mute">→ {r.then}</span></div>)}
             </div>
-            <div className="card" style={{ borderColor: 'var(--acc)' }}><h2 style={{ marginBottom: 6 }}>Next best action</h2><p style={{ margin: '0 0 12px' }}>{na}</p><button className="btn pri" data-act="next" data-id={d.id} data-v={nact}>{nb}</button></div>
-            <div className="card"><div className="hd"><h2>Tasks</h2><button className="btn sm" data-act="new-task" data-deal={d.id}>+ Add</button></div>
-              <div className="list">{ts.length ? ts.map((t: any) => <TaskRow key={t.id} crm={crm} t={t} />) : <p className="mute" style={{ margin: 0 }}>No open tasks.</p>}</div>
+            <div className="card" style={{ borderColor: 'var(--acc)' }}><h2 style={{ marginBottom: 6 }}>Next best action</h2><p style={{ margin: '0 0 12px' }}>{na}</p><button className="btn pri" data-act="next" disabled={wait && !nact.startsWith('tab:')} data-id={d.id} data-v={nact}>{nb}</button></div>
+            <div className="card"><div className="hd"><h2>Tasks</h2><button className="btn sm" data-act="new-task" disabled={wait} data-deal={d.id}>+ Add</button></div>
+              <div className="list">{some ? loading : ts.length ? ts.map((t: any) => <TaskRow key={t.id} crm={crm} t={t} />) : <p className="mute" style={{ margin: 0 }}>No open tasks.</p>}</div>
             </div>
             <DealNotes deal={d.id} />
           </div>
@@ -405,7 +440,7 @@ export function DealPage({ id }: { id: string }) {
           <UwForm key={d.id} d={d} />
         </div>
         <div className="grid">
-          <UwCard d={d} />
+          {some ? <div className="card"><h2 style={{ marginBottom: 6 }}>✦ Claude underwriting</h2>{loading}</div> : <UwCard d={d} />}
           <div className="card"><h2 style={{ marginBottom: 8 }}>Quick read</h2>
             <dl className="kv" style={{ gridTemplateColumns: '140px minmax(0,1fr)' }}>
               <dt>Annual revenue</dt><dd>{C.money(f.revenue * 12)}</dd><dt>Suggested MCA</dt><dd>{C.money(f.revenue * 0.8)} to {C.money(f.revenue * 1.25)}</dd><dt>Daily deposits</dt><dd>{C.money(f.revenue / 21)}</dd>
@@ -429,27 +464,27 @@ export function DealPage({ id }: { id: string }) {
           </div>
         ) : null}
         <div className="hd"><h2>Document checklist for {d.product}</h2>
-          <span className="row"><DocBar crm={crm} d={d} /><AiProcessButton d={d} /><a className="btn sm" href={`#up-${d.id}`}>Merchant upload page</a><button className="btn sm" data-act="up-copy" data-id={d.id}>Copy upload link</button></span>
+          <span className="row"><DocBar crm={crm} d={d} /><AiProcessButton d={d} /><a className="btn sm" href={`#up-${d.id}`}>Merchant upload page</a><button className="btn sm" data-act="up-copy" disabled={wait} data-id={d.id}>Copy upload link</button></span>
         </div>
         <div className="list">{C.need(S, d).map((k: string) => (
           <div key={k} style={{ alignItems: 'center' }}>
-            <button className={'check' + (d.docs[k] ? ' on' : '')} data-act="doc" data-id={d.id} data-k={k} aria-label="Received">{d.docs[k] ? '✓' : ''}</button>
+            <button className={'check' + (d.docs[k] ? ' on' : '')} data-act="doc" disabled={wait} data-id={d.id} data-k={k} aria-label="Received">{d.docs[k] ? '✓' : ''}</button>
             <div style={{ flex: 1 }}><div className="t1">{/^bs\d+$/.test(k) ? C.bsLabel(d, k) : crm.c.DOCS[k]}</div><div className="t2">{d.files[k] ? 'File: ' + d.files[k] + ((d.blobs || {})[k] ? ' · stored' : ' · name only') : d.docs[k] ? 'Received' : 'Not received'}</div>
-              <AiFileLabel d={d} k={k} /></div>
+              {some && d.blobs?.[k] ? loading : <AiFileLabel d={d} k={k} />}</div>
             <span className="row" style={{ flexWrap: 'nowrap' }}>
-              {d.files[k] ? <button className="btn sm pri" data-act="doc-view" data-id={d.id} data-k={k}>View</button> : null}
-              <button className="btn sm" data-act="attach" data-id={d.id} data-k={k}>{d.files[k] ? 'Replace file' : 'Attach file'}</button>
-              {d.files[k] ? <button className="btn sm danger" data-act="doc-del" data-id={d.id} data-k={k}>Delete</button> : null}
+              {d.files[k] ? <button className="btn sm pri" data-act="doc-view" disabled={wait} data-id={d.id} data-k={k}>View</button> : null}
+              <button className="btn sm" data-act="attach" disabled={wait} data-id={d.id} data-k={k}>{d.files[k] ? 'Replace file' : 'Attach file'}</button>
+              {d.files[k] ? <button className="btn sm danger" data-act="doc-del" disabled={wait} data-id={d.id} data-k={k}>Delete</button> : null}
             </span>
           </div>
         ))}</div>
-        <div style={{ margin: '12px 0' }}><button className="btn sm" data-act="add-statement" data-id={d.id}>+ Add Statement</button></div>
+        <div style={{ margin: '12px 0' }}><button className="btn sm" data-act="add-statement" disabled={wait} data-id={d.id}>+ Add Statement</button></div>
         <p className="note">Attached files are stored privately with your CRM, so you can open them with <b>View</b>. Files attached before Dec 11 only saved their name: attach them again to store them. <b>✦ Process with AI</b> reads bank statements and the application and fills in the Underwriting tab for you to check.</p>
       </div>
     );
   }
 
-  if (tab === 'match') body = <MatchTable crm={crm} d={d} />;
+  if (tab === 'match') body = some ? loading : <MatchTable crm={crm} d={d} />;
 
   if (tab === 'submissions') {
     body = (
@@ -458,9 +493,9 @@ export function DealPage({ id }: { id: string }) {
         <tbody>{d.subs.length ? d.subs.map((x: any) => (
           <tr key={x.id}>
             <td className="t1">{lname(x.lender)}</td><td className="t2">{C.fdate(x.date)}</td>
-            <td><LiveSelect value={x.status} className="inp" data-act="sub-status" data-id={d.id} data-s={x.id} aria-label="Status"><Options items={SUB_ST} /></LiveSelect><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><SourceTag s={x} /><SentProof s={x} /></div></td>
-            <td className="t2">{x.note}</td>
-            <td><a className="btn sm" href={`#lend-${d.id}-${x.id}`}>Lender page</a> {x.status === 'Approved' ? <button className="btn sm pri" data-act="new-offer" data-id={d.id} data-l={x.lender}>Add offer</button> : null}</td>
+            <td><LiveSelect value={x.status} className="inp" data-act="sub-status" disabled={wait} data-id={d.id} data-s={x.id} aria-label="Status"><Options items={SUB_ST} /></LiveSelect>{some ? null : <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><SourceTag s={x} /><SentProof s={x} /></div>}</td>
+            <td className="t2">{some ? 'Loading…' : x.note}</td>
+            <td><a className="btn sm" href={`#lend-${d.id}-${x.id}`}>Lender page</a> {x.status === 'Approved' ? <button className="btn sm pri" data-act="new-offer" disabled={wait} data-id={d.id} data-l={x.lender}>Add offer</button> : null}</td>
           </tr>
         )) : <tr><td colSpan={5} className="empty">Not submitted yet. <button className="btn sm" data-act="tab" data-v="match">Match lenders</button></td></tr>}</tbody>
       </table></div>
@@ -470,7 +505,7 @@ export function DealPage({ id }: { id: string }) {
   if (tab === 'offers') {
     body = (
       <>
-        <div className="row" style={{ marginBottom: 12 }}><span className="mute">{d.offers.length} offers</span><button className="btn pri" style={{ marginLeft: 'auto' }} data-act="new-offer" data-id={d.id}>+ Add offer</button></div>
+        <div className="row" style={{ marginBottom: 12 }}><span className="mute">{d.offers.length} offers</span><button className="btn pri" style={{ marginLeft: 'auto' }} data-act="new-offer" disabled={wait} data-id={d.id}>+ Add offer</button></div>
         <div className="tw"><table className="stack">
           <thead><tr><th>Lender</th><th className="num">Amount</th><th className="num">Factor</th><th className="num">Payback</th><th>Term</th><th className="num">Payment</th><th className="num mny">Commission</th><th>Status</th><th></th></tr></thead>
           <tbody>{d.offers.length ? d.offers.map((o: any) => <OfferRow key={o.id} crm={crm} d={d} o={o} />) : <tr><td colSpan={9} className="empty">No offers yet.</td></tr>}</tbody>
@@ -483,7 +518,7 @@ export function DealPage({ id }: { id: string }) {
     const em = S.intake.filter((i: any) => i.deal === d.id);
     const items = [...(convo ? convo.msgs : []), ...em.map((i: any) => ({ t: i.received, dir: 'in', ch: 'Email', text: i.subject + ' · ' + i.files.join(', ') }))].sort((a: any, b: any) => a.t - b.t);
     const shared = C.need(S, d).filter((k: string) => d.docs[k]);
-    body = (
+    body = some ? loading : (
       <div className="split">
         <div className="card">
           <div className="hd"><h2>Conversation with {d.contact.name}</h2><span className="t2">{d.contact.phone}</span></div>
@@ -493,7 +528,7 @@ export function DealPage({ id }: { id: string }) {
           <form id="exform" data-id={d.id} className="row" style={{ marginTop: 12 }}>
             <select name="ch" className="inp" aria-label="Channel" defaultValue="SMS"><Options items={['SMS', 'Email']} /></select>
             <input name="text" className="inp" style={{ flex: 1, minWidth: 180 }} placeholder="Write a message" required aria-label="Message" />
-            <button className="btn pri">Send</button>
+            <button className="btn pri" disabled={wait}>Send</button>
           </form>
           <p className="note">Messages are saved to this conversation. Delivery needs a phone and SMS provider wired up to this CRM.</p>
         </div>
@@ -501,18 +536,18 @@ export function DealPage({ id }: { id: string }) {
           <div className="card"><h2 style={{ marginBottom: 8 }}>Shared files</h2>
             {shared.length ? shared.map((k: string) => <div key={k} className="t2" style={{ padding: '3px 0' }}>✓ {/^bs\d+$/.test(k) ? C.bsLabel(d, k) : crm.c.DOCS[k]}{d.files[k] ? ' · ' + d.files[k] : ''}</div>) : <p className="mute">None yet.</p>}
           </div>
-          <div className="card"><h2 style={{ marginBottom: 8 }}>Need words?</h2><button className="btn" data-act="cop-draft" data-id={d.id}>✦ Draft a follow-up</button></div>
+          <div className="card"><h2 style={{ marginBottom: 8 }}>Need words?</h2><button className="btn" data-act="cop-draft" disabled={wait} data-id={d.id}>✦ Draft a follow-up</button></div>
         </div>
       </div>
     );
   }
 
   if (tab === 'history') {
-    const histF = crm.ui.getHistF();
-    const liveAct = d.act.filter((a: any) => !a.deleted);
+    const histF = old ? old.ui.getHistF() : seen?.hist || 'all';
+    const liveAct = act.filter((a: any) => !a.deleted && inReach(a));
     const st = liveAct.filter((a: any) => a.type === 'Stage').slice().reverse(), marks: { t: number; name: string }[] = [{ t: d.created, name: 'Created' }];
     st.forEach((a: any) => { const mm = a.text.match(/ to (.+?)(?: \(|$)/); marks.push({ t: a.t, name: mm ? mm[1] : a.text }); });
-    if (marks.length === 1) marks.push({ t: C.lastTouch(d), name: s.name + ' (current)' });
+    if (marks.length === 1) marks.push({ t: Math.max(C.lastTouch(d), act[0]?.t || 0), name: s.name + ' (current)' });
     const src = (a: any) => (/import|submission page/i.test(a.text) ? 'imports' : a.by ? 'people' : 'auto');
     const all = liveAct.filter((a: any) => a.type !== 'Call' && a.type !== 'Note'), ch = all.filter((a: any) => histF === 'all' || src(a) === histF);
     const cnt = (k: string) => all.filter((a: any) => src(a) === k).length;
@@ -522,13 +557,13 @@ export function DealPage({ id }: { id: string }) {
         <div className="tw">
           <div style={{ padding: '14px 16px 6px' }}><h2>History</h2><div className="t2" style={{ margin: '2px 0 10px' }}>Who changed what, and when, field by field</div>
             <div className="seg">{([['all', 'All changes', all.length], ['people', 'People', cnt('people')], ['auto', 'Automations', cnt('auto')], ['imports', 'Imports', cnt('imports')]] as [string, string, number][]).map(([k, l, n]) => (
-              <button key={k} className={histF === k ? 'on' : ''} data-act="hist-f" data-v={k}>{l}{tlReady ? ` · ${n}` : ''}</button>
+              <button key={k} className={histF === k ? 'on' : ''} data-act="hist-f" data-v={k}>{l}{whole ? ` · ${n}` : ''}</button>
             ))}</div>
           </div>
-          {!tlReady ? <div style={{ padding: '0 16px 16px' }}><TimelineNote /></div> : ch.length ? null : <p className="mute" style={{ padding: '0 16px 16px' }}>No changes recorded for this filter.</p>}
+          {!tlReady ? <div style={{ padding: '0 16px 16px' }}>{note}</div> : ch.length || !whole ? null : <p className="mute" style={{ padding: '0 16px 16px' }}>No changes recorded for this filter.</p>}
           <table className="stack">
             <thead><tr><th>When</th><th>Type</th><th>Change</th><th>By</th></tr></thead>
-            <tbody>{pager(pgH, ch).items.map((a: any, i: number) => (
+            <tbody>{(whole ? pager(pgH, ch).items : ch).map((a: any, i: number) => (
               <tr key={i}>
                 <td className="t2" style={{ whiteSpace: 'nowrap' }}>{C.fdate(a.t)}<div>{new Date(a.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</div></td>
                 <td><span className="badge">{a.type}</span></td>
@@ -537,10 +572,10 @@ export function DealPage({ id }: { id: string }) {
               </tr>
             ))}</tbody>
           </table>
-          {pager(pgH, ch).bar}
+          {whole ? pager(pgH, ch).bar : tlReady ? moreBar : null}
         </div>
         <div className="card"><h2 style={{ marginBottom: 10 }}>Time in each stage</h2>
-          <div className="list">{!tlReady ? <TimelineNote /> : marks.map((mk, i) => {
+          <div className="list">{!tlReady ? note : !whole ? loading : marks.map((mk, i) => {
             const end = marks[i + 1] ? marks[i + 1].t : Date.now(), days = (end - mk.t) / C.DAY;
             return <div key={i}><span className={'dot ' + (i === marks.length - 1 ? '' : 'g')} /><div style={{ flex: 1 }}><div className="t1">{mk.name}</div><div className="t2">{C.fdate(mk.t)}</div></div><span className="t2">{days < 1 ? Math.max(1, Math.round(days * 24)) + 'h' : Math.round(days) + 'd'}</span></div>;
           })}</div>
@@ -551,12 +586,12 @@ export function DealPage({ id }: { id: string }) {
 
   if (tab === 'activity') {
     const canLog = canEditAll(session) || (canWrite(session) && (d.owner === session?.memberId || d.owner === S.settings.user));
-    const active = d.act.filter((a: any) => !a.deleted);
-    const deleted = d.act.filter((a: any) => a.deleted);
+    const active = act.filter((a: any) => !a.deleted);
+    const deleted = act.filter((a: any) => a.deleted);
     const lo = actFrom ? new Date(actFrom + 'T00:00:00').getTime() : -Infinity, hi = actTo ? new Date(actTo + 'T23:59:59.999').getTime() : Infinity;
     const threads = new Map<string, any[]>();
     for (const x of [...active].sort((p: any, q: any) => (q.t || 0) - (p.t || 0))) { const k = threadOf(x.text); if (k) threads.set(k, [...(threads.get(k) || []), x]); }
-    const shown = active.filter((a: any) => (a.t || 0) >= lo && (a.t || 0) <= hi);
+    const shown = active.filter((a: any) => (a.pinned_by || inReach(a)) && (a.t || 0) >= lo && (a.t || 0) <= hi);
     const sorted = [...shown].sort((a: any, b: any) => {
       const ap = a.pinned_by ? 1 : 0, bp = b.pinned_by ? 1 : 0;
       if (ap !== bp) return bp - ap;
@@ -569,24 +604,24 @@ export function DealPage({ id }: { id: string }) {
           {canLog ? <form id="noteform" data-id={d.id} className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
             <select name="type" className="inp" aria-label="Type" defaultValue="Note"><Options items={['Note', 'Call', 'Email', 'SMS', 'Meeting']} /></select>
             <input name="text" className="inp" style={{ flex: 1, minWidth: 200 }} placeholder="What happened?" aria-label="Activity" required />
-            <button className="btn pri">Log</button>
+            <button className="btn pri" disabled={wait}>Log</button>
           </form> : <p className="mut" style={{ margin: '0 0 10px' }}>Only {crm.h.user(d.owner)?.name || 'the deal owner'} (deal owner) or a role that edits all deals can log activity on this deal.</p>}
           <div className="row" style={{ gap: 12, flexWrap: 'wrap', margin: '14px 0 24px' }}>
             <label className="row t2" style={{ gap: 6 }}>From <input type="date" className="inp" style={{ width: 'auto' }} value={actFrom} max={actTo || undefined} onChange={(e) => setActFrom(e.target.value)} /></label>
             <label className="row t2" style={{ gap: 6 }}>To <input type="date" className="inp" style={{ width: 'auto' }} value={actTo} min={actFrom || undefined} onChange={(e) => setActTo(e.target.value)} /></label>
-            {actFrom || actTo ? <><button type="button" className="btn sm" onClick={() => { setActFrom(''); setActTo(''); }}>Clear dates</button>{tlReady ? <span className="t2">{shown.length} of {active.length}</span> : null}</> : null}
+            {actFrom || actTo ? <><button type="button" className="btn sm" onClick={() => { setActFrom(''); setActTo(''); }}>Clear dates</button>{whole ? <span className="t2">{shown.length} of {active.length}</span> : null}</> : null}
           </div>
-          {!tlReady ? <TimelineNote /> : !sorted.length ? <p className="mut" style={{ margin: 0 }}>{actFrom || actTo ? 'No activity on these dates.' : 'No activity yet.'}</p> : null}
-          <div className="tl">{pager(pgA, sorted).items.map((a: any, i: number, all: any[]) => {
+          {!tlReady ? note : !sorted.length && whole ? <p className="mut" style={{ margin: 0 }}>{actFrom || actTo ? 'No activity on these dates.' : 'No activity yet.'}</p> : null}
+          <Waiting value={wait || (!!q && !done)}><div className="tl">{(whole ? pager(pgA, sorted).items : sorted).map((a: any, i: number, all: any[]) => {
             const head = (x: any) => (x.pinned_by ? 'Pinned' : dayText(x.t));
             return (
               <Fragment key={entryKey(a)}>
                 {i === 0 || head(all[i - 1]) !== head(a) ? <h3 style={{ margin: i ? '28px 0 10px' : '0 0 10px', padding: '0 14px', fontSize: 13, color: 'var(--mute)' }}>{head(a)}</h3> : null}
-                <ActRow crm={crm} a={a} onAction={canWrite(session) ? actAction : undefined} canEdit={canWrite(session)} canDelete={owner} thread={threads.get(threadOf(a.text))} />
+                <ActRow crm={crm} a={a} onAction={canWrite(session) ? actAction : undefined} canEdit={canWrite(session)} canDelete={owner} thread={threads.get(threadOf(a.text))} more={!whole} />
               </Fragment>
             );
-          })}</div>
-          {pager(pgA, sorted).bar}
+          })}</div></Waiting>
+          {whole ? pager(pgA, sorted).bar : tlReady ? moreBar : null}
         </div>
         {deleted.length ? (
           <div style={{ flex: '0 0 300px', background: 'var(--bg2, #f7f7f8)', borderRadius: 10, padding: '16px 14px', maxHeight: 600, overflowY: 'auto' }}>
@@ -609,30 +644,32 @@ export function DealPage({ id }: { id: string }) {
   }
 
   return (
-    <main className="view">
-      <div className="crumbs"><Link href="/">Home</Link> / <Link href="/deals">Deals</Link> / {d.id}</div>
+    <Waiting value={wait}>
+    <main className="view" onClick={onClick}>
+      <div className="crumbs"><Link href="/">Home</Link> / <Link href="/deals">Deals</Link> / {d.id}{wait ? <span role="status"> · {some ? 'Loading…' : 'Getting ready…'}</span> : null}</div>
       <div className="ph" style={{ marginBottom: 0 }}>
         <div><h1>{d.business} <StageBadge crm={crm} id={d.stage} /> <PaperBadge crm={crm} d={d} />{((d as any).tags || []).map((t: string) => <span key={t} className="pill" style={{ marginLeft: 6, fontSize: 12, background: 'var(--accent-soft, #e0ecff)', color: 'var(--accent, #2563eb)', padding: '2px 8px', borderRadius: 999 }}>{t}</span>)}</h1>
           <p>{C.amountText(d)} · {d.product} · {d.industry} · {[d.city, d.state].filter(Boolean).join(', ')} · Created {C.fdate(d.created)} <SourceTags d={d} /></p></div>
         <div className="row">
-          <button className="btn" data-act="holdup" data-id={d.id} style={{ color: 'var(--acc)' }}>✦ What&apos;s holding this up?</button>
+          <button className="btn" data-act="holdup" disabled={wait} data-id={d.id} style={{ color: 'var(--acc)' }}>✦ What&apos;s holding this up?</button>
           <button className="btn" data-act="tab" data-v="activity">Log activity</button>
-          <button className="btn pri" data-act="fund" data-id={d.id}>Mark Funded</button>
-          <LiveSelect key={d.id} value={d.stage} className="inp" data-act="stage" data-id={d.id} aria-label="Move stage" style={{ height: 36, fontWeight: 600 }}>
+          <button className="btn pri" data-act="fund" disabled={wait} data-id={d.id}>Mark Funded</button>
+          <LiveSelect key={d.id} value={d.stage} className="inp" data-act="stage" disabled={wait} data-id={d.id} aria-label="Move stage" style={{ height: 36, fontWeight: 600 }}>
             <Options items={S.stages.map((x: any) => [x.id, x.id === d.stage ? 'Stage: ' + x.name : 'Move to ' + x.name])} />
           </LiveSelect>
-          <button className="btn ghost" data-act="del-deal" data-id={d.id} aria-label="Archive deal">Archive</button>
+          <button className="btn ghost" data-act="del-deal" disabled={wait} data-id={d.id} aria-label="Archive deal">Archive</button>
         </div>
       </div>
       {checked === 'failed' ? <p className="t2" role="status" style={{ margin: '6px 0 0', color: 'var(--warn)' }}>{CHECKED.failed}</p> : CHECKED[checked] ? <div className="alert warn" role="alert" style={{ marginTop: 12 }}><div><b>{CHECKED[checked]}</b></div></div> : null}
       <div className={'stage ' + (s.type === 'won' ? 'won' : s.type === 'lost' ? 'lost' : '')}>
         {track.map((x: any) => (
-          <button key={x.id} className={x.id === d.stage ? 'cur' : C.sIdx(S, x.id) < ci && s.type !== 'lost' ? 'done' : ''} data-act="setstage" data-id={d.id} data-v={x.id} title={'Move to ' + x.name}><i />{x.name}</button>
+          <button key={x.id} className={x.id === d.stage ? 'cur' : C.sIdx(S, x.id) < ci && s.type !== 'lost' ? 'done' : ''} data-act="setstage" disabled={wait} data-id={d.id} data-v={x.id} title={'Move to ' + x.name}><i />{x.name}</button>
         ))}
       </div>
       <div className="tabs">{tabs.map(([k, l, c]) => <TabBtn key={k} k={k} cur={tab} l={l} c={c} />)}</div>
       <AiReadBanner d={d} h={h} />
       {body}
     </main>
+    </Waiting>
   );
 }

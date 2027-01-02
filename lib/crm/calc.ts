@@ -39,6 +39,9 @@ export const monthStart = (now: number) => { const n = new Date(now); return new
 export const PRODUCTS = ['MCA', 'Line of Credit', 'Term Loan', 'Equipment Financing', 'SBA Loan', 'Invoice Factoring'];
 
 // ---------- stages and documents ----------
+const DOC_NAMES: Record<string, string> = { app: 'Signed application', dl: "Driver's license", vc: 'Voided check', stips: 'Required stipulations', eq: 'Equipment quote or invoice', tax: 'Business tax return', pl: "Year-to-date P'&L", ds: 'Debt schedule', ar: 'A/R aging report' };
+/** The name of a document, as in crm-engine.js; statements are numbered. */
+export const DOCS: Record<string, string> = new Proxy(DOC_NAMES, { get: (o, k) => (typeof k === 'symbol' || k in o ? Reflect.get(o, k) : /^bs\d+$/.test(k) ? 'Bank statement, month ' + k.slice(2) : k) });
 const BASE_DOCS = ['app', 'bs1', 'bs2', 'bs3', 'bs4', 'dl', 'vc', 'stips'];
 /** Required documents for a product (custom list in settings wins). */
 export function docsFor(S: Pick<State, 'pdocs'> | null, p: string): string[] {

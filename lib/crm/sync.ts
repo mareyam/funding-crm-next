@@ -192,7 +192,7 @@ export function basics({ ex, byPos }: ReturnType<typeof records>, w: Obj, member
   };
 }
 
-// Database rows -> the app's records. Used when everything is loaded, when the newest copy of one record is read, and for the fast lists (quick.ts).
+// Database rows -> the app's records. Used when everything is loaded, when the newest copy of one record is read, and for the fast pages (quick.ts).
 export function records(maps: Maps) {
   const mk = (id: string | null) => (id ? maps.memberKey.get(id) ?? '' : '');
   const lc = (id: string | null) => (id ? maps.lenderCode.get(id) ?? '' : '');
@@ -231,7 +231,11 @@ export function records(maps: Maps) {
   const toLead = (l: Obj): Obj => ({ ...ex(l), id: l.code, name: l.name, business: l.business, phone: l.phone, email: l.email, city: l.city, state: l.state,
       source: l.source, amount: num(l.amount), status: l.status, owner: l.extra?.owner ?? mk(l.owner_id), created: ms(l.created_at), notes: l.notes,
       ...(l.product !== null ? { product: l.product } : {}), ...(l.industry ? { industry: l.industry } : {}), ...(l.use_of_funds ? { use: l.use_of_funds } : {}) });
-  return { mk, lc, ex, byPos, toDeal, toLead };
+  const toTask = (t: Obj): Obj => ({ ...ex(t), ...(t.deal_id && !t.extra?.deal ? { deal: maps.dealCode.get(t.deal_id) } : {}), id: t.code, title: t.title, due: t.due_date ?? (t.extra?.due ?? ''), owner: t.extra?.owner ?? mk(t.owner_id), done: t.done, created: ms(t.created_at), ...(t.created_by_workflow ? { auto: t.created_by_workflow } : {}) });
+  const toIntake = (i: Obj): Obj => ({ ...ex(i), id: i.code, from: i.from_name, email: i.from_email, subject: i.subject, kind: i.kind, files: i.file_names, docKey: i.doc_key ?? '', status: i.status, received: ms(i.received_at), body: i.body });
+  const toConvo = (c: Obj): Obj => ({ ...ex(c), id: c.code, name: c.name, phone: c.phone });
+  const toRule = (r: Obj): Obj => ({ ...ex(r), id: r.code, on: r.enabled, name: r.name, product: r.product, field: r.field, op: r.op, value: r.value, then: r.outcome });
+  return { mk, lc, ex, byPos, toDeal, toLead, toTask, toIntake, toConvo, toRule };
 }
 
 // =====================================================================================
@@ -297,7 +301,7 @@ export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: 
   const initialized = !!w.initialized_at || deals.length > 0 || lenders.length > 0 || leads.length > 0 || members.length > 1;
   if (!initialized) return { S: null, initialized, maps, timeline };
 
-  const rec = records(maps), { mk, lc, ex, byPos, toDeal, toLead } = rec;
+  const rec = records(maps), { mk, lc, ex, byPos, toDeal, toLead, toTask, toIntake, toConvo, toRule } = rec;
   const newest = (col: string) => (a: Obj, b: Obj) => ms(b[col]) - ms(a[col]);
   const group = (rows: Obj[], key: string) => { const g = new Map<string, Obj[]>(); for (const r of rows) { const k = r[key]; if (!g.has(k)) g.set(k, []); g.get(k)!.push(r); } return g; };
   const subsBy = group(subs, 'deal_id'), offersBy = group(offers, 'deal_id'), docsBy = group(documents, 'deal_id'), fundBy = group(fundings, 'deal_id');
@@ -311,15 +315,15 @@ export async function load(ctx: SyncCtx): Promise<{ S: Obj | null; initialized: 
     ...base, settings: { ...base.settings, ...(theme ? { theme } : {}) },
     deals: deals.sort(byPos).map((d) => toDeal(d, docsBy.get(d.id), subsBy.get(d.id), offersBy.get(d.id), fundBy.get(d.id))),
     leads: leads.sort(byPos).map(toLead),
-    tasks: tasks.sort(byPos).map((t) => ({ ...ex(t), ...(t.deal_id && !t.extra?.deal ? { deal: maps.dealCode.get(t.deal_id) } : {}), id: t.code, title: t.title, due: t.due_date ?? (t.extra?.due ?? ''), owner: t.extra?.owner ?? mk(t.owner_id), done: t.done, created: ms(t.created_at), ...(t.created_by_workflow ? { auto: t.created_by_workflow } : {}) })),
-    intake: intake.sort(byPos).map((i) => ({ ...ex(i), id: i.code, from: i.from_name, email: i.from_email, subject: i.subject, kind: i.kind, files: i.file_names, docKey: i.doc_key ?? '', status: i.status, received: ms(i.received_at), body: i.body })),
-    convos: convos.sort(byPos).map((c) => ({ ...ex(c), id: c.code, name: c.name, phone: c.phone })),
+    tasks: tasks.sort(byPos).map(toTask),
+    intake: intake.sort(byPos).map(toIntake),
+    convos: convos.sort(byPos).map(toConvo),
     calls: calls.sort(newest('called_at')).map((c) => ({ ...ex(c), t: ms(c.called_at), name: c.name, phone: c.phone, outcome: c.outcome, dur: c.duration_sec, by: c.extra?.by ?? mk(c.by_member), notes: c.notes })),
     campaigns: campaigns.sort(byPos).map((c) => ({ ...ex(c), id: c.code, name: c.name })),
     ads: ads.sort(byPos).map((a) => ({ ...ex(a), id: a.code, platform: a.platform, name: a.name, source: a.source, spend: num(a.spend), active: a.active })),
     workflows: workflows.sort(byPos).map((x) => ({ ...ex(x), id: x.key, active: x.active, runs: x.run_count, last: ms(x.last_run_at) })),
     runs: runs.sort(newest('ran_at')).map((r) => ({ ...ex(r), id: r.code, wf: r.workflow_key, t: ms(r.ran_at), target: r.target, status: r.status, detail: r.detail, ...(Object.keys(r.context || {}).length ? { ctx: r.context } : {}) })),
-    rules: rules.sort(byPos).map((r) => ({ ...ex(r), id: r.code, on: r.enabled, name: r.name, product: r.product, field: r.field, op: r.op, value: r.value, then: r.outcome })),
+    rules: rules.sort(byPos).map(toRule),
     integrations: Object.fromEntries(integrations.map((i) => [i.key, i.connected])),
     webhooks: webhooks.sort(byPos).map((h) => ({ ...ex(h), id: h.code, url: h.url, events: h.events, active: h.active })),
     audit: audit.sort(newest('occurred_at')).map((a) => ({ ...ex(a), t: ms(a.occurred_at), by: a.extra?.by ?? mk(a.actor_id), text: a.action })),

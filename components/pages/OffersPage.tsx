@@ -5,13 +5,13 @@ import { canMoney } from '@/lib/crm/access';
 import { usePager, pager } from '@/components/crm/Pager';
 import Link from 'next/link';
 import { useState } from 'react';
-import { useCrm } from '@/lib/crm/store';
+import { useCrm, useWaiting } from '@/lib/crm/store';
 import { Loading, PageHead, StBadge } from '@/components/crm/ui';
 import * as C from '@/lib/crm/calc';
 
 // Offers & funding (original offers() + offerRow()). Accept / Decline / Mark funded keep the original actions.
 export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; withDeal?: boolean }) {
-  const S = crm.S;
+  const S = crm.S, wait = useWaiting();
   // offers read from the sheet or Gmail store the number of payments (o.payments) and, when known, the payment itself
   // term holds the number of payments (sheet, Gmail and manual offers all store it that way)
   // offers typed in the Add offer / lender decision forms store the term in MONTHS (termUnit 'months', may be 4.5):
@@ -35,8 +35,8 @@ export function OfferRow({ crm, d, o, withDeal }: { crm: any; d: any; o: any; wi
       <td><StBadge s={o.status} /></td>
       <td>
         <div className="row" style={{ flexWrap: 'nowrap' }}>
-          {o.status === 'Pending' && !d.funding ? <><button className="btn sm ok" data-act="accept" data-id={d.id} data-o={o.id}>Accept</button><button className="btn sm" data-act="decline" data-id={d.id} data-o={o.id}>Decline</button></> : null}
-          {o.status === 'Accepted' && !d.funding ? <button className="btn sm pri" data-act="fund" data-id={d.id}>Mark funded</button> : null}
+          {o.status === 'Pending' && !d.funding ? <><button className="btn sm ok" data-act="accept" disabled={wait} data-id={d.id} data-o={o.id}>Accept</button><button className="btn sm" data-act="decline" disabled={wait} data-id={d.id} data-o={o.id}>Decline</button></> : null}
+          {o.status === 'Accepted' && !d.funding ? <button className="btn sm pri" data-act="fund" disabled={wait} data-id={d.id}>Mark funded</button> : null}
         </div>
       </td>
     </tr>
